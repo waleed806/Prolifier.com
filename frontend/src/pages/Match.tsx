@@ -11,7 +11,7 @@ import { toast } from "@/hooks/use-toast";
 
 /*
   ══════════════════════════════════════════════════════════════════
-  SQL — run once in Supabase SQL editor:
+  SQL — run once in Supabase SQL editor to create the table:
 
   CREATE TABLE IF NOT EXISTS match_profiles (
     id              uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -33,39 +33,39 @@ import { toast } from "@/hooks/use-toast";
   CREATE POLICY "mp_update" ON match_profiles FOR UPDATE USING (auth.uid() = id);
   CREATE POLICY "mp_delete" ON match_profiles FOR DELETE USING (auth.uid() = id);
 
-  Also run this to refresh the schema cache:
+  -- Refresh schema cache after creating the table:
   NOTIFY pgrst, 'reload schema';
   ══════════════════════════════════════════════════════════════════
 */
 
-// ── Skill categories ──────────────────────────────────────────────────────────
+// ── Skill categories (clean, practical, recognizable) ────────────────────────
 const SKILL_CATS: Record<string, string[]> = {
-  Engineering:  ["Frontend", "Backend", "Full Stack", "Mobile", "AI/ML", "Data/Analytics", "DevOps/Cloud", "Blockchain", "Cybersecurity", "Embedded/IoT"],
-  Design:       ["UI/UX", "Graphic Design", "Branding", "Motion/Animation", "3D/AR/VR", "Illustration", "Video Editing", "Photography"],
-  Product:      ["Product Management", "Strategy", "User Research", "Agile/Scrum", "Business Analysis"],
-  Business:     ["Marketing", "Sales", "Growth Hacking", "Operations", "Finance/Accounting", "Legal/Compliance", "Fundraising"],
-  Content:      ["Content Writing", "Copywriting", "Social Media", "SEO/SEM", "Community Building", "Video Production", "Podcasting"],
-  Creative:     ["Music Production", "Game Design", "AR/VR Development", "No-Code/Low-Code"],
+  Engineering: ["Frontend", "Backend", "Full Stack", "Mobile Dev", "AI / ML", "Data"],
+  Design:      ["UI Design", "UX Design", "Graphic Design", "Branding", "Video Editing"],
+  Product:     ["Product Management", "Product Strategy", "UX Research"],
+  Business:    ["Marketing", "Sales", "Growth", "Operations"],
 };
+
+const MAX_SKILLS = 5;
 
 // ── Option lists ──────────────────────────────────────────────────────────────
 const COMMITMENT     = ["Exploring", "Part-time", "Full-time"] as const;
 const EXPERIENCE     = ["Beginner", "Intermediate", "Experienced"] as const;
 const IDEA_STATUS    = ["I have an idea", "Exploring ideas", "No idea yet"] as const;
-const LOC_PREF       = ["Same country", "Nearby timezone", "Open to anywhere"] as const;
+const LOC_PREF       = ["Same country", "Open to anywhere"] as const;
 const STARTUP_STAGES = ["Idea", "MVP", "Traction", "Scaling", "Not started"] as const;
 const EQUITY_PREFS   = ["Open to discuss", "Equal split", "Flexible"] as const;
 
 const FORM_STEPS = [
-  { title: "What are you building?",   sub: "Tell potential co-founders what you're working on",        optional: false },
-  { title: "Skills you HAVE",          sub: "Select up to 8 — what you bring to the table",             optional: false },
-  { title: "Skills you NEED",          sub: "Select up to 8 — what you're looking for in a co-founder", optional: false },
-  { title: "Commitment level",         sub: "How much time can you dedicate?",                           optional: false },
-  { title: "Experience level",         sub: "How experienced are you overall?",                          optional: false },
-  { title: "Idea status",              sub: "Where are you in the idea phase?",                          optional: false },
-  { title: "Location preference",      sub: "Who do you want to collaborate with?",                      optional: false },
-  { title: "Startup stage",            sub: "What stage is your project at?",                            optional: true  },
-  { title: "Equity preference",        sub: "What's your equity approach?",                              optional: true  },
+  { title: "What are you building?",   sub: "Tell potential co-founders what you're working on",          optional: false },
+  { title: "Skills you HAVE",          sub: `Select up to ${MAX_SKILLS} — what you bring to the table`,   optional: false },
+  { title: "Skills you NEED",          sub: `Select up to ${MAX_SKILLS} — what you're looking for in a co-founder`, optional: false },
+  { title: "Commitment level",         sub: "How much time can you dedicate?",                             optional: false },
+  { title: "Experience level",         sub: "How experienced are you overall?",                            optional: false },
+  { title: "Idea status",              sub: "Where are you in the idea phase?",                            optional: false },
+  { title: "Location preference",      sub: "Who do you want to collaborate with?",                        optional: false },
+  { title: "Startup stage",            sub: "What stage is your project at?",                              optional: true  },
+  { title: "Equity preference",        sub: "What's your equity approach?",                                optional: true  },
 ];
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -92,18 +92,18 @@ interface MatchProfile extends MatchData {
   project?:  string;
 }
 
-// ── Match scoring (deterministic — random only for final tiebreak) ────────────
+// ── Match scoring (deterministic — skill count is primary, random only for exact ties) ──
 function skillMatchCount(me: MatchData, other: MatchProfile): number {
   return me.skills_need.filter(s => other.skills_have.includes(s)).length
        + other.skills_need.filter(s => me.skills_have.includes(s)).length;
 }
 
 function computeScore(me: MatchData, other: MatchProfile): number {
-  let sc = skillMatchCount(me, other) * 1000; // primary: skill matches (dominant weight)
-  if (me.commitment && me.commitment === other.commitment) sc += 30;
-  if (me.experience_level && me.experience_level === other.experience_level) sc += 20;
-  if (me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere") sc += 10;
-  sc += Math.random() * 4; // tiebreaker only — can never overcome even 1 skill match difference
+  let sc = skillMatchCount(me, other) * 1000; // primary: 1 match = 1000 pts (dominates all tiebreakers)
+  if (me.commitment && me.commitment === other.commitment)           sc += 30; // tiebreaker 1
+  if (me.experience_level && me.experience_level === other.experience_level) sc += 20; // tiebreaker 2
+  if (me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere") sc += 10; // tiebreaker 3
+  sc += Math.random() * 4; // micro-shuffle for exact ties only (max 4 < any single tiebreaker)
   return sc;
 }
 
@@ -128,7 +128,6 @@ function bumpIntroCount() {
   } catch {}
 }
 
-// ── Utility ───────────────────────────────────────────────────────────────────
 function initials(name: string) {
   return name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 }
@@ -138,16 +137,16 @@ export default function Match() {
   const { user } = useUser();
   const navigate  = useNavigate();
 
-  const [loading, setLoading]   = useState(true);
-  const [myData,  setMyData]    = useState<MatchData | null>(null);
+  const [loading,      setLoading]      = useState(true);
+  const [myData,       setMyData]       = useState<MatchData | null>(null);
   const [editingPrefs, setEditingPrefs] = useState(false);
-  const [mode,    setMode]      = useState<"match" | "search">("match");
+  const [mode,         setMode]         = useState<"match" | "search">("match");
 
   // Match pool
-  const [pool,       setPool]       = useState<MatchProfile[]>([]);
-  const [ranked,     setRanked]     = useState<MatchProfile[]>([]);
-  const [idx,        setIdx]        = useState(0);
-  const [seenIds,    setSeenIds]    = useState<Set<string>>(new Set());
+  const [pool,    setPool]    = useState<MatchProfile[]>([]);
+  const [ranked,  setRanked]  = useState<MatchProfile[]>([]);
+  const [idx,     setIdx]     = useState(0);
+  const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
 
   // Intro modal
   const [introTarget, setIntroTarget] = useState<MatchProfile | null>(null);
@@ -158,7 +157,7 @@ export default function Match() {
   const [allUsers,      setAllUsers]      = useState<MatchProfile[]>([]);
   const [searchResults, setSearchResults] = useState<MatchProfile[]>([]);
 
-  // Onboarding form
+  // Form state
   const [formStep,       setFormStep]       = useState(0);
   const [formBuilding,   setFormBuilding]   = useState("");
   const [formHave,       setFormHave]       = useState<string[]>([]);
@@ -171,12 +170,16 @@ export default function Match() {
   const [formEquity,     setFormEquity]     = useState("");
   const [saving,         setSaving]         = useState(false);
 
-  // ── Boot: load my match profile ────────────────────────────────────────────
+  // ── Boot ──────────────────────────────────────────────────────────────────
   useEffect(() => {
     if (!user) return;
     (async () => {
-      const { data } = await (supabase as any)
+      const { data, error } = await (supabase as any)
         .from("match_profiles").select("*").eq("id", user.id).single();
+      if (error && error.code !== "PGRST116") {
+        // PGRST116 = row not found (expected for new users), anything else is real
+        console.error("[Match] boot fetch error:", error);
+      }
       if (data) {
         setMyData(data as MatchData);
         await loadPool(data as MatchData);
@@ -186,23 +189,23 @@ export default function Match() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // ── Pre-fill form when editing existing prefs ──────────────────────────────
+  // ── Open edit preferences (pre-fill form) ─────────────────────────────────
   const openEditPrefs = () => {
     if (!myData) return;
-    setFormBuilding("");         // building is not stored in match_profiles, just reset
-    setFormHave(myData.skills_have);
-    setFormNeed(myData.skills_need);
+    setFormBuilding("");
+    setFormHave([...myData.skills_have]);
+    setFormNeed([...myData.skills_need]);
     setFormCommitment(myData.commitment || "");
     setFormExperience(myData.experience_level || "");
     setFormIdea(myData.idea_status || "");
     setFormLocPref(myData.location_pref || "");
     setFormStage(myData.startup_stage || "");
     setFormEquity(myData.equity_pref || "");
-    setFormStep(1); // skip "what are you building" — start from skills
+    setFormStep(1); // skip "what are you building"
     setEditingPrefs(true);
   };
 
-  // ── Load match pool + search users ────────────────────────────────────────
+  // ── Load match pool ───────────────────────────────────────────────────────
   const loadPool = async (me: MatchData) => {
     if (!user) return;
 
@@ -223,23 +226,23 @@ export default function Match() {
     ]);
 
     const poolProfiles: MatchProfile[] = (poolRes.data || []).map((row: any) => ({
-      id:              row.id,
-      name:            row.profiles?.name || "User",
-      username:        row.profiles?.username || undefined,
-      avatar:          row.profiles?.avatar  || "",
-      avatarUrl:       row.profiles?.avatar_url || undefined,
-      color:           row.profiles?.color   || "bg-primary",
-      location:        row.profiles?.location || undefined,
-      bio:             row.profiles?.bio      || undefined,
-      project:         row.profiles?.project  || undefined,
-      skills_have:     row.skills_have     || [],
-      skills_need:     row.skills_need     || [],
-      commitment:      row.commitment      || "",
-      experience_level: row.experience_level || "",
-      idea_status:     row.idea_status     || "",
-      location_pref:   row.location_pref   || "",
-      startup_stage:   row.startup_stage   || undefined,
-      equity_pref:     row.equity_pref     || undefined,
+      id:               row.id,
+      name:             row.profiles?.name || "User",
+      username:         row.profiles?.username || undefined,
+      avatar:           row.profiles?.avatar   || "",
+      avatarUrl:        row.profiles?.avatar_url || undefined,
+      color:            row.profiles?.color    || "bg-primary",
+      location:         row.profiles?.location || undefined,
+      bio:              row.profiles?.bio      || undefined,
+      project:          row.profiles?.project  || undefined,
+      skills_have:      row.skills_have        || [],
+      skills_need:      row.skills_need        || [],
+      commitment:       row.commitment         || "",
+      experience_level: row.experience_level   || "",
+      idea_status:      row.idea_status        || "",
+      location_pref:    row.location_pref      || "",
+      startup_stage:    row.startup_stage      || undefined,
+      equity_pref:      row.equity_pref        || undefined,
     }));
 
     setPool(poolProfiles);
@@ -257,7 +260,7 @@ export default function Match() {
     setSearchResults(searchUsers.slice(0, 30));
   };
 
-  // ── Rank: deterministic by skill score, tiny random tiebreak ─────────────
+  // ── Rank by skill score ───────────────────────────────────────────────────
   const doRank = useCallback((me: MatchData, profiles: MatchProfile[]) => {
     const sorted = [...profiles].sort((a, b) => computeScore(me, b) - computeScore(me, a));
     setRanked(sorted);
@@ -266,10 +269,7 @@ export default function Match() {
 
   // ── Search filter ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults(allUsers.slice(0, 30));
-      return;
-    }
+    if (!searchQuery.trim()) { setSearchResults(allUsers.slice(0, 30)); return; }
     const q = searchQuery.toLowerCase();
     setSearchResults(
       allUsers.filter(u =>
@@ -280,49 +280,75 @@ export default function Match() {
     );
   }, [searchQuery, allUsers]);
 
-  // ── Save onboarding / edit form ────────────────────────────────────────────
+  // ── Save form (INSERT if new, UPDATE if exists) ────────────────────────────
   const saveForm = async () => {
     if (!user) return;
     setSaving(true);
+
     const payload: MatchData = {
-      skills_have:      formHave,
-      skills_need:      formNeed,
-      commitment:       formCommitment,
-      experience_level: formExperience,
-      idea_status:      formIdea,
-      location_pref:    formLocPref,
-      startup_stage:    formStage  || undefined,
-      equity_pref:      formEquity || undefined,
+      skills_have:      formHave.slice(0, MAX_SKILLS),
+      skills_need:      formNeed.slice(0, MAX_SKILLS),
+      commitment:       formCommitment || "",
+      experience_level: formExperience || "",
+      idea_status:      formIdea       || "",
+      location_pref:    formLocPref    || "",
+      startup_stage:    formStage      || undefined,
+      equity_pref:      formEquity     || undefined,
     };
-    const { error } = await (supabase as any)
+
+    // Check if row already exists
+    const { data: existing } = await (supabase as any)
       .from("match_profiles")
-      .upsert({ id: user.id, ...payload, updated_at: new Date().toISOString() });
-    if (error) {
+      .select("id")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    let saveError: any = null;
+
+    if (existing) {
+      // UPDATE
+      const { error } = await (supabase as any)
+        .from("match_profiles")
+        .update({ ...payload, updated_at: new Date().toISOString() })
+        .eq("id", user.id);
+      saveError = error;
+    } else {
+      // INSERT
+      const { error } = await (supabase as any)
+        .from("match_profiles")
+        .insert({ id: user.id, ...payload });
+      saveError = error;
+    }
+
+    if (saveError) {
+      console.error("[Match] save error:", saveError);
       toast({ title: "Something went wrong. Try again.", variant: "destructive" });
       setSaving(false);
       return;
     }
+
     setMyData(payload);
     setEditingPrefs(false);
+    setFormStep(0);
     await loadPool(payload);
     setSaving(false);
   };
 
-  // ── Skip action ────────────────────────────────────────────────────────────
+  // ── Skip ──────────────────────────────────────────────────────────────────
   const handleSkip = () => {
     const cur = ranked[idx];
     if (cur) setSeenIds(prev => new Set([...prev, cur.id]));
     setIdx(i => i + 1);
   };
 
-  // ── Send Intro action ──────────────────────────────────────────────────────
+  // ── Intro ─────────────────────────────────────────────────────────────────
   const openIntro = (profile: MatchProfile) => {
     if (getIntroCount() >= INTRO_LIMIT) {
       toast({ title: "Daily limit reached", description: `You can send up to ${INTRO_LIMIT} intros per day.`, variant: "destructive" });
       return;
     }
     setIntroTarget(profile);
-    setIntroText("Hey, I found your profile via Match and I'm interested in collaborating.");
+    setIntroText("Hey, I found your profile via Match and I think we could build something together.");
   };
 
   const confirmIntro = () => {
@@ -337,7 +363,7 @@ export default function Match() {
     setIntroTarget(null);
   };
 
-  // ── Form step validation ───────────────────────────────────────────────────
+  // ── Form validation ────────────────────────────────────────────────────────
   function canAdvance(step: number): boolean {
     switch (step) {
       case 0: return formBuilding.trim().length > 0;
@@ -364,15 +390,9 @@ export default function Match() {
     </div>
   );
 
-  const InfoPill = ({ label }: { label: string }) => (
-    <span className="text-xs px-2.5 py-1 rounded-full bg-secondary border border-border text-secondary-foreground">
-      {label}
-    </span>
-  );
-
   // ── Skill picker ───────────────────────────────────────────────────────────
-  const SkillPicker = ({ selected, onChange, max }: {
-    selected: string[]; onChange: (v: string[]) => void; max: number;
+  const SkillPicker = ({ selected, onChange }: {
+    selected: string[]; onChange: (v: string[]) => void;
   }) => (
     <div className="space-y-4">
       {Object.entries(SKILL_CATS).map(([cat, skills]) => (
@@ -381,7 +401,7 @@ export default function Match() {
           <div className="flex flex-wrap gap-2">
             {skills.map(s => {
               const sel   = selected.includes(s);
-              const maxed = !sel && selected.length >= max;
+              const maxed = !sel && selected.length >= MAX_SKILLS;
               return (
                 <button key={s} disabled={maxed}
                   onClick={() => onChange(sel ? selected.filter(x => x !== s) : [...selected, s])}
@@ -397,7 +417,7 @@ export default function Match() {
           </div>
         </div>
       ))}
-      <p className="text-xs text-muted-foreground">{selected.length}/{max} selected</p>
+      <p className="text-xs text-muted-foreground">{selected.length}/{MAX_SKILLS} selected</p>
     </div>
   );
 
@@ -422,85 +442,75 @@ export default function Match() {
     </div>
   );
 
-  // ── Big match card ─────────────────────────────────────────────────────────
-  const MatchCard = ({ p }: { p: MatchProfile }) => {
-    const n2h = myData ? myData.skills_need.filter(s => p.skills_have.includes(s)).length : 0;
-    const h2n = myData ? p.skills_need.filter(s => myData.skills_have.includes(s)).length : 0;
-    const matchCount = n2h + h2n;
+  // ── InfoRow helper ─────────────────────────────────────────────────────────
+  const InfoRow = ({ label, value }: { label: string; value: string }) => (
+    <div>
+      <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-0.5">{label}</p>
+      <p className="text-sm text-foreground">{value}</p>
+    </div>
+  );
 
-    return (
-      <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
-        <div className="p-4 pb-3 flex items-center gap-3">
-          <Avatar p={p} size={12} />
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold text-foreground leading-tight truncate">{p.name}</p>
-            {p.location && <p className="text-xs text-muted-foreground mt-0.5">{p.location}</p>}
+  // ── Match card (Tinder-style, one at a time) ───────────────────────────────
+  const MatchCard = ({ p }: { p: MatchProfile }) => (
+    <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
+      {/* Avatar + Name + Location */}
+      <div className="p-5 pb-4 flex items-center gap-4">
+        <Avatar p={p} size={14} />
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-lg text-foreground leading-tight truncate">{p.name}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+            {p.location && (
+              <p className="text-xs text-muted-foreground">{p.location}</p>
+            )}
+            {p.location_pref && (
+              <span className="text-xs text-muted-foreground/70">· {p.location_pref}</span>
+            )}
           </div>
-          {matchCount > 0 && (
-            <div className="shrink-0 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30">
-              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                {matchCount} skill match{matchCount > 1 ? "es" : ""}
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div className="px-4 pb-4 space-y-3">
-          {p.project && (
-            <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-1">Building</p>
-              <p className="text-sm text-foreground leading-relaxed">{p.project}</p>
-            </div>
-          )}
-          {p.bio && (
-            <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-1">About</p>
-              <p className="text-sm text-foreground leading-relaxed">{p.bio}</p>
-            </div>
-          )}
-          {p.skills_have.length > 0 && (
-            <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Has skills</p>
-              <div className="flex flex-wrap gap-1.5">
-                {p.skills_have.map(s => (
-                  <span key={s} className={`text-xs px-2.5 py-1 rounded-full font-medium border ${
-                    myData?.skills_need.includes(s)
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
-                      : "bg-primary/8 border-primary/20 text-primary"
-                  }`}>{s}</span>
-                ))}
-              </div>
-            </div>
-          )}
-          {p.skills_need.length > 0 && (
-            <div>
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Needs skills</p>
-              <div className="flex flex-wrap gap-1.5">
-                {p.skills_need.map(s => (
-                  <span key={s} className={`text-xs px-2.5 py-1 rounded-full font-medium border ${
-                    myData?.skills_have.includes(s)
-                      ? "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-400"
-                      : "bg-muted border-border text-muted-foreground"
-                  }`}>{s}</span>
-                ))}
-              </div>
-            </div>
-          )}
-          {(p.commitment || p.experience_level || p.idea_status || p.startup_stage || p.equity_pref) && (
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {p.commitment       && <InfoPill label={p.commitment} />}
-              {p.experience_level && <InfoPill label={p.experience_level} />}
-              {p.idea_status      && <InfoPill label={p.idea_status} />}
-              {p.startup_stage    && <InfoPill label={p.startup_stage} />}
-              {p.equity_pref      && <InfoPill label={`Equity: ${p.equity_pref}`} />}
-            </div>
-          )}
         </div>
       </div>
-    );
-  };
 
-  // ── Compact search card ────────────────────────────────────────────────────
+      <div className="px-5 pb-5 space-y-4">
+        {/* About */}
+        {p.bio && <InfoRow label="About" value={p.bio} />}
+
+        {/* Building */}
+        {p.project && <InfoRow label="Building" value={p.project} />}
+
+        {/* Skills they HAVE */}
+        {p.skills_have.length > 0 && (
+          <div>
+            <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Skills</p>
+            <div className="flex flex-wrap gap-1.5">
+              {p.skills_have.map(s => (
+                <span key={s} className={`text-xs px-2.5 py-1 rounded-full font-medium border ${
+                  myData?.skills_need.includes(s)
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+                    : "bg-primary/8 border-primary/20 text-primary"
+                }`}>{s}</span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Commitment */}
+        {p.commitment && <InfoRow label="Commitment" value={p.commitment} />}
+
+        {/* Experience */}
+        {p.experience_level && <InfoRow label="Experience" value={p.experience_level} />}
+
+        {/* Idea Status */}
+        {p.idea_status && <InfoRow label="Idea Status" value={p.idea_status} />}
+
+        {/* Startup Stage (only if set) */}
+        {p.startup_stage && <InfoRow label="Startup Stage" value={p.startup_stage} />}
+
+        {/* Equity Preference (only if set) */}
+        {p.equity_pref && <InfoRow label="Equity Preference" value={p.equity_pref} />}
+      </div>
+    </div>
+  );
+
+  // ── Search card ────────────────────────────────────────────────────────────
   const SearchCard = ({ p }: { p: MatchProfile }) => (
     <button onClick={() => navigate(`/profile/${p.id}`)}
       className="bg-card border border-border rounded-xl p-3 text-left hover:border-primary/30 hover:bg-muted/40 transition-colors w-full">
@@ -516,7 +526,7 @@ export default function Match() {
     </button>
   );
 
-  // ── Onboarding step content ────────────────────────────────────────────────
+  // ── Form step content ──────────────────────────────────────────────────────
   const renderFormStep = () => {
     switch (formStep) {
       case 0: return (
@@ -525,8 +535,8 @@ export default function Match() {
           rows={4}
           className="w-full px-3 py-2.5 rounded-xl bg-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary resize-none" />
       );
-      case 1: return <SkillPicker selected={formHave} onChange={setFormHave} max={8} />;
-      case 2: return <SkillPicker selected={formNeed} onChange={setFormNeed} max={8} />;
+      case 1: return <SkillPicker selected={formHave} onChange={setFormHave} />;
+      case 2: return <SkillPicker selected={formNeed} onChange={setFormNeed} />;
       case 3: return <RadioGroup options={COMMITMENT}     value={formCommitment} onChange={setFormCommitment} />;
       case 4: return <RadioGroup options={EXPERIENCE}     value={formExperience} onChange={setFormExperience} />;
       case 5: return <RadioGroup options={IDEA_STATUS}    value={formIdea}       onChange={setFormIdea} />;
@@ -551,7 +561,7 @@ export default function Match() {
     );
   }
 
-  // ── ONBOARDING / EDIT FORM ─────────────────────────────────────────────────
+  // ── FORM (onboarding or edit prefs) ───────────────────────────────────────
   if (!myData || editingPrefs) {
     const isLast = formStep === FORM_STEPS.length - 1;
     const step   = FORM_STEPS[formStep];
@@ -575,7 +585,7 @@ export default function Match() {
             <p className="text-sm text-muted-foreground">Answer a few questions to get matched with the right people.</p>
           </div>
 
-          {/* Progress */}
+          {/* Progress bar */}
           <div className="flex gap-1 mb-6">
             {FORM_STEPS.map((_, i) => (
               <div key={i} className={`h-1 flex-1 rounded-full transition-colors ${i <= formStep ? "bg-primary" : "bg-border"}`} />
@@ -587,9 +597,9 @@ export default function Match() {
             {step.optional && <span className="text-xs font-normal text-muted-foreground ml-2">(optional)</span>}
           </h2>
           <p className="text-sm text-muted-foreground mb-4">{step.sub}</p>
+
           <div className="mb-6">{renderFormStep()}</div>
 
-          {/* Nav */}
           <div className="flex gap-3">
             {formStep > 0 && (
               <button onClick={() => setFormStep(s => s - 1)}
@@ -648,10 +658,9 @@ export default function Match() {
           </div>
         </div>
 
-        {/* ── MATCH MODE ──────────────────────────────────────────────────────── */}
+        {/* ── MATCH MODE ────────────────────────────────────────────────────── */}
         {mode === "match" && (
           <>
-            {/* No profiles yet */}
             {noProfiles && (
               <div className="text-center py-20">
                 <Users className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
@@ -662,24 +671,19 @@ export default function Match() {
               </div>
             )}
 
-            {/* Exhausted all profiles */}
             {!noProfiles && exhausted && (
               <div className="text-center py-20">
                 <div className="text-4xl mb-3">🎉</div>
-                <p className="font-semibold text-foreground mb-1">You've seen all profiles</p>
+                <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
                 <p className="text-sm text-muted-foreground mb-5">Check back later for new matches.</p>
                 <button
-                  onClick={() => {
-                    if (myData) doRank(myData, pool);
-                    setSeenIds(new Set());
-                  }}
+                  onClick={() => { if (myData) doRank(myData, pool); setSeenIds(new Set()); }}
                   className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
                   <Shuffle className="h-4 w-4" /> See again
                 </button>
               </div>
             )}
 
-            {/* Current card */}
             {!noProfiles && !exhausted && currentProfile && (
               <>
                 <p className="text-xs text-muted-foreground text-center mb-3">
@@ -707,7 +711,7 @@ export default function Match() {
           </>
         )}
 
-        {/* ── SEARCH MODE ─────────────────────────────────────────────────────── */}
+        {/* ── SEARCH MODE ───────────────────────────────────────────────────── */}
         {mode === "search" && (
           <>
             <div className="relative mb-4">
@@ -740,7 +744,7 @@ export default function Match() {
         )}
       </div>
 
-      {/* ── Intro modal ─────────────────────────────────────────────────────── */}
+      {/* ── Intro modal ───────────────────────────────────────────────────── */}
       {introTarget && (
         <>
           <div className="fixed inset-0 bg-black/60 z-50" onClick={() => setIntroTarget(null)} />
