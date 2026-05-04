@@ -465,6 +465,12 @@ export function UserProvider({ children }: { children: ReactNode }) {
       // Log but do not throw — local state is already updated, sync will retry on next load
       if (import.meta.env.DEV) console.error("[updateUser] DB sync failed:", error.message);
     }
+
+    // Clear stale feed cache whenever name or username changes so old author
+    // names are not shown from localStorage on next visit.
+    if (patch.name !== undefined || patch.username !== undefined) {
+      try { localStorage.removeItem(`prolifier:feed:${authUser.id}`); } catch {}
+    }
   }, [authUser]);
 
   const completeProfileSetup = useCallback(async () => {

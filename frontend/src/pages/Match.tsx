@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Search, Users, ChevronLeft, ChevronRight,
+  Users, ChevronLeft, ChevronRight,
   X, Check, Send, Shuffle, Settings2,
 } from "lucide-react";
 import Layout from "@/components/Layout";
@@ -140,7 +140,6 @@ export default function Match() {
   const [loading,      setLoading]      = useState(true);
   const [myData,       setMyData]       = useState<MatchData | null>(null);
   const [editingPrefs, setEditingPrefs] = useState(false);
-  const [mode,         setMode]         = useState<"match" | "search">("match");
 
   // Match pool
   const [pool,    setPool]    = useState<MatchProfile[]>([]);
@@ -151,11 +150,6 @@ export default function Match() {
   // Intro modal
   const [introTarget, setIntroTarget] = useState<MatchProfile | null>(null);
   const [introText,   setIntroText]   = useState("");
-
-  // Search
-  const [searchQuery,   setSearchQuery]   = useState("");
-  const [allUsers,      setAllUsers]      = useState<MatchProfile[]>([]);
-  const [searchResults, setSearchResults] = useState<MatchProfile[]>([]);
 
   // Form state
   const [formStep,       setFormStep]       = useState(0);
@@ -219,26 +213,17 @@ export default function Match() {
 
     const matchIds: string[] = (matchRows || []).map((r: any) => r.id);
 
-    // Step 2: fetch profiles + all users in parallel (no join needed)
-    const [profilesRes, usersRes] = await Promise.all([
-      matchIds.length > 0
-        ? (supabase as any)
-            .from("profiles")
-            .select("id, name, username, avatar, color, avatar_url, location, bio, project")
-            .in("id", matchIds)
-        : Promise.resolve({ data: [] }),
-      (supabase as any)
-        .from("profiles")
-        .select("id, name, username, avatar, color, avatar_url, location, bio, project")
-        .neq("id", user.id)
-        .eq("profile_complete", true)
-        .order("created_at", { ascending: false })
-        .limit(200),
-    ]);
+    // Step 2: fetch profiles for all matched users
+    const { data: profilesData } = matchIds.length > 0
+      ? await (supabase as any)
+          .from("profiles")
+          .select("id, name, username, avatar, color, avatar_url, location, bio, project")
+          .in("id", matchIds)
+      : { data: [] };
 
     // Build profile lookup map
     const profileMap: Record<string, any> = {};
-    for (const p of (profilesRes.data || [])) profileMap[p.id] = p;
+    for (const p of (profilesData || [])) profileMap[p.id] = p;
 
     const poolProfiles: MatchProfile[] = (matchRows || []).map((row: any) => {
       const p = profileMap[row.id] || {};
@@ -265,17 +250,6 @@ export default function Match() {
 
     setPool(poolProfiles);
     doRank(me, poolProfiles);
-
-    const searchUsers: MatchProfile[] = (usersRes.data || []).map((p: any) => ({
-      id: p.id, name: p.name || "User", username: p.username || undefined,
-      avatar: p.avatar || "", avatarUrl: p.avatar_url || undefined,
-      color: p.color || "bg-primary", location: p.location || undefined,
-      bio: p.bio || undefined, project: p.project || undefined,
-      skills_have: [], skills_need: [], commitment: "",
-      experience_level: "", idea_status: "", location_pref: "",
-    }));
-    setAllUsers(searchUsers);
-    setSearchResults(searchUsers.slice(0, 30));
   };
 
   // ── Rank by skill score ───────────────────────────────────────────────────
@@ -284,19 +258,6 @@ export default function Match() {
     setRanked(sorted);
     setIdx(0);
   }, []);
-
-  // ── Search filter ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!searchQuery.trim()) { setSearchResults(allUsers.slice(0, 30)); return; }
-    const q = searchQuery.toLowerCase();
-    setSearchResults(
-      allUsers.filter(u =>
-        u.name.toLowerCase().includes(q) ||
-        (u.username || "").toLowerCase().includes(q) ||
-        (u.bio || "").toLowerCase().includes(q)
-      ).slice(0, 50)
-    );
-  }, [searchQuery, allUsers]);
 
   // ── Save form (INSERT if new, UPDATE if exists) ────────────────────────────
   const saveForm = async () => {
@@ -528,8 +489,8 @@ export default function Match() {
     </div>
   );
 
-  // ── Search card ────────────────────────────────────────────────────────────
-  const SearchCard = ({ p }: { p: MatchProfile }) => (
+  // ── Search card (kept for profile navigation from match) ─────────────────
+  const _SearchCard = ({ p }: { p: MatchProfile }) => (
     <button onClick={() => navigate(`/profile/${p.id}`)}
       className="bg-card border border-border rounded-xl p-3 text-left hover:border-primary/30 hover:bg-muted/40 transition-colors w-full">
       <div className="flex items-center gap-2.5 mb-1.5">
@@ -658,106 +619,60 @@ export default function Match() {
             <span className="text-lg">🤝</span>
             <h1 className="text-lg font-bold text-foreground">Match</h1>
           </div>
-          <div className="flex items-center gap-2">
-            <button onClick={openEditPrefs}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-              <Settings2 className="h-3.5 w-3.5" /> Edit Preferences
-            </button>
-            <div className="flex items-center bg-muted rounded-lg p-0.5 gap-0.5">
-              <button onClick={() => setMode("match")}
-                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${mode === "match" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
-                Match
-              </button>
-              <button onClick={() => { setMode("search"); setSearchQuery(""); }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${mode === "search" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
-                <Search className="h-3.5 w-3.5" /> Search
-              </button>
-            </div>
-          </div>
+          <button onClick={openEditPrefs}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+            <Settings2 className="h-3.5 w-3.5" /> Edit Preferences
+          </button>
         </div>
 
-        {/* ── MATCH MODE ────────────────────────────────────────────────────── */}
-        {mode === "match" && (
-          <>
-            {noProfiles && (
-              <div className="text-center py-20">
-                <Users className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
-                <p className="font-semibold text-foreground mb-1">No profiles yet</p>
-                <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-                  You'll be matched when more people complete their Match profile.
-                </p>
-              </div>
-            )}
-
-            {!noProfiles && exhausted && (
-              <div className="text-center py-20">
-                <div className="text-4xl mb-3">🎉</div>
-                <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
-                <p className="text-sm text-muted-foreground mb-5">Check back later for new matches.</p>
-                <button
-                  onClick={() => { if (myData) doRank(myData, pool); setSeenIds(new Set()); }}
-                  className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
-                  <Shuffle className="h-4 w-4" /> See again
-                </button>
-              </div>
-            )}
-
-            {!noProfiles && !exhausted && currentProfile && (
-              <>
-                <p className="text-xs text-muted-foreground text-center mb-3">
-                  {idx + 1} of {ranked.length}
-                </p>
-
-                <MatchCard p={currentProfile} />
-
-                <div className="flex gap-3 mt-4">
-                  <button onClick={handleSkip}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted transition-colors">
-                    <X className="h-4 w-4" /> Skip
-                  </button>
-                  <button onClick={() => openIntro(currentProfile)}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors">
-                    <Send className="h-4 w-4" /> Send Intro
-                  </button>
-                </div>
-
-                <p className="text-xs text-muted-foreground text-center mt-2">
-                  {introsLeft} intro{introsLeft !== 1 ? "s" : ""} left today
-                </p>
-              </>
-            )}
-          </>
+        {/* No profiles */}
+        {noProfiles && (
+          <div className="text-center py-20">
+            <Users className="h-12 w-12 mx-auto mb-3 text-muted-foreground/30" />
+            <p className="font-semibold text-foreground mb-1">No profiles yet</p>
+            <p className="text-sm text-muted-foreground max-w-xs mx-auto">
+              You'll be matched when more people complete their Match profile.
+            </p>
+          </div>
         )}
 
-        {/* ── SEARCH MODE ───────────────────────────────────────────────────── */}
-        {mode === "search" && (
+        {/* Exhausted */}
+        {!noProfiles && exhausted && (
+          <div className="text-center py-20">
+            <div className="text-4xl mb-3">🎉</div>
+            <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
+            <p className="text-sm text-muted-foreground mb-5">Check back later for new matches.</p>
+            <button
+              onClick={() => { if (myData) doRank(myData, pool); setSeenIds(new Set()); }}
+              className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
+              <Shuffle className="h-4 w-4" /> See again
+            </button>
+          </div>
+        )}
+
+        {/* Current card */}
+        {!noProfiles && !exhausted && currentProfile && (
           <>
-            <div className="relative mb-4">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-              <input
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search by name, username, or bio…"
-                className="w-full pl-9 pr-9 py-2.5 rounded-xl bg-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
-              />
-              {searchQuery && (
-                <button onClick={() => setSearchQuery("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                  <X className="h-4 w-4" />
-                </button>
-              )}
+            <p className="text-xs text-muted-foreground text-center mb-3">
+              {idx + 1} of {ranked.length}
+            </p>
+
+            <MatchCard p={currentProfile} />
+
+            <div className="flex gap-3 mt-4">
+              <button onClick={handleSkip}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted transition-colors">
+                <X className="h-4 w-4" /> Skip
+              </button>
+              <button onClick={() => openIntro(currentProfile)}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors">
+                <Send className="h-4 w-4" /> Send Intro
+              </button>
             </div>
 
-            {searchResults.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
-                <Search className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                <p className="text-sm">No users found</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {searchResults.map(p => <SearchCard key={p.id} p={p} />)}
-              </div>
-            )}
+            <p className="text-xs text-muted-foreground text-center mt-2">
+              {introsLeft} intro{introsLeft !== 1 ? "s" : ""} left today
+            </p>
           </>
         )}
       </div>
