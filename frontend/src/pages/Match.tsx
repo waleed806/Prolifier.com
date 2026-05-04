@@ -209,13 +209,24 @@ export default function Match() {
   const loadPool = async (me: MatchData) => {
     if (!user) return;
 
-    const [poolRes, usersRes] = await Promise.all([
-      (supabase as any)
-        .from("match_profiles")
-        .select(`id, skills_have, skills_need, commitment, experience_level,
-                 idea_status, location_pref, startup_stage, equity_pref,
-                 profiles!inner(name, username, avatar, color, avatar_url, location, bio, project)`)
-        .neq("id", user.id),
+    // Step 1: get all match_profiles (excluding self)
+    const { data: matchRows, error: matchErr } = await (supabase as any)
+      .from("match_profiles")
+      .select("id, skills_have, skills_need, commitment, experience_level, idea_status, location_pref, startup_stage, equity_pref")
+      .neq("id", user.id);
+
+    if (matchErr) console.error("[Match] loadPool match_profiles error:", matchErr);
+
+    const matchIds: string[] = (matchRows || []).map((r: any) => r.id);
+
+    // Step 2: fetch profiles + all users in parallel (no join needed)
+    const [profilesRes, usersRes] = await Promise.all([
+      matchIds.length > 0
+        ? (supabase as any)
+            .from("profiles")
+            .select("id, name, username, avatar, color, avatar_url, location, bio, project")
+            .in("id", matchIds)
+        : Promise.resolve({ data: [] }),
       (supabase as any)
         .from("profiles")
         .select("id, name, username, avatar, color, avatar_url, location, bio, project")
@@ -225,25 +236,32 @@ export default function Match() {
         .limit(200),
     ]);
 
-    const poolProfiles: MatchProfile[] = (poolRes.data || []).map((row: any) => ({
-      id:               row.id,
-      name:             row.profiles?.name || "User",
-      username:         row.profiles?.username || undefined,
-      avatar:           row.profiles?.avatar   || "",
-      avatarUrl:        row.profiles?.avatar_url || undefined,
-      color:            row.profiles?.color    || "bg-primary",
-      location:         row.profiles?.location || undefined,
-      bio:              row.profiles?.bio      || undefined,
-      project:          row.profiles?.project  || undefined,
-      skills_have:      row.skills_have        || [],
-      skills_need:      row.skills_need        || [],
-      commitment:       row.commitment         || "",
-      experience_level: row.experience_level   || "",
-      idea_status:      row.idea_status        || "",
-      location_pref:    row.location_pref      || "",
-      startup_stage:    row.startup_stage      || undefined,
-      equity_pref:      row.equity_pref        || undefined,
-    }));
+    // Build profile lookup map
+    const profileMap: Record<string, any> = {};
+    for (const p of (profilesRes.data || [])) profileMap[p.id] = p;
+
+    const poolProfiles: MatchProfile[] = (matchRows || []).map((row: any) => {
+      const p = profileMap[row.id] || {};
+      return {
+        id:               row.id,
+        name:             p.name        || "User",
+        username:         p.username    || undefined,
+        avatar:           p.avatar      || "",
+        avatarUrl:        p.avatar_url  || undefined,
+        color:            p.color       || "bg-primary",
+        location:         p.location    || undefined,
+        bio:              p.bio         || undefined,
+        project:          p.project     || undefined,
+        skills_have:      row.skills_have      || [],
+        skills_need:      row.skills_need      || [],
+        commitment:       row.commitment       || "",
+        experience_level: row.experience_level || "",
+        idea_status:      row.idea_status      || "",
+        location_pref:    row.location_pref    || "",
+        startup_stage:    row.startup_stage    || undefined,
+        equity_pref:      row.equity_pref      || undefined,
+      };
+    });
 
     setPool(poolProfiles);
     doRank(me, poolProfiles);
