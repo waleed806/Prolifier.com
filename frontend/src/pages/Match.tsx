@@ -279,7 +279,7 @@ export default function Match() {
     doRank(me, poolProfiles);
   };
 
-  // ── Rank by skill score — deterministic, session-stable ──────────────────
+  // ── Rank by skill score — deterministic, session-stable ───────────────────
   // Pre-compute each score once so the sort comparator is pure and stable.
   const doRank = useCallback((me: MatchData, profiles: MatchProfile[]) => {
     const scored = profiles.map(p => ({ p, sc: computeScore(me, p) }));
@@ -643,7 +643,7 @@ export default function Match() {
           <div className="text-center py-20">
             <div className="text-4xl mb-3">🎉</div>
             <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
-            <p className="text-sm text-muted-foreground mb-5">Check back later for new matches.</p>
+            <p className="text-sm text-muted-foreground mb-5">Check back soon — new co-founders join every day.</p>
             <button
               onClick={() => { if (myData) doRank(myData, pool); }}
               className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
