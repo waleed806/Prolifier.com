@@ -133,25 +133,7 @@ function computeScore(me: MatchData, other: MatchProfile): number {
 }
 
 // ── Daily intro limit ─────────────────────────────────────────────────────────
-const INTRO_KEY   = "prolifier_intros";
 const INTRO_LIMIT = 10;
-
-function getIntroCount(): number {
-  try {
-    const raw = localStorage.getItem(INTRO_KEY);
-    if (!raw) return 0;
-    const { date, count } = JSON.parse(raw);
-    if (date !== new Date().toISOString().slice(0, 10)) return 0;
-    return count as number;
-  } catch { return 0; }
-}
-
-function bumpIntroCount() {
-  try {
-    const today = new Date().toISOString().slice(0, 10);
-    localStorage.setItem(INTRO_KEY, JSON.stringify({ date: today, count: getIntroCount() + 1 }));
-  } catch {}
-}
 
 function initials(name: string) {
   return name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase() || "?";
@@ -182,6 +164,7 @@ export default function Match() {
   const [idx,         setIdx]         = useState(0);
   const [hadProfiles, setHadProfiles] = useState(false);
 
+  const [introsToday,  setIntrosToday]  = useState(0);
   const [sendingIntro, setSendingIntro] = useState(false);
 
   // 3-dot menu + skipped panel
@@ -249,6 +232,16 @@ export default function Match() {
   // ── Load match pool ───────────────────────────────────────────────────────
   const loadPool = async (me: MatchData, restoreSession = true) => {
     if (!user) return;
+
+    // Count today's sent intros from DB — source of truth, cannot be manipulated via localStorage
+    const todayStart = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
+    const { count: introCount } = await (supabase as any)
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .eq("sender_id", user.id)
+      .eq("media_type", "match_intro")
+      .gte("created_at", todayStart);
+    setIntrosToday(introCount ?? 0);
 
     // Fetch all interactions — sent_intro AND skipped are both excluded from the active pool
     const { data: interactions } = await (supabase as any)
@@ -428,7 +421,7 @@ export default function Match() {
   // ── Send Intro from skipped panel ─────────────────────────────────────────
   const sendSkippedIntro = async (profile: MatchProfile) => {
     if (!user) return;
-    if (getIntroCount() >= INTRO_LIMIT) {
+    if (introsToday >= INTRO_LIMIT) {
       toast({ title: "Daily limit reached", description: `You can send up to ${INTRO_LIMIT} intros per day.`, variant: "destructive" });
       return;
     }
@@ -453,7 +446,7 @@ export default function Match() {
       .from("match_interactions")
       .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
 
-    bumpIntroCount();
+    setIntrosToday(c => c + 1);
     createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: "messages", actorId: user.id });
 
     setSkippedProfiles(prev => prev.filter(p => p.id !== profile.id));
@@ -464,7 +457,7 @@ export default function Match() {
   // ── Send Intro — record interaction, remove from pool permanently ─────────
   const sendIntro = async (profile: MatchProfile) => {
     if (!user) return;
-    if (getIntroCount() >= INTRO_LIMIT) {
+    if (introsToday >= INTRO_LIMIT) {
       toast({ title: "Daily limit reached", description: `You can send up to ${INTRO_LIMIT} intros per day.`, variant: "destructive" });
       return;
     }
@@ -489,7 +482,7 @@ export default function Match() {
       .from("match_interactions")
       .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
 
-    bumpIntroCount();
+    setIntrosToday(c => c + 1);
     createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: "messages", actorId: user.id });
 
     // Remove immediately from ranked + pool — profile exits discovery
@@ -725,7 +718,7 @@ export default function Match() {
   // ── MAIN UI ────────────────────────────────────────────────────────────────
   const exhausted  = currentProfile === null && hadProfiles;
   const noProfiles = pool.length === 0 && !hadProfiles;
-  const introsLeft = INTRO_LIMIT - getIntroCount();
+  const introsLeft = INTRO_LIMIT - introsToday;
   const canGoBack  = idx > 0;
   const canGoForward = idx < ranked.length - 1;
 
