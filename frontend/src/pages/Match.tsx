@@ -186,6 +186,7 @@ export default function Match() {
   const [pool,        setPool]        = useState<MatchProfile[]>([]);
   const [ranked,      setRanked]      = useState<MatchProfile[]>([]);
   const [idx,         setIdx]         = useState(0);
+  const [skippedIds,  setSkippedIds]  = useState<Set<string>>(new Set());
   const [hadProfiles, setHadProfiles] = useState(false);
 
   const [sendingIntro, setSendingIntro] = useState(false);
@@ -194,6 +195,11 @@ export default function Match() {
   useEffect(() => {
     if (user) ssSaveIdx(user.id, idx);
   }, [idx, user]);
+
+  // Current displayable profile (first non-skipped at or after idx).
+  // Computed early so handlers below can reference it.
+  const displayIdx     = ranked.findIndex((p, i) => i >= idx && !skippedIds.has(p.id));
+  const currentProfile = displayIdx >= 0 ? ranked[displayIdx] : null;
 
   // Form state
   const [formStep,       setFormStep]       = useState(0);
@@ -308,20 +314,26 @@ export default function Match() {
     setPool(poolProfiles);
     if (poolProfiles.length > 0) setHadProfiles(true);
 
-    // Filter session-skipped so they don't appear until browser tab is closed
-    const activeProfiles = poolProfiles.filter(p => !sessionSkipped.has(p.id));
+    // Restore session skip state so skipped profiles stay hidden across tab switches
+    setSkippedIds(sessionSkipped);
+
+    // Rank ALL profiles (skipped stay in list so ← Back can reach them)
     const savedIdx = restoreSession ? ssGetIdx(user.id) : 0;
-    doRank(me, activeProfiles, savedIdx);
+    doRank(me, poolProfiles, sessionSkipped, savedIdx);
   };
 
   // ── Rank by skill score — deterministic, session-stable ───────────────────
   // Pre-compute each score once so the sort comparator is pure and stable.
-  const doRank = useCallback((me: MatchData, profiles: MatchProfile[], initialIdx = 0) => {
+  // skipped = IDs to skip past when restoring session position.
+  const doRank = useCallback((me: MatchData, profiles: MatchProfile[], skipped: Set<string> = new Set(), initialIdx = 0) => {
     const scored = profiles.map(p => ({ p, sc: computeScore(me, p) }));
     scored.sort((a, b) => b.sc - a.sc);
     const sorted = scored.map(x => x.p);
     setRanked(sorted);
-    setIdx(Math.min(initialIdx, Math.max(0, sorted.length - 1)));
+    // Advance past consecutively-skipped profiles from the restored position
+    let start = Math.min(initialIdx, sorted.length);
+    while (start < sorted.length && skipped.has(sorted[start].id)) start++;
+    setIdx(start);
   }, []);
 
   // ── Save form ─────────────────────────────────────────────────────────────
@@ -370,22 +382,32 @@ export default function Match() {
     setFormStep(0);
     // Reset session skip/idx when prefs change — fresh start with new preferences
     if (user) { ssSaveSkipped(user.id, new Set()); ssSaveIdx(user.id, 0); }
+    setSkippedIds(new Set());
     await loadPool(payload, false);
     setSaving(false);
   };
 
-  // ── Skip — session-persistent hide, no DB write ──────────────────────────
-  // Removes profile from ranked list AND saves to sessionStorage so it stays
-  // hidden if the user switches tabs (component unmounts/remounts).
+  // ── Skip — session-persistent, keeps profile in ranked for ← Back ───────
   const handleSkip = () => {
-    const cur = ranked[idx];
-    if (!cur || !user) return;
-    // Persist to sessionStorage before mutating state
-    const skipped = ssGetSkipped(user.id);
-    skipped.add(cur.id);
-    ssSaveSkipped(user.id, skipped);
-    // Remove from ranked — next profile slides into current idx position automatically
-    setRanked(prev => prev.filter(p => p.id !== cur.id));
+    if (!currentProfile || !user) return;
+    const next = new Set([...skippedIds, currentProfile.id]);
+    setSkippedIds(next);
+    ssSaveSkipped(user.id, next);
+    setIdx(displayIdx + 1); // advance past the displayed profile
+  };
+
+  // ── Back — step back to previous profile, un-skip if needed ─────────────
+  const handleBack = () => {
+    if (!user) return;
+    const prevIdx = Math.max(0, idx - 1);
+    const prev = ranked[prevIdx];
+    if (prev && skippedIds.has(prev.id)) {
+      // Un-skip so the user can reconsider
+      const next = new Set([...skippedIds].filter(id => id !== prev.id));
+      setSkippedIds(next);
+      ssSaveSkipped(user.id, next);
+    }
+    setIdx(prevIdx);
   };
 
   // ── Send Intro — record interaction, remove from pool permanently ─────────
@@ -650,12 +672,11 @@ export default function Match() {
   }
 
   // ── MAIN UI ────────────────────────────────────────────────────────────────
-  const currentProfile = ranked[idx] ?? null;
-  const exhausted      = (idx >= ranked.length && ranked.length > 0) || (ranked.length === 0 && hadProfiles);
+  const exhausted  = currentProfile === null && hadProfiles;
   const noProfiles     = pool.length === 0 && !hadProfiles;
   const introsLeft     = INTRO_LIMIT - getIntroCount();
   const canGoBack      = idx > 0;
-  const canGoForward   = idx < ranked.length - 1;
+  const canGoForward   = displayIdx >= 0 && displayIdx < ranked.length - 1;
 
   return (
     <Layout>
@@ -690,37 +711,47 @@ export default function Match() {
             <div className="text-4xl mb-3">🎉</div>
             <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
             <p className="text-sm text-muted-foreground mb-5">Check back soon — new co-founders join every day.</p>
-            <button
-              onClick={() => {
-                if (!myData || !user) return;
-                ssSaveSkipped(user.id, new Set());
-                ssSaveIdx(user.id, 0);
-                doRank(myData, pool, 0);
-              }}
-              className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
-              <Shuffle className="h-4 w-4" /> See again
-            </button>
+            <div className="flex items-center justify-center gap-3">
+              {idx > 0 && (
+                <button onClick={handleBack}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-secondary border border-border text-sm font-medium text-foreground hover:bg-secondary/70 transition-colors">
+                  <ChevronLeft className="h-4 w-4" /> Back
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  if (!myData || !user) return;
+                  const empty = new Set<string>();
+                  setSkippedIds(empty);
+                  ssSaveSkipped(user.id, empty);
+                  ssSaveIdx(user.id, 0);
+                  doRank(myData, pool, empty, 0);
+                }}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
+                <Shuffle className="h-4 w-4" /> See again
+              </button>
+            </div>
           </div>
         )}
 
         {/* Current card */}
-        {!noProfiles && !exhausted && currentProfile && (
+        {!noProfiles && !exhausted && currentProfile && displayIdx >= 0 && (
           <>
             {/* Counter + arrow navigation */}
             <div className="flex items-center justify-between mb-3 px-1">
               <button
-                onClick={() => setIdx(i => Math.max(0, i - 1))}
+                onClick={handleBack}
                 disabled={!canGoBack}
                 className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                 <ChevronLeft className="h-4 w-4" />
               </button>
 
               <p className="text-xs text-muted-foreground">
-                {idx + 1} of {ranked.length}
+                {displayIdx + 1} of {ranked.length - skippedIds.size}
               </p>
 
               <button
-                onClick={() => setIdx(i => Math.min(ranked.length - 1, i + 1))}
+                onClick={() => setIdx(displayIdx + 1)}
                 disabled={!canGoForward}
                 className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                 <ChevronRight className="h-4 w-4" />

@@ -165,7 +165,7 @@ export default function Discover() {
   }, [user.id]);
 
   const DISCOVER_CACHE_KEY = `prolifier:discover:${user.id}`;
-  const DISCOVER_CACHE_TTL = 3 * 60 * 1000; // 3 minutes
+  const DISCOVER_CACHE_TTL = 30 * 1000; // 30 seconds — short so name changes reflect quickly
 
   const mapProfiles = (data: any[]): Profile[] => data.map((p: any) => ({
     id: p.id,
@@ -278,6 +278,21 @@ export default function Discover() {
     cursorRef.current = null;
     fetchProfiles();
   }, [user.id, debouncedSearch, collabOnly, collabSkills, fetchProfiles]);
+
+  // When current user's name changes, clear discover cache + re-fetch so their
+  // updated name reflects immediately everywhere in the profiles list.
+  const prevNameRef = useRef(user.name);
+  useEffect(() => {
+    if (prevNameRef.current === user.name) return;
+    prevNameRef.current = user.name;
+    try {
+      Object.keys(localStorage)
+        .filter(k => k.startsWith("prolifier:discover:"))
+        .forEach(k => localStorage.removeItem(k));
+    } catch {}
+    cursorRef.current = null;
+    fetchProfiles();
+  }, [user.name, fetchProfiles]);
 
   const fetchRequests = useCallback(async () => {
     if (!user.id) return;
