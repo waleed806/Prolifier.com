@@ -1,5 +1,8 @@
 import { dbGet, dbSet } from "./mediaDb";
 
+/** Fired when cache is cleared so useMediaLoader instances can reset to idle. */
+export const CACHE_CLEARED_EVENT = "prolifier:cache-cleared";
+
 // ── Memory cache (session-persistent) ────────────────────────────────────────
 const memCache = new Map<string, { blob: Blob; objectUrl: string }>();
 
@@ -61,6 +64,7 @@ async function execute(item: DownloadItem) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const contentLength = Number(res.headers.get("content-length") ?? 0);
+    const contentType = res.headers.get("content-type") || "";
     const reader = res.body?.getReader();
 
     let blob: Blob;
@@ -75,7 +79,7 @@ async function execute(item: DownloadItem) {
         const progress: DownloadProgress = { loaded: received, total: contentLength };
         item.listeners.forEach(cb => cb.onProgress?.(progress));
       }
-      blob = new Blob(chunks);
+      blob = new Blob(chunks, { type: contentType });
     } else {
       blob = await res.blob();
     }
@@ -167,5 +171,29 @@ export const downloadManager = {
     const objectUrl = URL.createObjectURL(blob);
     memCache.set(fileId, { blob, objectUrl });
     return objectUrl;
+  },
+
+  /** Clear the entire memory cache + localStorage registry. Call after dbClear(). */
+  clearAll() {
+    for (const { objectUrl } of memCache.values()) {
+      try { URL.revokeObjectURL(objectUrl); } catch {}
+    }
+    memCache.clear();
+    dlIds.clear();
+    try { localStorage.removeItem(DL_LS_KEY); } catch {}
+    window.dispatchEvent(new CustomEvent(CACHE_CLEARED_EVENT));
+  },
+
+  /** Remove specific fileIds from memory cache + registry. Call after dbClearByType(). */
+  clearFileIds(fileIds: string[]) {
+    for (const fileId of fileIds) {
+      const entry = memCache.get(fileId);
+      if (entry) { try { URL.revokeObjectURL(entry.objectUrl); } catch {} memCache.delete(fileId); }
+      dlIds.delete(fileId);
+    }
+    try { localStorage.setItem(DL_LS_KEY, JSON.stringify([...dlIds].slice(-800))); } catch {}
+    if (fileIds.length > 0) {
+      window.dispatchEvent(new CustomEvent(CACHE_CLEARED_EVENT, { detail: { fileIds } }));
+    }
   },
 };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { downloadManager, DownloadProgress } from "@/lib/downloadManager";
+import { downloadManager, DownloadProgress, CACHE_CLEARED_EVENT } from "@/lib/downloadManager";
 
 export type MediaState = "idle" | "downloading" | "loaded" | "error";
 
@@ -41,6 +41,22 @@ export function useMediaLoader(fileId: string, url: string): UseMediaLoaderResul
       }
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileId]);
+
+  // Reset to idle when cache is cleared externally (Settings → Data & Storage → Clear)
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { fileIds?: string[] } | undefined;
+      const affectsThis = !detail?.fileIds || detail.fileIds.includes(fileId);
+      if (!affectsThis) return;
+      cancelRef.current?.();
+      cancelRef.current = null;
+      setState("idle");
+      setObjectUrl(null);
+      setProgress(null);
+    };
+    window.addEventListener(CACHE_CLEARED_EVENT, handler);
+    return () => window.removeEventListener(CACHE_CLEARED_EVENT, handler);
   }, [fileId]);
 
   const startDownload = useCallback(() => {

@@ -1,13 +1,17 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Sun, Moon, Shield, Lock, UserX, ChevronRight, ArrowLeft,
   Eye, EyeOff, X, Mail, Monitor, LogOut, HelpCircle, FileText, Smartphone,
-  MapPin, RefreshCw, ImageIcon, Wifi, Signal,
+  MapPin, RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive,
+  Plus, Pencil, Trash2, Check,
 } from "lucide-react";
 import { getAutoDownloadPrefs, setAutoDownloadPrefs, PREFS_EVENT, type AutoDownloadPrefs } from "@/lib/mediaPrefs";
+import { getIntroPrefs, setIntroPrefs, type IntroPrefs } from "@/lib/introPrefs";
+import { dbClear, dbClearByType, dbGetStorageStats, type StorageStats } from "@/lib/mediaDb";
+import { downloadManager } from "@/lib/downloadManager";
 import Layout from "@/components/Layout";
 import { toast } from "@/hooks/use-toast";
 import { useTheme } from "@/context/ThemeContext";
@@ -18,6 +22,14 @@ import { getDevices, getLoginHistory, signOutOthers } from "@/api/loginHistory";
 import type { DeviceEntry, LoginEntry } from "@/api/loginHistory";
 import { deleteMyAccount, unblockUser } from "@/api/users";
 import { isAbortError } from "@/api/client";
+
+function fmtBytes(bytes: number): string {
+  if (bytes === 0) return "0 B";
+  if (bytes < 1_024) return `${bytes} B`;
+  if (bytes < 1_048_576) return `${(bytes / 1_024).toFixed(1)} KB`;
+  if (bytes < 1_073_741_824) return `${(bytes / 1_048_576).toFixed(1)} MB`;
+  return `${(bytes / 1_073_741_824).toFixed(2)} GB`;
+}
 import { TERMS_AND_PRIVACY } from "@/pages/Profile";
 
 
@@ -60,6 +72,70 @@ export default function Settings() {
   }, []);
   const toggleDl = (key: keyof AutoDownloadPrefs) => {
     setAutoDownloadPrefs({ ...dlPrefs, [key]: !dlPrefs[key] });
+  };
+
+  // ── Default Intro Message ──────────────────────────────────────────────────
+  const [showIntroPrefs, setShowIntroPrefs] = useState(false);
+  const [introPrefs, setIntroPrefsState] = useState<IntroPrefs>(getIntroPrefs);
+  const [editingVariationIdx, setEditingVariationIdx] = useState<number | null>(null);
+  const [editingVariationText, setEditingVariationText] = useState("");
+  const [addingVariation, setAddingVariation] = useState(false);
+  const [newVariationText, setNewVariationText] = useState("");
+  const editVariationRef = useRef<HTMLInputElement>(null);
+
+  const saveIntroPrefs = (next: IntroPrefs) => {
+    setIntroPrefsState(next);
+    setIntroPrefs(next);
+  };
+
+  // ── Data & Storage ────────────────────────────────────────────────────────
+  const [showDataStorage, setShowDataStorage] = useState(false);
+  const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [clearingImages, setClearingImages] = useState(false);
+  const [clearingVideos, setClearingVideos] = useState(false);
+  const [clearConfirm, setClearConfirm] = useState<"all" | "images" | "videos" | null>(null);
+
+  const loadStorageStats = useCallback(async () => {
+    setStatsLoading(true);
+    const stats = await dbGetStorageStats();
+    setStorageStats(stats);
+    setStatsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (showDataStorage) loadStorageStats();
+  }, [showDataStorage, loadStorageStats]);
+
+  const handleClearAll = async () => {
+    setClearingAll(true);
+    setClearConfirm(null);
+    await dbClear();
+    downloadManager.clearAll();
+    await loadStorageStats();
+    setClearingAll(false);
+    toast({ title: "Cache cleared", description: "All cached media has been removed." });
+  };
+
+  const handleClearImages = async () => {
+    setClearingImages(true);
+    setClearConfirm(null);
+    const cleared = await dbClearByType("image/");
+    downloadManager.clearFileIds(cleared);
+    await loadStorageStats();
+    setClearingImages(false);
+    toast({ title: "Images cleared", description: `Removed ${cleared.length} cached image${cleared.length !== 1 ? "s" : ""}.` });
+  };
+
+  const handleClearVideos = async () => {
+    setClearingVideos(true);
+    setClearConfirm(null);
+    const cleared = await dbClearByType("video/");
+    downloadManager.clearFileIds(cleared);
+    await loadStorageStats();
+    setClearingVideos(false);
+    toast({ title: "Videos cleared", description: `Removed ${cleared.length} cached video${cleared.length !== 1 ? "s" : ""}.` });
   };
 
   // Blocked users
@@ -219,6 +295,265 @@ export default function Settings() {
   // Terms sub-view
   const [showTerms, setShowTerms] = useState(false);
 
+  // ── Default Intro Message sub-view ───────────────────────────────────────
+  if (showIntroPrefs) {
+    return (
+      <Layout>
+        <div className="max-w-2xl mx-auto px-4 py-6">
+          <button onClick={() => { setShowIntroPrefs(false); setAddingVariation(false); setEditingVariationIdx(null); }}
+            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-5">
+            <ArrowLeft className="h-4 w-4" /> Back to Settings
+          </button>
+          <h1 className="text-xl font-bold text-foreground mb-1">Default Intro Message</h1>
+          <p className="text-sm text-muted-foreground mb-5">Pre-fills your message input when you open a new empty conversation.</p>
+
+          {/* Primary message */}
+          <div className="rounded-xl border border-border bg-card overflow-hidden mb-4">
+            <div className="px-4 py-3 border-b border-border">
+              <p className="text-sm font-semibold text-foreground">Primary Message</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Used when no variations are set</p>
+            </div>
+            <div className="p-4">
+              <textarea
+                value={introPrefs.primary}
+                onChange={e => saveIntroPrefs({ ...introPrefs, primary: e.target.value })}
+                placeholder="e.g. Hey! I came across your profile and I'd love to connect…"
+                rows={3}
+                className="w-full px-3 py-2.5 rounded-xl bg-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary resize-none transition-colors"
+              />
+            </div>
+          </div>
+
+          {/* Variations */}
+          <div className="rounded-xl border border-border bg-card overflow-hidden">
+            <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Variations</p>
+                <p className="text-xs text-muted-foreground mt-0.5">One is picked at random each time</p>
+              </div>
+              <button
+                onClick={() => { setAddingVariation(true); setNewVariationText(""); setTimeout(() => editVariationRef.current?.focus(), 50); }}
+                className="flex items-center gap-1 text-xs font-medium text-primary border border-primary/30 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 rounded-lg transition-colors">
+                <Plus className="h-3.5 w-3.5" /> Add
+              </button>
+            </div>
+
+            {/* Add new variation inline */}
+            {addingVariation && (
+              <div className="px-4 py-3 border-b border-border flex items-center gap-2">
+                <input
+                  ref={editVariationRef}
+                  value={newVariationText}
+                  onChange={e => setNewVariationText(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && newVariationText.trim()) {
+                      saveIntroPrefs({ ...introPrefs, variations: [...introPrefs.variations, newVariationText.trim()] });
+                      setNewVariationText(""); setAddingVariation(false);
+                    }
+                    if (e.key === "Escape") { setAddingVariation(false); setNewVariationText(""); }
+                  }}
+                  placeholder="Type a variation…"
+                  className="flex-1 h-9 px-3 rounded-lg border border-primary bg-card text-sm text-foreground placeholder:text-muted-foreground outline-none"
+                />
+                <button onClick={() => {
+                  if (newVariationText.trim()) {
+                    saveIntroPrefs({ ...introPrefs, variations: [...introPrefs.variations, newVariationText.trim()] });
+                  }
+                  setNewVariationText(""); setAddingVariation(false);
+                }} className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                  <Check className="h-4 w-4" />
+                </button>
+                <button onClick={() => { setAddingVariation(false); setNewVariationText(""); }}
+                  className="h-8 w-8 rounded-lg border border-border text-muted-foreground flex items-center justify-center shrink-0 hover:bg-muted">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {introPrefs.variations.length === 0 && !addingVariation ? (
+              <div className="px-4 py-8 text-center text-muted-foreground text-sm">
+                No variations yet. Click <strong>Add</strong> to create one.
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {introPrefs.variations.map((v, i) => (
+                  <div key={i} className="px-4 py-3 flex items-center gap-3">
+                    {editingVariationIdx === i ? (
+                      <>
+                        <input
+                          ref={editVariationRef}
+                          value={editingVariationText}
+                          onChange={e => setEditingVariationText(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === "Enter") {
+                              const next = [...introPrefs.variations];
+                              next[i] = editingVariationText.trim() || v;
+                              saveIntroPrefs({ ...introPrefs, variations: next });
+                              setEditingVariationIdx(null);
+                            }
+                            if (e.key === "Escape") setEditingVariationIdx(null);
+                          }}
+                          className="flex-1 h-9 px-3 rounded-lg border border-primary bg-card text-sm text-foreground outline-none"
+                          autoFocus
+                        />
+                        <button onClick={() => {
+                          const next = [...introPrefs.variations];
+                          next[i] = editingVariationText.trim() || v;
+                          saveIntroPrefs({ ...introPrefs, variations: next });
+                          setEditingVariationIdx(null);
+                        }} className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                          <Check className="h-4 w-4" />
+                        </button>
+                        <button onClick={() => setEditingVariationIdx(null)}
+                          className="h-8 w-8 rounded-lg border border-border text-muted-foreground flex items-center justify-center shrink-0 hover:bg-muted">
+                          <X className="h-4 w-4" />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="flex-1 text-sm text-foreground">{v}</p>
+                        <button onClick={() => { setEditingVariationIdx(i); setEditingVariationText(v); setTimeout(() => editVariationRef.current?.focus(), 50); }}
+                          className="h-7 w-7 rounded-lg border border-border text-muted-foreground flex items-center justify-center hover:bg-muted transition-colors">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button onClick={() => {
+                          const next = introPrefs.variations.filter((_, j) => j !== i);
+                          saveIntroPrefs({ ...introPrefs, variations: next });
+                        }} className="h-7 w-7 rounded-lg border border-destructive/30 text-destructive flex items-center justify-center hover:bg-destructive/5 transition-colors">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <p className="text-xs text-muted-foreground mt-3 px-1">Changes save automatically.</p>
+        </div>
+      </Layout>
+    );
+  }
+
+  // ── Data & Storage sub-view ───────────────────────────────────────────────
+  if (showDataStorage) {
+    const anyClearing = clearingAll || clearingImages || clearingVideos;
+    return (
+      <Layout>
+        <div className="max-w-2xl mx-auto px-4 py-6">
+          <button onClick={() => { setShowDataStorage(false); setClearConfirm(null); }}
+            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-5">
+            <ArrowLeft className="h-4 w-4" /> Back to Settings
+          </button>
+          <h1 className="text-xl font-bold text-foreground mb-1">Data & Storage</h1>
+          <p className="text-sm text-muted-foreground mb-5">Manage downloaded media cached on this device.</p>
+
+          {/* Storage stats */}
+          <div className="rounded-xl border border-border bg-card overflow-hidden mb-4">
+            <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+              <p className="text-sm font-semibold text-foreground">Storage Usage</p>
+              <button onClick={loadStorageStats} disabled={statsLoading}
+                className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors">
+                <RefreshCw className={`h-3.5 w-3.5 ${statsLoading ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+            {statsLoading && !storageStats ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="h-5 w-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              </div>
+            ) : (
+              <div className="divide-y divide-border">
+                {[
+                  { label: "Total cached", value: storageStats?.total ?? 0, sub: `${storageStats?.count ?? 0} files` },
+                  { label: "Images", value: storageStats?.images ?? 0 },
+                  { label: "Videos", value: storageStats?.videos ?? 0 },
+                  { label: "Other", value: Math.max(0, (storageStats?.total ?? 0) - (storageStats?.images ?? 0) - (storageStats?.videos ?? 0)) },
+                ].map(({ label, value, sub }) => (
+                  <div key={label} className="flex items-center justify-between px-4 py-3.5">
+                    <div>
+                      <p className="text-sm font-medium text-foreground">{label}</p>
+                      {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
+                    </div>
+                    <p className="text-sm font-semibold text-foreground tabular-nums">{fmtBytes(value)}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Clear buttons */}
+          <div className="rounded-xl border border-border bg-card overflow-hidden mb-4">
+            <div className="px-4 py-3 border-b border-border">
+              <p className="text-sm font-semibold text-foreground">Clear Cache</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Removes downloaded files — messages are not deleted</p>
+            </div>
+            <div className="divide-y divide-border">
+              <div className="flex items-center justify-between px-4 py-3.5">
+                <div>
+                  <p className="text-sm font-medium text-foreground">Clear all media</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{fmtBytes(storageStats?.total ?? 0)} · {storageStats?.count ?? 0} files</p>
+                </div>
+                <button onClick={() => setClearConfirm("all")} disabled={anyClearing || (storageStats?.total ?? 0) === 0}
+                  className="text-xs font-medium text-destructive border border-destructive/30 bg-destructive/5 hover:bg-destructive/10 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40">
+                  {clearingAll ? <span className="flex items-center gap-1.5"><span className="h-3 w-3 border border-current border-t-transparent rounded-full animate-spin inline-block" />Clearing…</span> : "Clear all"}
+                </button>
+              </div>
+              <div className="flex items-center justify-between px-4 py-3.5">
+                <div>
+                  <p className="text-sm font-medium text-foreground">Images only</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{fmtBytes(storageStats?.images ?? 0)}</p>
+                </div>
+                <button onClick={() => setClearConfirm("images")} disabled={anyClearing || (storageStats?.images ?? 0) === 0}
+                  className="text-xs font-medium text-muted-foreground border border-border hover:bg-muted px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40">
+                  {clearingImages ? <span className="flex items-center gap-1.5"><span className="h-3 w-3 border border-current border-t-transparent rounded-full animate-spin inline-block" />Clearing…</span> : "Clear"}
+                </button>
+              </div>
+              <div className="flex items-center justify-between px-4 py-3.5">
+                <div>
+                  <p className="text-sm font-medium text-foreground">Videos only</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{fmtBytes(storageStats?.videos ?? 0)}</p>
+                </div>
+                <button onClick={() => setClearConfirm("videos")} disabled={anyClearing || (storageStats?.videos ?? 0) === 0}
+                  className="text-xs font-medium text-muted-foreground border border-border hover:bg-muted px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40">
+                  {clearingVideos ? <span className="flex items-center gap-1.5"><span className="h-3 w-3 border border-current border-t-transparent rounded-full animate-spin inline-block" />Clearing…</span> : "Clear"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Confirmation modal */}
+        {clearConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+            onClick={() => setClearConfirm(null)}>
+            <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6 space-y-4"
+              onClick={e => e.stopPropagation()}>
+              <div>
+                <h2 className="text-base font-bold text-foreground">Clear cached media?</h2>
+                <p className="text-sm text-muted-foreground mt-1">
+                  This will remove {clearConfirm === "all" ? "all downloaded media" : clearConfirm === "images" ? "all cached images" : "all cached videos"} from your device.
+                  Messages will not be deleted.
+                </p>
+              </div>
+              <div className="flex gap-3">
+                <Button variant="outline" className="flex-1 h-10" onClick={() => setClearConfirm(null)}>Cancel</Button>
+                <Button variant="destructive" className="flex-1 h-10"
+                  onClick={() => {
+                    if (clearConfirm === "all") handleClearAll();
+                    else if (clearConfirm === "images") handleClearImages();
+                    else handleClearVideos();
+                  }}>
+                  Clear
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Layout>
+    );
+  }
+
   // ── Blocked Users sub-view ────────────────────────────────────────────────
   if (showBlocked) {
     return (
@@ -368,6 +703,29 @@ export default function Settings() {
           </div>
         </div>
 
+        {/* Messages */}
+        <div className="rounded-xl border border-border bg-card overflow-hidden">
+          <div className="px-5 py-4 border-b border-border flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-semibold text-foreground">Messages</h2>
+          </div>
+          <div className="divide-y divide-border">
+            <button onClick={() => setShowIntroPrefs(true)}
+              className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted transition-colors group">
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+                  <MessageSquare className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <div className="text-left">
+                  <p className="text-sm font-medium text-foreground">Default Intro Message</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Pre-fill your intro when starting a new conversation</p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+            </button>
+          </div>
+        </div>
+
         {/* Media */}
         <div className="rounded-xl border border-border bg-card overflow-hidden">
           <div className="px-5 py-4 border-b border-border flex items-center gap-2">
@@ -411,6 +769,20 @@ export default function Settings() {
                 <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${dlPrefs.mobile ? "translate-x-6" : "translate-x-1"}`} />
               </button>
             </div>
+            {/* Data & Storage */}
+            <button onClick={() => setShowDataStorage(true)}
+              className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted transition-colors group">
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+                  <HardDrive className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <div className="text-left">
+                  <p className="text-sm font-medium text-foreground">Data & Storage</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Manage downloaded media cached on this device</p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+            </button>
           </div>
         </div>
 

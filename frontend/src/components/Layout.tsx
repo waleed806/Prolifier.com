@@ -51,6 +51,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   const mutedByMeRef = useRef<Set<string>>(new Set());
   // Joined group IDs — used by group_messages realtime handler
   const joinedGroupIdsRef = useRef<Set<string>>(new Set());
+  // Deduplication: notification IDs already counted (prevents double-fire from
+  // both Supabase postgres_changes and Socket.IO notification:new firing together)
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!user.id) return;
@@ -115,13 +118,17 @@ export default function Layout({ children }: { children: ReactNode }) {
           filter: `user_id=eq.${user.id}`,
         },
         (payload) => {
-          const t = (payload.new as any).type as string;
+          const n = payload.new as any;
+          const t = n.type as string;
+          // Dedup: skip if this notification was already counted via socket event
+          if (n.id && seenNotifIdsRef.current.has(n.id)) return;
+          if (n.id) seenNotifIdsRef.current.add(n.id);
+
           if (t === "message") {
-            const actorId = (payload.new as any).actor_id as string | undefined;
+            const actorId = n.actor_id as string | undefined;
             // Skip badge if sender is muted
             if (actorId && mutedByMeRef.current.has(actorId)) return;
             if (!window.location.pathname.startsWith("/messages")) {
-              // New message arrived — lift the session-cleared lock so future fetches work
               sessionClearedRef.current.delete("/messages");
               setMsgCount((c) => c + 1);
             }
@@ -203,6 +210,10 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       socket.on("notification:new", (notif: any) => {
         const t = notif.type as string;
+        // Dedup: skip if already counted via Supabase postgres_changes
+        if (notif.id && seenNotifIdsRef.current.has(notif.id)) return;
+        if (notif.id) seenNotifIdsRef.current.add(notif.id);
+
         if (t === "message") {
           const actorId = notif.actor_id as string | undefined;
           if (actorId && mutedByMeRef.current.has(actorId)) return;
