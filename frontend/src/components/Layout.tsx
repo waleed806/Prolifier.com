@@ -5,14 +5,15 @@ import { useUser } from "@/context/UserContext";
 import { Home, Search, MessageCircle, Users, Bell, Settings, Leaf, Sun, Moon, MessageSquarePlus, Plus, Handshake } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
+import { getSharedSocket } from "@/lib/socket";
 import UploadStatusBar from "@/components/UploadStatusBar";
 
 const NAV_PATHS = [
   { to: "/feed",          icon: Home,          label: "Feed"          },
   { to: "/discover",      icon: Search,        label: "Discover"      },
+  { to: "/match",         icon: Handshake,     label: "Match"         },
   { to: "/messages",      icon: MessageCircle, label: "Messages"      },
   { to: "/groups",        icon: Users,         label: "Communities"   },
-  { to: "/match",         icon: Handshake,     label: "Match"         },
   { to: "/notifications", icon: Bell,          label: "Notifications" },
   { to: "/settings",      icon: Settings,      label: "Settings"      },
 ];
@@ -186,6 +187,40 @@ export default function Layout({ children }: { children: ReactNode }) {
     return () => {
       supabase.removeChannel(channel);
       document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [user.id]);
+
+  // ── Socket-based real-time notification badge updates ─────────────────────
+  // Supplements Supabase postgres_changes — fires instantly when server emits
+  // "notification:new" directly to the user's socket room after DB insert.
+  useEffect(() => {
+    if (!user.id) return;
+    let socket: ReturnType<typeof getSharedSocket> | null = null;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!session?.access_token) return;
+      socket = getSharedSocket(session.access_token);
+
+      socket.on("notification:new", (notif: any) => {
+        const t = notif.type as string;
+        if (t === "message") {
+          const actorId = notif.actor_id as string | undefined;
+          if (actorId && mutedByMeRef.current.has(actorId)) return;
+          if (!window.location.pathname.startsWith("/messages")) {
+            sessionClearedRef.current.delete("/messages");
+            setMsgCount(c => c + 1);
+          }
+        } else if (t !== "match") {
+          if (!window.location.pathname.startsWith("/notifications")) {
+            sessionClearedRef.current.delete("/notifications");
+            setNotifCount(c => c + 1);
+          }
+        }
+      });
+    });
+
+    return () => {
+      socket?.off("notification:new");
     };
   }, [user.id]);
 

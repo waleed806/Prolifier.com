@@ -2,6 +2,7 @@ import { Response } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
+import { emitToUser } from "../lib/socketServer";
 
 export const createNotificationSchema = z.object({
   userId: z.string().uuid(),
@@ -42,16 +43,23 @@ export async function getNotifications(req: AuthRequest, res: Response): Promise
 export async function createNotification(req: AuthRequest, res: Response): Promise<void> {
   const body = req.body as z.infer<typeof createNotificationSchema>;
 
-  const { error } = await supabaseAdmin.from("notifications").insert({
+  const { data: inserted, error } = await supabaseAdmin.from("notifications").insert({
     user_id: body.userId,
     type: body.type,
     text: body.text,
     subtext: body.subtext ?? null,
     action: body.action ?? null,
+    actor_id: body.actorId ?? null,
     read: false,
-  });
+  }).select("*").single();
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  // Push real-time notification to recipient's open socket session
+  if (inserted) {
+    emitToUser(body.userId, "notification:new", inserted as any);
+  }
+
   res.status(201).json({ success: true, data: null });
 }
 

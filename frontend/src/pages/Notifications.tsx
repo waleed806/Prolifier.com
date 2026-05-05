@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
 import { useNavigate } from "react-router-dom";
 import {
@@ -10,6 +10,7 @@ import { toast } from "@/hooks/use-toast";
 import { useUser } from "@/context/UserContext";
 
 import { supabase } from "@/lib/supabase";
+import { getSharedSocket } from "@/lib/socket";
 import {
   getNotifications,
   deleteNotification,
@@ -107,7 +108,34 @@ export default function Notifications() {
     window.dispatchEvent(new Event("prolifier:notifications-opened"));
   }, [fetchNotifs]);
 
-  // ── Realtime subscription ─────────────────────────────────────────────
+  // ── Socket-based real-time notification delivery ──────────────────────
+  // Fires instantly when server emits "notification:new" — no polling needed.
+  // Deduped against ids already in state to handle the Supabase postgres_changes
+  // subscription firing at the same time.
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!user.id) return;
+    let socket: ReturnType<typeof getSharedSocket> | null = null;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!session?.access_token) return;
+      socket = getSharedSocket(session.access_token);
+
+      socket.on("notification:new", (notif: any) => {
+        if (notif.type === "match") return;
+        if (!isAllowed(notif.type)) return;
+        if (seenIdsRef.current.has(notif.id)) return;
+        seenIdsRef.current.add(notif.id);
+        const n: Notif = { ...notif, read: true };
+        setNotifs(prev => [n, ...prev]);
+        markRead(n.id).catch(() => {});
+      });
+    });
+
+    return () => { socket?.off("notification:new"); };
+  }, [user.id]);
+
+  // ── Supabase Realtime subscription (fallback / deduped) ───────────────
   // INSERT: live new notifications. DELETE: admin removal.
   // UPDATE omitted — mark-as-read is applied optimistically on this device.
   useRealtimeChannel(
@@ -119,7 +147,8 @@ export default function Notifications() {
       }, (payload) => {
         if (payload.new.type === "match") return;
         if (!isAllowed(payload.new.type)) return;
-        // Mark read immediately since user is already on the page
+        if (seenIdsRef.current.has((payload.new as any).id)) return;
+        seenIdsRef.current.add((payload.new as any).id);
         const notif = { ...(payload.new as Notif), read: true };
         setNotifs(prev => [notif, ...prev]);
         markRead(notif.id).catch(() => {});

@@ -107,6 +107,9 @@ export interface ServerToClientEvents {
 
   /** Another session requested sign-out — this device must log out immediately */
   "force:logout": () => void;
+
+  /** A new notification was created for this user */
+  "notification:new": (notif: WsNotification) => void;
 }
 
 // ── Shared data shapes ────────────────────────────────────────────────────────
@@ -173,6 +176,18 @@ export interface LoginEvent {
   ipAddress: string;
   createdAt: string;
   isNewDevice: boolean;
+}
+
+export interface WsNotification {
+  id: string;
+  user_id: string;
+  type: string;
+  text: string;
+  subtext: string | null;
+  action: string | null;
+  actor_id: string | null;
+  read: boolean;
+  created_at: string;
 }
 
 export interface WsDmMessage {
