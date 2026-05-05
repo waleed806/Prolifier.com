@@ -106,12 +106,9 @@ function skillMatchCount(me: MatchData, other: MatchProfile): number {
        + other.skills_need.filter(s => me.skills_have.includes(s)).length;
 }
 
-function computeScore(me: MatchData, other: MatchProfile, skippedIds: Set<string>): number {
+function computeScore(me: MatchData, other: MatchProfile): number {
   // Primary: skill overlap — dominates all other factors (×1000 weight)
   let sc = skillMatchCount(me, other) * 1000;
-
-  // Skipped penalty — pushed to bottom, not removed
-  if (skippedIds.has(other.id)) sc -= 2000;
 
   // Secondary: location preference alignment (±20 / ±10)
   const eitherOpen = me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere";
@@ -166,7 +163,6 @@ export default function Match() {
   const [pool,          setPool]          = useState<MatchProfile[]>([]);
   const [ranked,        setRanked]        = useState<MatchProfile[]>([]);
   const [idx,           setIdx]           = useState(0);
-  const [skippedIds,    setSkippedIds]    = useState<Set<string>>(new Set());
   const [hadProfiles,   setHadProfiles]   = useState(false); // true once any profiles ever loaded
 
   const [sendingIntro, setSendingIntro] = useState(false);
@@ -222,19 +218,15 @@ export default function Match() {
   const loadPool = async (me: MatchData) => {
     if (!user) return;
 
-    // Fetch user's interactions (sent_intro = excluded forever, skipped = lower rank)
+    // Only fetch sent_intro — permanently excluded. Skips are session-only (React state).
     const { data: interactions } = await (supabase as any)
       .from("match_interactions")
       .select("target_id, action")
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .eq("action", "sent_intro");
 
-    const introIdSet   = new Set<string>();
-    const skippedIdSet = new Set<string>();
-    for (const row of (interactions || [])) {
-      if (row.action === "sent_intro") introIdSet.add(row.target_id);
-      if (row.action === "skipped")    skippedIdSet.add(row.target_id);
-    }
-    setSkippedIds(skippedIdSet);
+    const introIdSet = new Set<string>();
+    for (const row of (interactions || [])) introIdSet.add(row.target_id);
 
     // Fetch all match_profiles (excluding self + sent_intro targets)
     const { data: matchRows, error: matchErr } = await (supabase as any)
@@ -284,13 +276,13 @@ export default function Match() {
 
     setPool(poolProfiles);
     if (poolProfiles.length > 0) setHadProfiles(true);
-    doRank(me, poolProfiles, skippedIdSet);
+    doRank(me, poolProfiles);
   };
 
-  // ── Rank by skill score (skipped go to bottom, not removed) ──────────────
+  // ── Rank by skill score — deterministic, session-stable ──────────────────
   // Pre-compute each score once so the sort comparator is pure and stable.
-  const doRank = useCallback((me: MatchData, profiles: MatchProfile[], skipped: Set<string>) => {
-    const scored = profiles.map(p => ({ p, sc: computeScore(me, p, skipped) }));
+  const doRank = useCallback((me: MatchData, profiles: MatchProfile[]) => {
+    const scored = profiles.map(p => ({ p, sc: computeScore(me, p) }));
     scored.sort((a, b) => b.sc - a.sc);
     setRanked(scored.map(x => x.p));
     setIdx(0);
@@ -340,20 +332,19 @@ export default function Match() {
     setMyData(payload);
     setEditingPrefs(false);
     setFormStep(0);
-    await loadPool(payload);
+    await loadPool(payload); // reloads pool + re-ranks from scratch
     setSaving(false);
   };
 
-  // ── Skip — record interaction, lower rank on reshuffle, advance ───────────
-  const handleSkip = async () => {
+  // ── Skip — session-only hide, no DB write ────────────────────────────────
+  // Removes profile from ranked list for this session only.
+  // On page refresh ranked is rebuilt from full pool so skipped profiles return.
+  const handleSkip = () => {
     const cur = ranked[idx];
-    if (!cur || !user) return;
-    // Record in DB (upsert in case they skipped before)
-    await (supabase as any)
-      .from("match_interactions")
-      .upsert({ user_id: user.id, target_id: cur.id, action: "skipped" }, { onConflict: "user_id,target_id" });
-    setSkippedIds(prev => new Set([...prev, cur.id]));
-    setIdx(i => i + 1);
+    if (!cur) return;
+    // Remove from ranked — next profile slides into current idx position
+    setRanked(prev => prev.filter(p => p.id !== cur.id));
+    // idx stays the same; no increment needed since list shrinks
   };
 
   // ── Send Intro — record interaction, remove from pool permanently ─────────
@@ -654,7 +645,7 @@ export default function Match() {
             <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
             <p className="text-sm text-muted-foreground mb-5">Check back later for new matches.</p>
             <button
-              onClick={() => { if (myData) doRank(myData, pool, skippedIds); }}
+              onClick={() => { if (myData) doRank(myData, pool); }}
               className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
               <Shuffle className="h-4 w-4" /> See again
             </button>
