@@ -11,34 +11,29 @@ import { createNotification } from "@/api/notifications";
 
 /*
   ══════════════════════════════════════════════════════════════════
-  SQL — run once in Supabase SQL editor to create the table:
+  SQL — run once in Supabase SQL editor:
 
-  CREATE TABLE IF NOT EXISTS match_profiles (
-    id              uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    skills_have     text[] NOT NULL DEFAULT '{}',
-    skills_need     text[] NOT NULL DEFAULT '{}',
-    commitment      text,
-    experience_level text,
-    idea_status     text,
-    location_pref   text,
-    startup_stage   text,
-    equity_pref     text,
-    created_at      timestamptz DEFAULT now(),
-    updated_at      timestamptz DEFAULT now()
+  -- 1. Add building column to match_profiles
+  ALTER TABLE match_profiles ADD COLUMN IF NOT EXISTS building text;
+
+  -- 2. Create match_interactions table
+  CREATE TABLE IF NOT EXISTS match_interactions (
+    user_id    uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    target_id  uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    action     text NOT NULL CHECK (action IN ('sent_intro', 'skipped')),
+    created_at timestamptz DEFAULT now(),
+    PRIMARY KEY (user_id, target_id)
   );
+  ALTER TABLE match_interactions ENABLE ROW LEVEL SECURITY;
+  CREATE POLICY "mi_select" ON match_interactions FOR SELECT USING (auth.uid() = user_id);
+  CREATE POLICY "mi_insert" ON match_interactions FOR INSERT WITH CHECK (auth.uid() = user_id);
+  CREATE POLICY "mi_update" ON match_interactions FOR UPDATE USING (auth.uid() = user_id);
 
-  ALTER TABLE match_profiles ENABLE ROW LEVEL SECURITY;
-  CREATE POLICY "mp_select" ON match_profiles FOR SELECT USING (true);
-  CREATE POLICY "mp_insert" ON match_profiles FOR INSERT WITH CHECK (auth.uid() = id);
-  CREATE POLICY "mp_update" ON match_profiles FOR UPDATE USING (auth.uid() = id);
-  CREATE POLICY "mp_delete" ON match_profiles FOR DELETE USING (auth.uid() = id);
-
-  -- Refresh schema cache after creating the table:
   NOTIFY pgrst, 'reload schema';
   ══════════════════════════════════════════════════════════════════
 */
 
-// ── Skill categories (clean, practical, recognizable) ────────────────────────
+// ── Skill categories ──────────────────────────────────────────────────────────
 const SKILL_CATS: Record<string, string[]> = {
   Engineering: ["Frontend", "Backend", "Full Stack", "Mobile Dev", "AI / ML", "Data"],
   Design:      ["UI Design", "UX Design", "Graphic Design", "Branding", "Video Editing"],
@@ -57,19 +52,20 @@ const STARTUP_STAGES = ["Idea", "MVP", "Traction", "Scaling", "Not started"] as 
 const EQUITY_PREFS   = ["Open to discuss", "Equal split", "Flexible"] as const;
 
 const FORM_STEPS = [
-  { title: "What are you building?",   sub: "Tell potential co-founders what you're working on",          optional: false },
-  { title: "Skills you HAVE",          sub: `Select up to ${MAX_SKILLS} — what you bring to the table`,   optional: false },
+  { title: "What are you building?",   sub: "Tell potential co-founders what you're working on",                    optional: false },
+  { title: "Skills you HAVE",          sub: `Select up to ${MAX_SKILLS} — what you bring to the table`,             optional: false },
   { title: "Skills you NEED",          sub: `Select up to ${MAX_SKILLS} — what you're looking for in a co-founder`, optional: false },
-  { title: "Commitment level",         sub: "How much time can you dedicate?",                             optional: false },
-  { title: "Experience level",         sub: "How experienced are you overall?",                            optional: false },
-  { title: "Idea status",              sub: "Where are you in the idea phase?",                            optional: false },
-  { title: "Location preference",      sub: "Who do you want to collaborate with?",                        optional: false },
-  { title: "Startup stage",            sub: "What stage is your project at?",                              optional: true  },
-  { title: "Equity preference",        sub: "What's your equity approach?",                                optional: true  },
+  { title: "Commitment level",         sub: "How much time can you dedicate?",                                       optional: false },
+  { title: "Experience level",         sub: "How experienced are you overall?",                                      optional: false },
+  { title: "Idea status",              sub: "Where are you in the idea phase?",                                      optional: false },
+  { title: "Location preference",      sub: "Who do you want to collaborate with?",                                  optional: false },
+  { title: "Startup stage",            sub: "What stage is your project at?",                                        optional: true  },
+  { title: "Equity preference",        sub: "What's your equity approach?",                                          optional: true  },
 ];
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface MatchData {
+  building?:        string; // Match form "What are you building?" — separate from profile "currently building"
   skills_have:      string[];
   skills_need:      string[];
   commitment:       string;
@@ -89,21 +85,23 @@ interface MatchProfile extends MatchData {
   color:     string;
   location?: string;
   bio?:      string;
-  project?:  string;
+  // NOTE: no "project" here — that's the profiles table field shown on Discover/Profile.
+  // Match card shows "building" from match_profiles instead.
 }
 
-// ── Match scoring (deterministic — skill count is primary, random only for exact ties) ──
+// ── Match scoring ─────────────────────────────────────────────────────────────
 function skillMatchCount(me: MatchData, other: MatchProfile): number {
   return me.skills_need.filter(s => other.skills_have.includes(s)).length
        + other.skills_need.filter(s => me.skills_have.includes(s)).length;
 }
 
-function computeScore(me: MatchData, other: MatchProfile): number {
-  let sc = skillMatchCount(me, other) * 1000; // primary: 1 match = 1000 pts (dominates all tiebreakers)
-  if (me.commitment && me.commitment === other.commitment)           sc += 30; // tiebreaker 1
-  if (me.experience_level && me.experience_level === other.experience_level) sc += 20; // tiebreaker 2
-  if (me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere") sc += 10; // tiebreaker 3
-  sc += Math.random() * 4; // micro-shuffle for exact ties only (max 4 < any single tiebreaker)
+function computeScore(me: MatchData, other: MatchProfile, skippedIds: Set<string>): number {
+  let sc = skillMatchCount(me, other) * 1000;
+  if (skippedIds.has(other.id)) sc -= 2000; // skipped → pushed to bottom, not removed
+  if (me.commitment && me.commitment === other.commitment)                         sc += 30;
+  if (me.experience_level && me.experience_level === other.experience_level)       sc += 20;
+  if (me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere") sc += 10;
+  sc += Math.random() * 4;
   return sc;
 }
 
@@ -141,10 +139,10 @@ export default function Match() {
   const [editingPrefs, setEditingPrefs] = useState(false);
 
   // Match pool
-  const [pool,    setPool]    = useState<MatchProfile[]>([]);
-  const [ranked,  setRanked]  = useState<MatchProfile[]>([]);
-  const [idx,     setIdx]     = useState(0);
-  const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
+  const [pool,       setPool]       = useState<MatchProfile[]>([]);
+  const [ranked,     setRanked]     = useState<MatchProfile[]>([]);
+  const [idx,        setIdx]        = useState(0);
+  const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
 
   const [sendingIntro, setSendingIntro] = useState(false);
 
@@ -168,7 +166,6 @@ export default function Match() {
       const { data, error } = await (supabase as any)
         .from("match_profiles").select("*").eq("id", user.id).single();
       if (error && error.code !== "PGRST116") {
-        // PGRST116 = row not found (expected for new users), anything else is real
         console.error("[Match] boot fetch error:", error);
       }
       if (data) {
@@ -183,7 +180,7 @@ export default function Match() {
   // ── Open edit preferences (pre-fill form) ─────────────────────────────────
   const openEditPrefs = () => {
     if (!myData) return;
-    setFormBuilding("");
+    setFormBuilding(myData.building || "");
     setFormHave([...myData.skills_have]);
     setFormNeed([...myData.skills_need]);
     setFormCommitment(myData.commitment || "");
@@ -192,7 +189,7 @@ export default function Match() {
     setFormLocPref(myData.location_pref || "");
     setFormStage(myData.startup_stage || "");
     setFormEquity(myData.equity_pref || "");
-    setFormStep(1); // skip "what are you building"
+    setFormStep(0);
     setEditingPrefs(true);
   };
 
@@ -200,40 +197,55 @@ export default function Match() {
   const loadPool = async (me: MatchData) => {
     if (!user) return;
 
-    // Step 1: get all match_profiles (excluding self)
+    // Fetch user's interactions (sent_intro = excluded forever, skipped = lower rank)
+    const { data: interactions } = await (supabase as any)
+      .from("match_interactions")
+      .select("target_id, action")
+      .eq("user_id", user.id);
+
+    const introIdSet   = new Set<string>();
+    const skippedIdSet = new Set<string>();
+    for (const row of (interactions || [])) {
+      if (row.action === "sent_intro") introIdSet.add(row.target_id);
+      if (row.action === "skipped")    skippedIdSet.add(row.target_id);
+    }
+    setSkippedIds(skippedIdSet);
+
+    // Fetch all match_profiles (excluding self + sent_intro targets)
     const { data: matchRows, error: matchErr } = await (supabase as any)
       .from("match_profiles")
-      .select("id, skills_have, skills_need, commitment, experience_level, idea_status, location_pref, startup_stage, equity_pref")
+      .select("id, building, skills_have, skills_need, commitment, experience_level, idea_status, location_pref, startup_stage, equity_pref")
       .neq("id", user.id);
 
     if (matchErr) console.error("[Match] loadPool match_profiles error:", matchErr);
 
-    const matchIds: string[] = (matchRows || []).map((r: any) => r.id);
+    // Exclude profiles where user already sent intro
+    const filteredRows = (matchRows || []).filter((r: any) => !introIdSet.has(r.id));
+    const matchIds: string[] = filteredRows.map((r: any) => r.id);
 
-    // Step 2: fetch profiles for all matched users
+    // Fetch profile info (name, avatar, location, bio) — NOT "project", that's Discover's field
     const { data: profilesData } = matchIds.length > 0
       ? await (supabase as any)
           .from("profiles")
-          .select("id, name, username, avatar, color, avatar_url, location, bio, project")
+          .select("id, name, username, avatar, color, avatar_url, location, bio")
           .in("id", matchIds)
       : { data: [] };
 
-    // Build profile lookup map
     const profileMap: Record<string, any> = {};
     for (const p of (profilesData || [])) profileMap[p.id] = p;
 
-    const poolProfiles: MatchProfile[] = (matchRows || []).map((row: any) => {
+    const poolProfiles: MatchProfile[] = filteredRows.map((row: any) => {
       const p = profileMap[row.id] || {};
       return {
         id:               row.id,
-        name:             p.name        || "User",
-        username:         p.username    || undefined,
-        avatar:           p.avatar      || "",
-        avatarUrl:        p.avatar_url  || undefined,
-        color:            p.color       || "bg-primary",
-        location:         p.location    || undefined,
-        bio:              p.bio         || undefined,
-        project:          p.project     || undefined,
+        name:             p.name       || "User",
+        username:         p.username   || undefined,
+        avatar:           p.avatar     || "",
+        avatarUrl:        p.avatar_url || undefined,
+        color:            p.color      || "bg-primary",
+        location:         p.location   || undefined,
+        bio:              p.bio        || undefined,
+        building:         row.building || undefined, // from match_profiles — "what are you building"
         skills_have:      row.skills_have      || [],
         skills_need:      row.skills_need      || [],
         commitment:       row.commitment       || "",
@@ -246,22 +258,23 @@ export default function Match() {
     });
 
     setPool(poolProfiles);
-    doRank(me, poolProfiles);
+    doRank(me, poolProfiles, skippedIdSet);
   };
 
-  // ── Rank by skill score ───────────────────────────────────────────────────
-  const doRank = useCallback((me: MatchData, profiles: MatchProfile[]) => {
-    const sorted = [...profiles].sort((a, b) => computeScore(me, b) - computeScore(me, a));
+  // ── Rank by skill score (skipped go to bottom, not removed) ──────────────
+  const doRank = useCallback((me: MatchData, profiles: MatchProfile[], skipped: Set<string>) => {
+    const sorted = [...profiles].sort((a, b) => computeScore(me, b, skipped) - computeScore(me, a, skipped));
     setRanked(sorted);
     setIdx(0);
   }, []);
 
-  // ── Save form (INSERT if new, UPDATE if exists) ────────────────────────────
+  // ── Save form ─────────────────────────────────────────────────────────────
   const saveForm = async () => {
     if (!user) return;
     setSaving(true);
 
     const payload: MatchData = {
+      building:         formBuilding   || "",
       skills_have:      formHave.slice(0, MAX_SKILLS),
       skills_need:      formNeed.slice(0, MAX_SKILLS),
       commitment:       formCommitment || "",
@@ -272,24 +285,17 @@ export default function Match() {
       equity_pref:      formEquity     || undefined,
     };
 
-    // Check if row already exists
     const { data: existing } = await (supabase as any)
-      .from("match_profiles")
-      .select("id")
-      .eq("id", user.id)
-      .maybeSingle();
+      .from("match_profiles").select("id").eq("id", user.id).maybeSingle();
 
     let saveError: any = null;
-
     if (existing) {
-      // UPDATE
       const { error } = await (supabase as any)
         .from("match_profiles")
         .update({ ...payload, updated_at: new Date().toISOString() })
         .eq("id", user.id);
       saveError = error;
     } else {
-      // INSERT
       const { error } = await (supabase as any)
         .from("match_profiles")
         .insert({ id: user.id, ...payload });
@@ -310,14 +316,19 @@ export default function Match() {
     setSaving(false);
   };
 
-  // ── Skip ──────────────────────────────────────────────────────────────────
-  const handleSkip = () => {
+  // ── Skip — record interaction, lower rank on reshuffle, advance ───────────
+  const handleSkip = async () => {
     const cur = ranked[idx];
-    if (cur) setSeenIds(prev => new Set([...prev, cur.id]));
+    if (!cur || !user) return;
+    // Record in DB (upsert in case they skipped before)
+    await (supabase as any)
+      .from("match_interactions")
+      .upsert({ user_id: user.id, target_id: cur.id, action: "skipped" }, { onConflict: "user_id,target_id" });
+    setSkippedIds(prev => new Set([...prev, cur.id]));
     setIdx(i => i + 1);
   };
 
-  // ── Intro (direct send, no popup) ────────────────────────────────────────
+  // ── Send Intro — record interaction, remove from pool permanently ─────────
   const sendIntro = async (profile: MatchProfile) => {
     if (!user) return;
     if (getIntroCount() >= INTRO_LIMIT) {
@@ -325,6 +336,7 @@ export default function Match() {
       return;
     }
     setSendingIntro(true);
+
     const { error } = await (supabase as any).from("messages").insert({
       sender_id:   user.id,
       receiver_id: profile.id,
@@ -338,10 +350,20 @@ export default function Match() {
       setSendingIntro(false);
       return;
     }
+
+    // Record sent_intro interaction — permanently excludes from pool
+    await (supabase as any)
+      .from("match_interactions")
+      .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
+
     bumpIntroCount();
     createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: "messages", actorId: user.id });
-    setSeenIds(prev => new Set([...prev, profile.id]));
-    setIdx(i => i + 1);
+
+    // Remove immediately from ranked + pool — profile exits discovery
+    setRanked(prev => prev.filter(p => p.id !== profile.id));
+    setPool(prev => prev.filter(p => p.id !== profile.id));
+    // idx stays the same — next profile slides into current position
+
     toast({ title: "Intro sent! 🤝", description: `Message sent to ${profile.name}` });
     setSendingIntro(false);
   };
@@ -373,10 +395,7 @@ export default function Match() {
     </div>
   );
 
-  // ── Skill picker ───────────────────────────────────────────────────────────
-  const SkillPicker = ({ selected, onChange }: {
-    selected: string[]; onChange: (v: string[]) => void;
-  }) => (
+  const SkillPicker = ({ selected, onChange }: { selected: string[]; onChange: (v: string[]) => void }) => (
     <div className="space-y-4">
       {Object.entries(SKILL_CATS).map(([cat, skills]) => (
         <div key={cat}>
@@ -392,9 +411,7 @@ export default function Match() {
                     sel   ? "bg-primary text-primary-foreground border-primary" :
                     maxed ? "opacity-30 bg-muted border-border text-muted-foreground cursor-not-allowed" :
                             "bg-card border-border text-foreground hover:bg-muted"
-                  }`}>
-                  {s}
-                </button>
+                  }`}>{s}</button>
               );
             })}
           </div>
@@ -404,17 +421,12 @@ export default function Match() {
     </div>
   );
 
-  // ── Radio group ────────────────────────────────────────────────────────────
-  const RadioGroup = ({ options, value, onChange }: {
-    options: readonly string[]; value: string; onChange: (v: string) => void;
-  }) => (
+  const RadioGroup = ({ options, value, onChange }: { options: readonly string[]; value: string; onChange: (v: string) => void }) => (
     <div className="flex flex-col gap-2">
       {options.map(opt => (
         <button key={opt} onClick={() => onChange(value === opt ? "" : opt)}
           className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-sm font-medium transition-colors text-left ${
-            value === opt
-              ? "bg-primary/10 border-primary text-primary"
-              : "bg-card border-border text-foreground hover:bg-muted"
+            value === opt ? "bg-primary/10 border-primary text-primary" : "bg-card border-border text-foreground hover:bg-muted"
           }`}>
           <div className={`h-4 w-4 rounded-full border-2 shrink-0 flex items-center justify-center ${value === opt ? "border-primary" : "border-muted-foreground/40"}`}>
             {value === opt && <div className="h-2 w-2 rounded-full bg-primary" />}
@@ -425,7 +437,6 @@ export default function Match() {
     </div>
   );
 
-  // ── InfoRow helper ─────────────────────────────────────────────────────────
   const InfoRow = ({ label, value }: { label: string; value: string }) => (
     <div>
       <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-0.5">{label}</p>
@@ -433,33 +444,25 @@ export default function Match() {
     </div>
   );
 
-  // ── Match card (Tinder-style, one at a time) ───────────────────────────────
+  // ── Match card ─────────────────────────────────────────────────────────────
+  // Shows "building" from match_profiles — NOT "project" from profiles table
   const MatchCard = ({ p }: { p: MatchProfile }) => (
     <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
-      {/* Avatar + Name + Location */}
       <div className="p-5 pb-4 flex items-center gap-4">
         <Avatar p={p} size={14} />
         <div className="min-w-0 flex-1">
           <p className="font-bold text-lg text-foreground leading-tight truncate">{p.name}</p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-            {p.location && (
-              <p className="text-xs text-muted-foreground">{p.location}</p>
-            )}
-            {p.location_pref && (
-              <span className="text-xs text-muted-foreground/70">· {p.location_pref}</span>
-            )}
+            {p.location && <p className="text-xs text-muted-foreground">{p.location}</p>}
+            {p.location_pref && <span className="text-xs text-muted-foreground/70">· {p.location_pref}</span>}
           </div>
         </div>
       </div>
 
       <div className="px-5 pb-5 space-y-4">
-        {/* About */}
-        {p.bio && <InfoRow label="About" value={p.bio} />}
+        {p.bio      && <InfoRow label="About"    value={p.bio} />}
+        {p.building && <InfoRow label="Building" value={p.building} />}
 
-        {/* Building */}
-        {p.project && <InfoRow label="Building" value={p.project} />}
-
-        {/* Skills they HAVE */}
         {p.skills_have.length > 0 && (
           <div>
             <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Skills</p>
@@ -475,20 +478,11 @@ export default function Match() {
           </div>
         )}
 
-        {/* Commitment */}
-        {p.commitment && <InfoRow label="Commitment" value={p.commitment} />}
-
-        {/* Experience */}
-        {p.experience_level && <InfoRow label="Experience" value={p.experience_level} />}
-
-        {/* Idea Status */}
-        {p.idea_status && <InfoRow label="Idea Status" value={p.idea_status} />}
-
-        {/* Startup Stage (only if set) */}
-        {p.startup_stage && <InfoRow label="Startup Stage" value={p.startup_stage} />}
-
-        {/* Equity Preference (only if set) */}
-        {p.equity_pref && <InfoRow label="Equity Preference" value={p.equity_pref} />}
+        {p.commitment      && <InfoRow label="Commitment"        value={p.commitment} />}
+        {p.experience_level && <InfoRow label="Experience"       value={p.experience_level} />}
+        {p.idea_status     && <InfoRow label="Idea Status"       value={p.idea_status} />}
+        {p.startup_stage   && <InfoRow label="Startup Stage"     value={p.startup_stage} />}
+        {p.equity_pref     && <InfoRow label="Equity Preference" value={p.equity_pref} />}
       </div>
     </div>
   );
@@ -552,7 +546,6 @@ export default function Match() {
             <p className="text-sm text-muted-foreground">Answer a few questions to get matched with the right people.</p>
           </div>
 
-          {/* Progress bar */}
           <div className="flex gap-1 mb-6">
             {FORM_STEPS.map((_, i) => (
               <div key={i} className={`h-1 flex-1 rounded-full transition-colors ${i <= formStep ? "bg-primary" : "bg-border"}`} />
@@ -596,6 +589,8 @@ export default function Match() {
   const exhausted      = idx >= ranked.length && ranked.length > 0;
   const noProfiles     = pool.length === 0;
   const introsLeft     = INTRO_LIMIT - getIntroCount();
+  const canGoBack      = idx > 0;
+  const canGoForward   = idx < ranked.length - 1;
 
   return (
     <Layout>
@@ -631,7 +626,7 @@ export default function Match() {
             <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
             <p className="text-sm text-muted-foreground mb-5">Check back later for new matches.</p>
             <button
-              onClick={() => { if (myData) doRank(myData, pool); setSeenIds(new Set()); }}
+              onClick={() => { if (myData) doRank(myData, pool, skippedIds); }}
               className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
               <Shuffle className="h-4 w-4" /> See again
             </button>
@@ -641,9 +636,26 @@ export default function Match() {
         {/* Current card */}
         {!noProfiles && !exhausted && currentProfile && (
           <>
-            <p className="text-xs text-muted-foreground text-center mb-3">
-              {idx + 1} of {ranked.length}
-            </p>
+            {/* Counter + arrow navigation */}
+            <div className="flex items-center justify-between mb-3 px-1">
+              <button
+                onClick={() => setIdx(i => Math.max(0, i - 1))}
+                disabled={!canGoBack}
+                className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              <p className="text-xs text-muted-foreground">
+                {idx + 1} of {ranked.length}
+              </p>
+
+              <button
+                onClick={() => setIdx(i => Math.min(ranked.length - 1, i + 1))}
+                disabled={!canGoForward}
+                className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
 
             <MatchCard p={currentProfile} />
 
@@ -667,7 +679,6 @@ export default function Match() {
           </>
         )}
       </div>
-
     </Layout>
   );
 }
