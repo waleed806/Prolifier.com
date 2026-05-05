@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Users, ChevronLeft, ChevronRight,
-  X, Check, Send, Shuffle, Settings2, MoreHorizontal, RotateCcw,
+  X, Check, Send, Shuffle, Settings2, MoreHorizontal,
 } from "lucide-react";
 import Layout from "@/components/Layout";
 import { supabase } from "@/lib/supabase";
@@ -92,37 +92,45 @@ interface MatchProfile extends MatchData {
 
 // ── Match scoring ─────────────────────────────────────────────────────────────
 
-// Computed once at module load — same value for entire session, different each session.
-// Used only as a stable per-session tiebreaker within the same score tier.
-const _SESSION_SALT = Math.random();
+// Stable deterministic hash of profile ID — no randomness, same order every session.
+// A light daily salt is applied only within identical-score groups so the user sees
+// slight variety across days without breaking skill-based ordering.
+const _DAILY_SALT = new Date().toISOString().slice(0, 10); // "2026-05-05" — changes daily
 
-function _stableTiebreak(id: string): number {
+function _tiebreak(id: string): number {
+  const key = id + _DAILY_SALT;
   let h = 0;
-  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0;
-  return ((h >>> 0) / 0xffffffff) * _SESSION_SALT * 3; // max +3, never crosses tier boundaries
+  for (let i = 0; i < key.length; i++) h = (Math.imul(31, h) + key.charCodeAt(i)) | 0;
+  // Max value is 9 — intentionally smaller than the smallest secondary factor (10)
+  // so it can NEVER move a profile across a secondary-factor tier boundary.
+  return ((h >>> 0) / 0xffffffff) * 9;
 }
 
 function skillMatchCount(me: MatchData, other: MatchProfile): number {
+  // Bidirectional: what I need ∩ what they have  +  what they need ∩ what I have
   return me.skills_need.filter(s => other.skills_have.includes(s)).length
        + other.skills_need.filter(s => me.skills_have.includes(s)).length;
 }
 
 function computeScore(me: MatchData, other: MatchProfile): number {
-  // Primary: skill overlap — dominates all other factors (×1000 weight)
-  let sc = skillMatchCount(me, other) * 1000;
+  const skillCount = skillMatchCount(me, other);
 
-  // Secondary: location preference alignment (±20 / ±10)
+  // ── PRIMARY: skill overlap (×10 000) ──────────────────────────────────────
+  // Gap between adjacent skill levels = 10 000.
+  // All secondary/tertiary factors combined max out at 520, so skill count
+  // can NEVER be overridden by non-skill factors.
+  let sc = skillCount * 10_000;
+
+  // ── SECONDARY: location preference (max 500) ──────────────────────────────
   const eitherOpen = me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere";
-  if (eitherOpen) sc += 20;
-  if (me.location_pref && me.location_pref === other.location_pref) sc += 10;
+  if (eitherOpen) sc += 300;
+  if (me.location_pref && me.location_pref === other.location_pref) sc += 200;
 
-  // Tertiary: equity and commitment alignment (±5 / ±4)
-  if (me.equity_pref && other.equity_pref && me.equity_pref === other.equity_pref)       sc += 5;
-  if (me.commitment && me.commitment === other.commitment)                                sc += 4;
-  if (me.experience_level && me.experience_level === other.experience_level)             sc += 2;
+  // ── TERTIARY: equity preference (max 10) ──────────────────────────────────
+  if (me.equity_pref && other.equity_pref && me.equity_pref === other.equity_pref) sc += 10;
 
-  // Stable per-session tiebreaker within same tier — never crosses tier boundaries (max +3)
-  sc += _stableTiebreak(other.id);
+  // ── TIEBREAK: daily-stable shuffle within identical-score groups (max 9) ──
+  sc += _tiebreak(other.id);
 
   return sc;
 }
@@ -183,8 +191,8 @@ export default function Match() {
   const [menuOpen,          setMenuOpen]          = useState(false);
   const [showSkippedPanel,  setShowSkippedPanel]  = useState(false);
   const [skippedProfiles,   setSkippedProfiles]   = useState<MatchProfile[]>([]);
-  const [skippedLoading,    setSkippedLoading]    = useState(false);
-  const [restoringId,       setRestoringId]       = useState<string | null>(null);
+  const [skippedLoading,         setSkippedLoading]         = useState(false);
+  const [sendingSkippedIntroId,  setSendingSkippedIntroId]  = useState<string | null>(null);
 
   // currentProfile is simple — ranked never contains skipped profiles
   const currentProfile = ranked[idx] ?? null;
@@ -420,20 +428,40 @@ export default function Match() {
     setSkippedLoading(false);
   }, [user]);
 
-  // ── Restore a skipped profile back to the pool ────────────────────────────
-  const handleRestore = async (profileId: string) => {
+  // ── Send Intro from skipped panel ─────────────────────────────────────────
+  const sendSkippedIntro = async (profile: MatchProfile) => {
     if (!user) return;
-    setRestoringId(profileId);
+    if (getIntroCount() >= INTRO_LIMIT) {
+      toast({ title: "Daily limit reached", description: `You can send up to ${INTRO_LIMIT} intros per day.`, variant: "destructive" });
+      return;
+    }
+    setSendingSkippedIntroId(profile.id);
+
+    const { error } = await (supabase as any).from("messages").insert({
+      sender_id:   user.id,
+      receiver_id: profile.id,
+      text:        "Hey, I found your profile via Match and I think we could build something together.",
+      media_type:  "match_intro",
+      read:        false,
+    });
+    if (error) {
+      console.error("[Match] sendSkippedIntro error:", error);
+      toast({ title: "Something went wrong. Try again.", variant: "destructive" });
+      setSendingSkippedIntroId(null);
+      return;
+    }
+
+    // Overwrite 'skipped' → 'sent_intro' — permanently excludes from pool
     await (supabase as any)
       .from("match_interactions")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("target_id", profileId)
-      .eq("action", "skipped");
-    setSkippedProfiles(prev => prev.filter(p => p.id !== profileId));
-    // Reload main pool so restored profile appears
-    if (myData) await loadPool(myData);
-    setRestoringId(null);
+      .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
+
+    bumpIntroCount();
+    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: "messages", actorId: user.id });
+
+    setSkippedProfiles(prev => prev.filter(p => p.id !== profile.id));
+    toast({ title: "Intro sent! 🤝", description: `Message sent to ${profile.name}` });
+    setSendingSkippedIntroId(null);
   };
 
   // ── Send Intro — record interaction, remove from pool permanently ─────────
@@ -749,13 +777,13 @@ export default function Match() {
                     )}
                   </div>
                   <button
-                    onClick={() => handleRestore(p.id)}
-                    disabled={restoringId === p.id}
-                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50">
-                    {restoringId === p.id
+                    onClick={() => sendSkippedIntro(p)}
+                    disabled={sendingSkippedIntroId === p.id}
+                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors disabled:opacity-50">
+                    {sendingSkippedIntroId === p.id
                       ? <div className="h-3 w-3 border border-current border-t-transparent rounded-full animate-spin" />
-                      : <RotateCcw className="h-3 w-3" />}
-                    Restore
+                      : <Send className="h-3 w-3" />}
+                    Send Intro
                   </button>
                 </div>
               ))}
