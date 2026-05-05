@@ -95,7 +95,10 @@ function previewText(text: string | null, mediaType: string | null): string {
   if (mediaType === "video") return "🎥 Video";
   if (mediaType === "audio") return "🎤 Voice message";
   if (mediaType === "file") return "📎 File";
-  return text || "";
+  if (mediaType === "match_intro") return `🤝 ${(text || "").slice(0, 60)}`;
+  const raw = text || "";
+  const clean = raw.startsWith("[[MATCH_INTRO]]") ? raw.slice("[[MATCH_INTRO]]".length) : raw;
+  return clean.slice(0, 80);
 }
 
 // ── Link-aware text renderer ──────────────────────────────────────────────
