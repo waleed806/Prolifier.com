@@ -90,18 +90,42 @@ interface MatchProfile extends MatchData {
 }
 
 // ── Match scoring ─────────────────────────────────────────────────────────────
+
+// Computed once at module load — same value for entire session, different each session.
+// Used only as a stable per-session tiebreaker within the same score tier.
+const _SESSION_SALT = Math.random();
+
+function _stableTiebreak(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0;
+  return ((h >>> 0) / 0xffffffff) * _SESSION_SALT * 3; // max +3, never crosses tier boundaries
+}
+
 function skillMatchCount(me: MatchData, other: MatchProfile): number {
   return me.skills_need.filter(s => other.skills_have.includes(s)).length
        + other.skills_need.filter(s => me.skills_have.includes(s)).length;
 }
 
 function computeScore(me: MatchData, other: MatchProfile, skippedIds: Set<string>): number {
+  // Primary: skill overlap — dominates all other factors (×1000 weight)
   let sc = skillMatchCount(me, other) * 1000;
-  if (skippedIds.has(other.id)) sc -= 2000; // skipped → pushed to bottom, not removed
-  if (me.commitment && me.commitment === other.commitment)                         sc += 30;
-  if (me.experience_level && me.experience_level === other.experience_level)       sc += 20;
-  if (me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere") sc += 10;
-  sc += Math.random() * 4;
+
+  // Skipped penalty — pushed to bottom, not removed
+  if (skippedIds.has(other.id)) sc -= 2000;
+
+  // Secondary: location preference alignment (±20 / ±10)
+  const eitherOpen = me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere";
+  if (eitherOpen) sc += 20;
+  if (me.location_pref && me.location_pref === other.location_pref) sc += 10;
+
+  // Tertiary: equity and commitment alignment (±5 / ±4)
+  if (me.equity_pref && other.equity_pref && me.equity_pref === other.equity_pref)       sc += 5;
+  if (me.commitment && me.commitment === other.commitment)                                sc += 4;
+  if (me.experience_level && me.experience_level === other.experience_level)             sc += 2;
+
+  // Stable per-session tiebreaker within same tier — never crosses tier boundaries (max +3)
+  sc += _stableTiebreak(other.id);
+
   return sc;
 }
 
@@ -264,9 +288,11 @@ export default function Match() {
   };
 
   // ── Rank by skill score (skipped go to bottom, not removed) ──────────────
+  // Pre-compute each score once so the sort comparator is pure and stable.
   const doRank = useCallback((me: MatchData, profiles: MatchProfile[], skipped: Set<string>) => {
-    const sorted = [...profiles].sort((a, b) => computeScore(me, b, skipped) - computeScore(me, a, skipped));
-    setRanked(sorted);
+    const scored = profiles.map(p => ({ p, sc: computeScore(me, p, skipped) }));
+    scored.sort((a, b) => b.sc - a.sc);
+    setRanked(scored.map(x => x.p));
     setIdx(0);
   }, []);
 
@@ -602,7 +628,7 @@ export default function Match() {
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <span className="text-lg">🤝</span>
-            <h1 className="text-lg font-bold text-foreground">Match</h1>
+            <h1 className="text-lg font-bold text-foreground">Co-Founder Match</h1>
           </div>
           <button onClick={openEditPrefs}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
