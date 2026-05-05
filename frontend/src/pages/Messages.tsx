@@ -54,6 +54,11 @@ type Message = {
 
 const MATCH_PREFIX = "[[MATCH_INTRO]]";
 function parseMatchMsg(m: any): any {
+  // New messages use media_type = "match_intro" with clean text
+  if (m.media_type === "match_intro") {
+    return { ...m, isMatchIntro: true };
+  }
+  // Old messages stored the prefix in text
   if (typeof m.text === "string" && m.text.startsWith(MATCH_PREFIX)) {
     return { ...m, text: m.text.slice(MATCH_PREFIX.length), isMatchIntro: true };
   }
@@ -798,13 +803,13 @@ export default function Messages() {
             // Already delivered by Socket.IO — skip
             if (prev.find(m => m.id === row.id)) return prev;
             scrollBehaviorRef.current = "smooth";
-            return [...prev, {
+            return [...prev, parseMatchMsg({
               id: row.id, sender_id: row.sender_id, text: row.text,
               media_url: row.media_url, media_type: row.media_type,
               created_at: row.created_at, read: false,
               reply_to_id: row.reply_to_id || null,
               reply_to_text: row.reply_to_text || null,
-            }];
+            })];
           });
         } else {
           setConversations(prev => prev.map(c =>
@@ -1185,6 +1190,7 @@ export default function Messages() {
     if (m.media_type === "audio") return "🎤 Voice message";
     if (m.media_type === "file") return `📎 ${m.text || "File"}`;
     if (m.media_type === "shared_post") return "📌 Shared post";
+    if (m.media_type === "match_intro") return `🤝 ${(m.text || "").slice(0, 60)}`;
     const raw = m.text || "";
     const txt = raw.startsWith(MATCH_PREFIX) ? raw.slice(MATCH_PREFIX.length) : raw;
     return txt.slice(0, 80) || "";
@@ -1494,7 +1500,7 @@ export default function Messages() {
         {isMe && msgMenuBtn}
         {isMe && reactionBtn}
         <div className="relative" style={{ maxWidth:300 }}>
-          {m.text && (!m.media_type || m.media_type === "text") && (
+          {m.text && (!m.media_type || m.media_type === "text" || m.media_type === "match_intro") && (
             editingDmMsgId === m.id ? (
               <div className="flex items-center gap-2">
                 <input

@@ -325,11 +325,11 @@ export default function Match() {
       return;
     }
     setSendingIntro(true);
-    const INTRO_MSG = "[[MATCH_INTRO]]Hey, I found your profile via Match and I think we could build something together.";
     const { error } = await (supabase as any).from("messages").insert({
       sender_id:   user.id,
       receiver_id: profile.id,
-      text:        INTRO_MSG,
+      text:        "Hey, I found your profile via Match and I think we could build something together.",
+      media_type:  "match_intro",
       read:        false,
     });
     if (error) {
