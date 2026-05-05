@@ -1537,7 +1537,7 @@ export default function Messages() {
                 </div>
                 <Meta m={m} isMe={isMe} />
               </div>
-            ))
+            )
           )}
 
           {m.media_type === "video" && m.media_url && (
