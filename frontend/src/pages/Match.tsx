@@ -106,27 +106,24 @@ function _tiebreak(id: string): number {
   return ((h >>> 0) / 0xffffffff) * 9;
 }
 
-function skillMatchCount(me: MatchData, other: MatchProfile): number {
-  // Bidirectional: what I need ∩ what they have  +  what they need ∩ what I have
-  return me.skills_need.filter(s => other.skills_have.includes(s)).length
-       + other.skills_need.filter(s => me.skills_have.includes(s)).length;
-}
-
 function computeScore(me: MatchData, other: MatchProfile): number {
-  const skillCount = skillMatchCount(me, other);
+  // ── PRIMARY: how many of MY needs does this profile have? ─────────────────
+  // This is the ONLY primary metric. One extra matching skill = +10 000 pts,
+  // which can NEVER be overridden by any secondary factor (max combined: 619).
+  const primarySkills = me.skills_need.filter(s => other.skills_have.includes(s)).length;
+  let sc = primarySkills * 10_000;
 
-  // ── PRIMARY: skill overlap (×10 000) ──────────────────────────────────────
-  // Gap between adjacent skill levels = 10 000.
-  // All secondary/tertiary factors combined max out at 520, so skill count
-  // can NEVER be overridden by non-skill factors.
-  let sc = skillCount * 10_000;
+  // ── SECONDARY (tiebreak within same primary score) ────────────────────────
+  // Complementary fit: how many of their needs do I fulfill? (max 5 × 100 = 500)
+  const complementSkills = other.skills_need.filter(s => me.skills_have.includes(s)).length;
+  sc += complementSkills * 100;
 
-  // ── SECONDARY: location preference (max 500) ──────────────────────────────
+  // Location preference (max 60) — only affects same-primary-score groups
   const eitherOpen = me.location_pref === "Open to anywhere" || other.location_pref === "Open to anywhere";
-  if (eitherOpen) sc += 300;
-  if (me.location_pref && me.location_pref === other.location_pref) sc += 200;
+  if (eitherOpen) sc += 40;
+  if (me.location_pref && me.location_pref === other.location_pref) sc += 20;
 
-  // ── TERTIARY: equity preference (max 10) ──────────────────────────────────
+  // Equity preference (max 10)
   if (me.equity_pref && other.equity_pref && me.equity_pref === other.equity_pref) sc += 10;
 
   // ── TIEBREAK: daily-stable shuffle within identical-score groups (max 9) ──
