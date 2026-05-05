@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   Users, ChevronLeft, ChevronRight,
   X, Check, Send, Shuffle, Settings2,
@@ -8,6 +7,7 @@ import Layout from "@/components/Layout";
 import { supabase } from "@/lib/supabase";
 import { useUser } from "@/context/UserContext";
 import { toast } from "@/hooks/use-toast";
+import { createNotification } from "@/api/notifications";
 
 /*
   ══════════════════════════════════════════════════════════════════
@@ -135,7 +135,6 @@ function initials(name: string) {
 // ═════════════════════════════════════════════════════════════════════════════
 export default function Match() {
   const { user } = useUser();
-  const navigate  = useNavigate();
 
   const [loading,      setLoading]      = useState(true);
   const [myData,       setMyData]       = useState<MatchData | null>(null);
@@ -147,9 +146,7 @@ export default function Match() {
   const [idx,     setIdx]     = useState(0);
   const [seenIds, setSeenIds] = useState<Set<string>>(new Set());
 
-  // Intro modal
-  const [introTarget, setIntroTarget] = useState<MatchProfile | null>(null);
-  const [introText,   setIntroText]   = useState("");
+  const [sendingIntro, setSendingIntro] = useState(false);
 
   // Form state
   const [formStep,       setFormStep]       = useState(0);
@@ -320,26 +317,33 @@ export default function Match() {
     setIdx(i => i + 1);
   };
 
-  // ── Intro ─────────────────────────────────────────────────────────────────
-  const openIntro = (profile: MatchProfile) => {
+  // ── Intro (direct send, no popup) ────────────────────────────────────────
+  const sendIntro = async (profile: MatchProfile) => {
+    if (!user) return;
     if (getIntroCount() >= INTRO_LIMIT) {
       toast({ title: "Daily limit reached", description: `You can send up to ${INTRO_LIMIT} intros per day.`, variant: "destructive" });
       return;
     }
-    setIntroTarget(profile);
-    setIntroText("Hey, I found your profile via Match and I think we could build something together.");
-  };
-
-  const confirmIntro = () => {
-    if (!introTarget) return;
-    bumpIntroCount();
-    const cur = ranked[idx];
-    if (cur?.id === introTarget.id) {
-      setSeenIds(prev => new Set([...prev, cur.id]));
-      setIdx(i => i + 1);
+    setSendingIntro(true);
+    const INTRO_MSG = "[[MATCH_INTRO]]Hey, I found your profile via Match and I think we could build something together.";
+    const { error } = await (supabase as any).from("messages").insert({
+      sender_id:   user.id,
+      receiver_id: profile.id,
+      text:        INTRO_MSG,
+      read:        false,
+    });
+    if (error) {
+      console.error("[Match] sendIntro error:", error);
+      toast({ title: "Something went wrong. Try again.", variant: "destructive" });
+      setSendingIntro(false);
+      return;
     }
-    navigate(`/messages?with=${introTarget.id}&msg=${encodeURIComponent(introText)}`);
-    setIntroTarget(null);
+    bumpIntroCount();
+    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: "messages", actorId: user.id });
+    setSeenIds(prev => new Set([...prev, profile.id]));
+    setIdx(i => i + 1);
+    toast({ title: "Intro sent! 🤝", description: `Message sent to ${profile.name}` });
+    setSendingIntro(false);
   };
 
   // ── Form validation ────────────────────────────────────────────────────────
@@ -487,22 +491,6 @@ export default function Match() {
         {p.equity_pref && <InfoRow label="Equity Preference" value={p.equity_pref} />}
       </div>
     </div>
-  );
-
-  // ── Search card (kept for profile navigation from match) ─────────────────
-  const _SearchCard = ({ p }: { p: MatchProfile }) => (
-    <button onClick={() => navigate(`/profile/${p.id}`)}
-      className="bg-card border border-border rounded-xl p-3 text-left hover:border-primary/30 hover:bg-muted/40 transition-colors w-full">
-      <div className="flex items-center gap-2.5 mb-1.5">
-        <Avatar p={p} size={9} />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-foreground truncate">{p.name}</p>
-          {p.username && <p className="text-xs text-muted-foreground">@{p.username}</p>}
-        </div>
-      </div>
-      {p.location && <p className="text-xs text-muted-foreground mb-1">{p.location}</p>}
-      {p.bio && <p className="text-xs text-foreground/70 line-clamp-2">{p.bio}</p>}
-    </button>
   );
 
   // ── Form step content ──────────────────────────────────────────────────────
@@ -664,9 +652,12 @@ export default function Match() {
                 className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted transition-colors">
                 <X className="h-4 w-4" /> Skip
               </button>
-              <button onClick={() => openIntro(currentProfile)}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors">
-                <Send className="h-4 w-4" /> Send Intro
+              <button onClick={() => sendIntro(currentProfile)} disabled={sendingIntro}
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 transition-colors">
+                {sendingIntro
+                  ? <div className="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                  : <><Send className="h-4 w-4" /> Send Intro</>
+                }
               </button>
             </div>
 
@@ -677,37 +668,6 @@ export default function Match() {
         )}
       </div>
 
-      {/* ── Intro modal ───────────────────────────────────────────────────── */}
-      {introTarget && (
-        <>
-          <div className="fixed inset-0 bg-black/60 z-50" onClick={() => setIntroTarget(null)} />
-          <div className="fixed inset-x-4 bottom-0 sm:inset-auto sm:left-1/2 sm:-translate-x-1/2 sm:bottom-8 sm:w-full sm:max-w-md z-50
-                          bg-card border border-border rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl">
-            <div className="flex items-center gap-3 mb-3">
-              <Avatar p={introTarget} size={9} />
-              <div className="min-w-0">
-                <p className="font-semibold text-sm text-foreground">Send intro to {introTarget.name}</p>
-                <p className="text-xs text-muted-foreground">{introsLeft} intro{introsLeft !== 1 ? "s" : ""} remaining today</p>
-              </div>
-              <button onClick={() => setIntroTarget(null)} className="ml-auto text-muted-foreground hover:text-foreground">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <textarea value={introText} onChange={e => setIntroText(e.target.value)} rows={3}
-              className="w-full px-3 py-2.5 rounded-xl bg-secondary border border-border text-sm text-foreground outline-none focus:border-primary resize-none mb-3" />
-            <div className="flex gap-2">
-              <button onClick={() => setIntroTarget(null)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-border text-sm font-medium text-foreground hover:bg-muted transition-colors">
-                Cancel
-              </button>
-              <button disabled={!introText.trim()} onClick={confirmIntro}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 transition-colors">
-                <Send className="h-3.5 w-3.5" /> Send & Open Chat
-              </button>
-            </div>
-          </div>
-        </>
-      )}
     </Layout>
   );
 }

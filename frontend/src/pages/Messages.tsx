@@ -49,7 +49,16 @@ type Message = {
   views?: number;
   edited?: boolean;
   unsent?: boolean;
+  isMatchIntro?: boolean;
 };
+
+const MATCH_PREFIX = "[[MATCH_INTRO]]";
+function parseMatchMsg(m: any): any {
+  if (typeof m.text === "string" && m.text.startsWith(MATCH_PREFIX)) {
+    return { ...m, text: m.text.slice(MATCH_PREFIX.length), isMatchIntro: true };
+  }
+  return m;
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 function fmtTime(iso: string) {
@@ -334,13 +343,13 @@ export default function Messages() {
       if (msg.sender_id === selectedIdRef.current) {
         setMessages(prev => {
           if (prev.find(m => m.id === msg.id)) return prev;
-          return [...prev, {
+          return [...prev, parseMatchMsg({
             id: msg.id, sender_id: msg.sender_id,
             text: msg.text, media_url: msg.media_url, media_type: msg.media_type,
             media_urls: msg.media_urls,
             created_at: msg.created_at, read: false,
             reply_to_id: msg.reply_to_id, reply_to_text: msg.reply_to_text,
-          }];
+          })];
         });
         scrollBehaviorRef.current = "smooth";
         // Mark as read immediately since conversation is open
@@ -634,7 +643,7 @@ export default function Messages() {
           .or(`and(sender_id.eq.${user.id},receiver_id.eq.${withId}),and(sender_id.eq.${withId},receiver_id.eq.${user.id})`)
           .order("created_at", { ascending: false })
           .limit(MSG_PAGE);
-        const withMsgs: Message[] = (msgs || []).reverse();
+        const withMsgs: Message[] = (msgs || []).reverse().map(parseMatchMsg);
         setMessages(withMsgs);
         if (withMsgs.length === MSG_PAGE) {
           setHasOlderMsgs(true);
@@ -687,7 +696,7 @@ export default function Messages() {
         .limit(MSG_PAGE);
       if (error) throw error;
 
-      const rows: Message[] = (data || []).reverse();
+      const rows: Message[] = (data || []).reverse().map(parseMatchMsg);
       scrollBehaviorRef.current = "instant";
       isInitialLoadRef.current = true;
       setMessages(rows);
@@ -748,7 +757,7 @@ export default function Messages() {
         .limit(MSG_PAGE);
       if (error) throw error;
 
-      const older: Message[] = (data || []).reverse();
+      const older: Message[] = (data || []).reverse().map(parseMatchMsg);
       setMessages(prev => [...older, ...prev]);
 
       if (older.length === MSG_PAGE) {
@@ -1176,7 +1185,9 @@ export default function Messages() {
     if (m.media_type === "audio") return "🎤 Voice message";
     if (m.media_type === "file") return `📎 ${m.text || "File"}`;
     if (m.media_type === "shared_post") return "📌 Shared post";
-    return m.text?.slice(0, 80) || "";
+    const raw = m.text || "";
+    const txt = raw.startsWith(MATCH_PREFIX) ? raw.slice(MATCH_PREFIX.length) : raw;
+    return txt.slice(0, 80) || "";
   };
 
   const downloadFile = async (url: string, filename: string) => {
@@ -1279,6 +1290,8 @@ export default function Messages() {
       borderRadius: radius,
       overflow: "hidden",
     };
+
+    const isMatchIntro = !!m.isMatchIntro;
 
     // Reply-quote strip inside a bubble
     const ReplyStrip = ({ isMe: me }: { isMe: boolean }) => m.reply_to_text ? (
@@ -1504,14 +1517,27 @@ export default function Messages() {
               </div>
             ) : (
               <div style={textBubble}>
+                {isMatchIntro && (
+                  <div style={{
+                    display: "flex", alignItems: "center", gap: 5,
+                    padding: "7px 12px 6px",
+                    borderBottom: `1px solid ${isMe ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.08)"}`,
+                    background: isMe ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.04)",
+                  }}>
+                    <span style={{ fontSize: 12 }}>🤝</span>
+                    <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", opacity: 0.85 }}>
+                      From Match
+                    </span>
+                  </div>
+                )}
                 <ReplyStrip isMe={isMe} />
                 <div style={{ padding: m.reply_to_text ? "8px 12px 2px" : "10px 12px 2px",
                   fontSize:15, lineHeight:1.45, whiteSpace:"pre-wrap", wordBreak:"break-word" }}>
-                  {renderTextWithLinks(m.text, isMe)}
+                  {renderTextWithLinks(m.text ?? "", isMe)}
                 </div>
                 <Meta m={m} isMe={isMe} />
               </div>
-            )
+            ))
           )}
 
           {m.media_type === "video" && m.media_url && (
