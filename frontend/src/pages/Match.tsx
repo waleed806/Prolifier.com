@@ -139,10 +139,11 @@ export default function Match() {
   const [editingPrefs, setEditingPrefs] = useState(false);
 
   // Match pool
-  const [pool,       setPool]       = useState<MatchProfile[]>([]);
-  const [ranked,     setRanked]     = useState<MatchProfile[]>([]);
-  const [idx,        setIdx]        = useState(0);
-  const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
+  const [pool,          setPool]          = useState<MatchProfile[]>([]);
+  const [ranked,        setRanked]        = useState<MatchProfile[]>([]);
+  const [idx,           setIdx]           = useState(0);
+  const [skippedIds,    setSkippedIds]    = useState<Set<string>>(new Set());
+  const [hadProfiles,   setHadProfiles]   = useState(false); // true once any profiles ever loaded
 
   const [sendingIntro, setSendingIntro] = useState(false);
 
@@ -258,6 +259,7 @@ export default function Match() {
     });
 
     setPool(poolProfiles);
+    if (poolProfiles.length > 0) setHadProfiles(true);
     doRank(me, poolProfiles, skippedIdSet);
   };
 
@@ -586,8 +588,8 @@ export default function Match() {
 
   // ── MAIN UI ────────────────────────────────────────────────────────────────
   const currentProfile = ranked[idx] ?? null;
-  const exhausted      = idx >= ranked.length && ranked.length > 0;
-  const noProfiles     = pool.length === 0;
+  const exhausted      = (idx >= ranked.length && ranked.length > 0) || (ranked.length === 0 && hadProfiles);
+  const noProfiles     = pool.length === 0 && !hadProfiles;
   const introsLeft     = INTRO_LIMIT - getIntroCount();
   const canGoBack      = idx > 0;
   const canGoForward   = idx < ranked.length - 1;
@@ -661,7 +663,7 @@ export default function Match() {
 
             <div className="flex gap-3 mt-4">
               <button onClick={handleSkip}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted transition-colors">
+                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-secondary border border-border text-sm font-semibold text-foreground hover:bg-secondary/70 transition-colors">
                 <X className="h-4 w-4" /> Skip
               </button>
               <button onClick={() => sendIntro(currentProfile)} disabled={sendingIntro}
