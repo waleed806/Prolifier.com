@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Users, ChevronLeft, ChevronRight,
   X, Check, Send, Shuffle, Settings2,
@@ -151,21 +152,48 @@ function initials(name: string) {
   return name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 }
 
+// ── Session-persistent skip storage ──────────────────────────────────────────
+// Uses sessionStorage so skipped profiles survive tab switches (component unmount/remount)
+// but are cleared when the browser tab is closed.
+const SS_SKIP = (uid: string) => `prolifier:match:skip:${uid}`;
+const SS_IDX  = (uid: string) => `prolifier:match:idx:${uid}`;
+
+function ssGetSkipped(uid: string): Set<string> {
+  try { return new Set(JSON.parse(sessionStorage.getItem(SS_SKIP(uid)) || "[]")); }
+  catch { return new Set(); }
+}
+function ssSaveSkipped(uid: string, ids: Set<string>) {
+  try { sessionStorage.setItem(SS_SKIP(uid), JSON.stringify([...ids])); } catch {}
+}
+function ssGetIdx(uid: string): number {
+  try { return Math.max(0, parseInt(sessionStorage.getItem(SS_IDX(uid)) || "0", 10)); }
+  catch { return 0; }
+}
+function ssSaveIdx(uid: string, i: number) {
+  try { sessionStorage.setItem(SS_IDX(uid), String(i)); } catch {}
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 export default function Match() {
   const { user } = useUser();
+  const navigate  = useNavigate();
 
   const [loading,      setLoading]      = useState(true);
   const [myData,       setMyData]       = useState<MatchData | null>(null);
   const [editingPrefs, setEditingPrefs] = useState(false);
 
   // Match pool
-  const [pool,          setPool]          = useState<MatchProfile[]>([]);
-  const [ranked,        setRanked]        = useState<MatchProfile[]>([]);
-  const [idx,           setIdx]           = useState(0);
-  const [hadProfiles,   setHadProfiles]   = useState(false); // true once any profiles ever loaded
+  const [pool,        setPool]        = useState<MatchProfile[]>([]);
+  const [ranked,      setRanked]      = useState<MatchProfile[]>([]);
+  const [idx,         setIdx]         = useState(0);
+  const [hadProfiles, setHadProfiles] = useState(false);
 
   const [sendingIntro, setSendingIntro] = useState(false);
+
+  // Persist idx to sessionStorage so it survives tab switches (component unmount/remount)
+  useEffect(() => {
+    if (user) ssSaveIdx(user.id, idx);
+  }, [idx, user]);
 
   // Form state
   const [formStep,       setFormStep]       = useState(0);
@@ -215,10 +243,10 @@ export default function Match() {
   };
 
   // ── Load match pool ───────────────────────────────────────────────────────
-  const loadPool = async (me: MatchData) => {
+  const loadPool = async (me: MatchData, restoreSession = true) => {
     if (!user) return;
 
-    // Only fetch sent_intro — permanently excluded. Skips are session-only (React state).
+    // Only fetch sent_intro — permanently excluded. Skips are session-persistent (sessionStorage).
     const { data: interactions } = await (supabase as any)
       .from("match_interactions")
       .select("target_id, action")
@@ -227,6 +255,9 @@ export default function Match() {
 
     const introIdSet = new Set<string>();
     for (const row of (interactions || [])) introIdSet.add(row.target_id);
+
+    // Load session-skipped IDs (survive tab switches, cleared on browser tab close)
+    const sessionSkipped = restoreSession ? ssGetSkipped(user.id) : new Set<string>();
 
     // Fetch all match_profiles (excluding self + sent_intro targets)
     const { data: matchRows, error: matchErr } = await (supabase as any)
@@ -276,16 +307,21 @@ export default function Match() {
 
     setPool(poolProfiles);
     if (poolProfiles.length > 0) setHadProfiles(true);
-    doRank(me, poolProfiles);
+
+    // Filter session-skipped so they don't appear until browser tab is closed
+    const activeProfiles = poolProfiles.filter(p => !sessionSkipped.has(p.id));
+    const savedIdx = restoreSession ? ssGetIdx(user.id) : 0;
+    doRank(me, activeProfiles, savedIdx);
   };
 
   // ── Rank by skill score — deterministic, session-stable ───────────────────
   // Pre-compute each score once so the sort comparator is pure and stable.
-  const doRank = useCallback((me: MatchData, profiles: MatchProfile[]) => {
+  const doRank = useCallback((me: MatchData, profiles: MatchProfile[], initialIdx = 0) => {
     const scored = profiles.map(p => ({ p, sc: computeScore(me, p) }));
     scored.sort((a, b) => b.sc - a.sc);
-    setRanked(scored.map(x => x.p));
-    setIdx(0);
+    const sorted = scored.map(x => x.p);
+    setRanked(sorted);
+    setIdx(Math.min(initialIdx, Math.max(0, sorted.length - 1)));
   }, []);
 
   // ── Save form ─────────────────────────────────────────────────────────────
@@ -332,19 +368,24 @@ export default function Match() {
     setMyData(payload);
     setEditingPrefs(false);
     setFormStep(0);
-    await loadPool(payload); // reloads pool + re-ranks from scratch
+    // Reset session skip/idx when prefs change — fresh start with new preferences
+    if (user) { ssSaveSkipped(user.id, new Set()); ssSaveIdx(user.id, 0); }
+    await loadPool(payload, false);
     setSaving(false);
   };
 
-  // ── Skip — session-only hide, no DB write ────────────────────────────────
-  // Removes profile from ranked list for this session only.
-  // On page refresh ranked is rebuilt from full pool so skipped profiles return.
+  // ── Skip — session-persistent hide, no DB write ──────────────────────────
+  // Removes profile from ranked list AND saves to sessionStorage so it stays
+  // hidden if the user switches tabs (component unmounts/remounts).
   const handleSkip = () => {
     const cur = ranked[idx];
-    if (!cur) return;
-    // Remove from ranked — next profile slides into current idx position
+    if (!cur || !user) return;
+    // Persist to sessionStorage before mutating state
+    const skipped = ssGetSkipped(user.id);
+    skipped.add(cur.id);
+    ssSaveSkipped(user.id, skipped);
+    // Remove from ranked — next profile slides into current idx position automatically
     setRanked(prev => prev.filter(p => p.id !== cur.id));
-    // idx stays the same; no increment needed since list shrinks
   };
 
   // ── Send Intro — record interaction, remove from pool permanently ─────────
@@ -468,9 +509,14 @@ export default function Match() {
   const MatchCard = ({ p }: { p: MatchProfile }) => (
     <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
       <div className="p-5 pb-4 flex items-center gap-4">
-        <Avatar p={p} size={14} />
+        <button onClick={() => navigate(`/profile/${p.id}`)} className="shrink-0 rounded-full focus:outline-none">
+          <Avatar p={p} size={14} />
+        </button>
         <div className="min-w-0 flex-1">
-          <p className="font-bold text-lg text-foreground leading-tight truncate">{p.name}</p>
+          <button onClick={() => navigate(`/profile/${p.id}`)}
+            className="font-bold text-lg text-foreground leading-tight truncate hover:underline text-left w-full">
+            {p.name}
+          </button>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
             {p.location && <p className="text-xs text-muted-foreground">{p.location}</p>}
             {p.location_pref && <span className="text-xs text-muted-foreground/70">· {p.location_pref}</span>}
@@ -645,7 +691,12 @@ export default function Match() {
             <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
             <p className="text-sm text-muted-foreground mb-5">Check back soon — new co-founders join every day.</p>
             <button
-              onClick={() => { if (myData) doRank(myData, pool); }}
+              onClick={() => {
+                if (!myData || !user) return;
+                ssSaveSkipped(user.id, new Set());
+                ssSaveIdx(user.id, 0);
+                doRank(myData, pool, 0);
+              }}
               className="flex items-center gap-2 mx-auto px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
               <Shuffle className="h-4 w-4" /> See again
             </button>

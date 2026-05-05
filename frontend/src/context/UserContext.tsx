@@ -466,10 +466,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
       if (import.meta.env.DEV) console.error("[updateUser] DB sync failed:", error.message);
     }
 
-    // Clear stale feed cache whenever name or username changes so old author
-    // names are not shown from localStorage on next visit.
+    // Clear stale feed + discover caches whenever name or username changes
     if (patch.name !== undefined || patch.username !== undefined) {
       try { localStorage.removeItem(`prolifier:feed:${authUser.id}`); } catch {}
+      // Discover cache may have multiple keys (one per skill combination) — clear all of them
+      try {
+        const prefix = `prolifier:discover:${authUser.id}`;
+        Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
+      } catch {}
     }
   }, [authUser]);
 
