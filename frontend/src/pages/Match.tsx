@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Users, ChevronLeft, ChevronRight,
-  X, Check, Send, Shuffle, Settings2,
+  X, Check, Send, Shuffle, Settings2, MoreHorizontal, RotateCcw,
 } from "lucide-react";
 import Layout from "@/components/Layout";
 import { supabase } from "@/lib/supabase";
@@ -152,19 +152,8 @@ function initials(name: string) {
   return name.split(" ").map(w => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 }
 
-// ── Session-persistent skip storage ──────────────────────────────────────────
-// Uses sessionStorage so skipped profiles survive tab switches (component unmount/remount)
-// but are cleared when the browser tab is closed.
-const SS_SKIP = (uid: string) => `prolifier:match:skip:${uid}`;
-const SS_IDX  = (uid: string) => `prolifier:match:idx:${uid}`;
-
-function ssGetSkipped(uid: string): Set<string> {
-  try { return new Set(JSON.parse(sessionStorage.getItem(SS_SKIP(uid)) || "[]")); }
-  catch { return new Set(); }
-}
-function ssSaveSkipped(uid: string, ids: Set<string>) {
-  try { sessionStorage.setItem(SS_SKIP(uid), JSON.stringify([...ids])); } catch {}
-}
+// ── Session position storage (survives tab switches) ──────────────────────────
+const SS_IDX = (uid: string) => `prolifier:match:idx:${uid}`;
 function ssGetIdx(uid: string): number {
   try { return Math.max(0, parseInt(sessionStorage.getItem(SS_IDX(uid)) || "0", 10)); }
   catch { return 0; }
@@ -186,20 +175,24 @@ export default function Match() {
   const [pool,        setPool]        = useState<MatchProfile[]>([]);
   const [ranked,      setRanked]      = useState<MatchProfile[]>([]);
   const [idx,         setIdx]         = useState(0);
-  const [skippedIds,  setSkippedIds]  = useState<Set<string>>(new Set());
   const [hadProfiles, setHadProfiles] = useState(false);
 
   const [sendingIntro, setSendingIntro] = useState(false);
 
-  // Persist idx to sessionStorage so it survives tab switches (component unmount/remount)
+  // 3-dot menu + skipped panel
+  const [menuOpen,          setMenuOpen]          = useState(false);
+  const [showSkippedPanel,  setShowSkippedPanel]  = useState(false);
+  const [skippedProfiles,   setSkippedProfiles]   = useState<MatchProfile[]>([]);
+  const [skippedLoading,    setSkippedLoading]    = useState(false);
+  const [restoringId,       setRestoringId]       = useState<string | null>(null);
+
+  // currentProfile is simple — ranked never contains skipped profiles
+  const currentProfile = ranked[idx] ?? null;
+
+  // Persist idx so position survives tab switches (component unmount/remount)
   useEffect(() => {
     if (user) ssSaveIdx(user.id, idx);
   }, [idx, user]);
-
-  // Current displayable profile (first non-skipped at or after idx).
-  // Computed early so handlers below can reference it.
-  const displayIdx     = ranked.findIndex((p, i) => i >= idx && !skippedIds.has(p.id));
-  const currentProfile = displayIdx >= 0 ? ranked[displayIdx] : null;
 
   // Form state
   const [formStep,       setFormStep]       = useState(0);
@@ -252,20 +245,16 @@ export default function Match() {
   const loadPool = async (me: MatchData, restoreSession = true) => {
     if (!user) return;
 
-    // Only fetch sent_intro — permanently excluded. Skips are session-persistent (sessionStorage).
+    // Fetch all interactions — sent_intro AND skipped are both excluded from the active pool
     const { data: interactions } = await (supabase as any)
       .from("match_interactions")
       .select("target_id, action")
-      .eq("user_id", user.id)
-      .eq("action", "sent_intro");
+      .eq("user_id", user.id);
 
-    const introIdSet = new Set<string>();
-    for (const row of (interactions || [])) introIdSet.add(row.target_id);
+    const excludedIds = new Set<string>(); // sent_intro + skipped → both excluded from pool
+    for (const row of (interactions || [])) excludedIds.add(row.target_id);
 
-    // Load session-skipped IDs (survive tab switches, cleared on browser tab close)
-    const sessionSkipped = restoreSession ? ssGetSkipped(user.id) : new Set<string>();
-
-    // Fetch all match_profiles (excluding self + sent_intro targets)
+    // Fetch all match_profiles (excluding self + all interacted targets)
     const { data: matchRows, error: matchErr } = await (supabase as any)
       .from("match_profiles")
       .select("id, building, skills_have, skills_need, commitment, experience_level, idea_status, location_pref, startup_stage, equity_pref")
@@ -273,8 +262,8 @@ export default function Match() {
 
     if (matchErr) console.error("[Match] loadPool match_profiles error:", matchErr);
 
-    // Exclude profiles where user already sent intro
-    const filteredRows = (matchRows || []).filter((r: any) => !introIdSet.has(r.id));
+    // Exclude profiles the user has already interacted with
+    const filteredRows = (matchRows || []).filter((r: any) => !excludedIds.has(r.id));
     const matchIds: string[] = filteredRows.map((r: any) => r.id);
 
     // Fetch profile info (name, avatar, location, bio) — NOT "project", that's Discover's field
@@ -314,26 +303,17 @@ export default function Match() {
     setPool(poolProfiles);
     if (poolProfiles.length > 0) setHadProfiles(true);
 
-    // Restore session skip state so skipped profiles stay hidden across tab switches
-    setSkippedIds(sessionSkipped);
-
-    // Rank ALL profiles (skipped stay in list so ← Back can reach them)
     const savedIdx = restoreSession ? ssGetIdx(user.id) : 0;
-    doRank(me, poolProfiles, sessionSkipped, savedIdx);
+    doRank(me, poolProfiles, savedIdx);
   };
 
   // ── Rank by skill score — deterministic, session-stable ───────────────────
-  // Pre-compute each score once so the sort comparator is pure and stable.
-  // skipped = IDs to skip past when restoring session position.
-  const doRank = useCallback((me: MatchData, profiles: MatchProfile[], skipped: Set<string> = new Set(), initialIdx = 0) => {
+  const doRank = useCallback((me: MatchData, profiles: MatchProfile[], initialIdx = 0) => {
     const scored = profiles.map(p => ({ p, sc: computeScore(me, p) }));
     scored.sort((a, b) => b.sc - a.sc);
     const sorted = scored.map(x => x.p);
     setRanked(sorted);
-    // Advance past consecutively-skipped profiles from the restored position
-    let start = Math.min(initialIdx, sorted.length);
-    while (start < sorted.length && skipped.has(sorted[start].id)) start++;
-    setIdx(start);
+    setIdx(Math.min(initialIdx, Math.max(0, sorted.length - 1)));
   }, []);
 
   // ── Save form ─────────────────────────────────────────────────────────────
@@ -380,34 +360,80 @@ export default function Match() {
     setMyData(payload);
     setEditingPrefs(false);
     setFormStep(0);
-    // Reset session skip/idx when prefs change — fresh start with new preferences
-    if (user) { ssSaveSkipped(user.id, new Set()); ssSaveIdx(user.id, 0); }
-    setSkippedIds(new Set());
+    if (user) ssSaveIdx(user.id, 0);
     await loadPool(payload, false);
     setSaving(false);
   };
 
-  // ── Skip — session-persistent, keeps profile in ranked for ← Back ───────
-  const handleSkip = () => {
+  // ── Skip — writes to DB + removes from pool permanently ──────────────────
+  const handleSkip = async () => {
     if (!currentProfile || !user) return;
-    const next = new Set([...skippedIds, currentProfile.id]);
-    setSkippedIds(next);
-    ssSaveSkipped(user.id, next);
-    setIdx(displayIdx + 1); // advance past the displayed profile
+    await (supabase as any)
+      .from("match_interactions")
+      .upsert({ user_id: user.id, target_id: currentProfile.id, action: "skipped" }, { onConflict: "user_id,target_id" });
+    // Remove from ranked + pool — next profile slides into current idx position
+    setRanked(prev => prev.filter(p => p.id !== currentProfile.id));
+    setPool(prev => prev.filter(p => p.id !== currentProfile.id));
+    // idx stays the same
   };
 
-  // ── Back — step back to previous profile, un-skip if needed ─────────────
-  const handleBack = () => {
+  // ── Load skipped profiles for the panel ───────────────────────────────────
+  const loadSkippedProfiles = useCallback(async () => {
     if (!user) return;
-    const prevIdx = Math.max(0, idx - 1);
-    const prev = ranked[prevIdx];
-    if (prev && skippedIds.has(prev.id)) {
-      // Un-skip so the user can reconsider
-      const next = new Set([...skippedIds].filter(id => id !== prev.id));
-      setSkippedIds(next);
-      ssSaveSkipped(user.id, next);
-    }
-    setIdx(prevIdx);
+    setSkippedLoading(true);
+    const { data: rows } = await (supabase as any)
+      .from("match_interactions")
+      .select("target_id")
+      .eq("user_id", user.id)
+      .eq("action", "skipped");
+
+    const ids: string[] = (rows || []).map((r: any) => r.target_id);
+    if (ids.length === 0) { setSkippedProfiles([]); setSkippedLoading(false); return; }
+
+    const { data: matchRows } = await (supabase as any)
+      .from("match_profiles")
+      .select("id, building, skills_have, skills_need, commitment, experience_level, idea_status, location_pref, startup_stage, equity_pref")
+      .in("id", ids);
+
+    const { data: profilesData } = await (supabase as any)
+      .from("profiles")
+      .select("id, name, username, avatar, color, avatar_url, location, bio")
+      .in("id", ids);
+
+    const profileMap: Record<string, any> = {};
+    for (const p of (profilesData || [])) profileMap[p.id] = p;
+
+    const result: MatchProfile[] = (matchRows || []).map((row: any) => {
+      const p = profileMap[row.id] || {};
+      return {
+        id: row.id, name: p.name || "User", username: p.username,
+        avatar: p.avatar || "", avatarUrl: p.avatar_url,
+        color: p.color || "bg-primary", location: p.location, bio: p.bio,
+        building: row.building, skills_have: row.skills_have || [],
+        skills_need: row.skills_need || [], commitment: row.commitment || "",
+        experience_level: row.experience_level || "", idea_status: row.idea_status || "",
+        location_pref: row.location_pref || "", startup_stage: row.startup_stage,
+        equity_pref: row.equity_pref,
+      };
+    });
+    setSkippedProfiles(result);
+    setSkippedLoading(false);
+  }, [user]);
+
+  // ── Restore a skipped profile back to the pool ────────────────────────────
+  const handleRestore = async (profileId: string) => {
+    if (!user) return;
+    setRestoringId(profileId);
+    await (supabase as any)
+      .from("match_interactions")
+      .delete()
+      .eq("user_id", user.id)
+      .eq("target_id", profileId)
+      .eq("action", "skipped");
+    setSkippedProfiles(prev => prev.filter(p => p.id !== profileId));
+    // Reload main pool so restored profile appears
+    if (myData) await loadPool(myData);
+    setRestoringId(null);
   };
 
   // ── Send Intro — record interaction, remove from pool permanently ─────────
@@ -673,10 +699,72 @@ export default function Match() {
 
   // ── MAIN UI ────────────────────────────────────────────────────────────────
   const exhausted  = currentProfile === null && hadProfiles;
-  const noProfiles     = pool.length === 0 && !hadProfiles;
-  const introsLeft     = INTRO_LIMIT - getIntroCount();
-  const canGoBack      = idx > 0;
-  const canGoForward   = displayIdx >= 0 && displayIdx < ranked.length - 1;
+  const noProfiles = pool.length === 0 && !hadProfiles;
+  const introsLeft = INTRO_LIMIT - getIntroCount();
+  const canGoBack  = idx > 0;
+  const canGoForward = idx < ranked.length - 1;
+
+  // ── Skipped Profiles Panel ────────────────────────────────────────────────
+  if (showSkippedPanel) {
+    return (
+      <Layout>
+        <div className="max-w-lg mx-auto px-4 py-4">
+          <div className="flex items-center gap-3 mb-5">
+            <button onClick={() => setShowSkippedPanel(false)}
+              className="text-muted-foreground hover:text-foreground">
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <h1 className="text-lg font-bold text-foreground">Skipped Profiles</h1>
+          </div>
+
+          {skippedLoading ? (
+            <div className="flex justify-center py-16">
+              <div className="h-6 w-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+            </div>
+          ) : skippedProfiles.length === 0 ? (
+            <div className="text-center py-20">
+              <X className="h-10 w-10 mx-auto mb-3 text-muted-foreground/30" />
+              <p className="font-semibold text-foreground mb-1">No skipped profiles</p>
+              <p className="text-sm text-muted-foreground">Profiles you skip will appear here.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {skippedProfiles.map(p => (
+                <div key={p.id} className="bg-card border border-border rounded-2xl p-4 flex items-center gap-4">
+                  <button onClick={() => navigate(`/profile/${p.id}`)} className="shrink-0">
+                    <Avatar p={p} size={12} />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <button onClick={() => navigate(`/profile/${p.id}`)}
+                      className="font-semibold text-foreground text-sm hover:underline text-left truncate w-full block">
+                      {p.name}
+                    </button>
+                    {p.building && <p className="text-xs text-muted-foreground truncate mt-0.5">{p.building}</p>}
+                    {p.skills_have.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {p.skills_have.slice(0, 3).map(s => (
+                          <span key={s} className="text-[10px] px-2 py-0.5 rounded-full bg-primary/8 border border-primary/20 text-primary font-medium">{s}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => handleRestore(p.id)}
+                    disabled={restoringId === p.id}
+                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50">
+                    {restoringId === p.id
+                      ? <div className="h-3 w-3 border border-current border-t-transparent rounded-full animate-spin" />
+                      : <RotateCcw className="h-3 w-3" />}
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Layout>
+    );
+  }
 
   return (
     <Layout>
@@ -688,10 +776,36 @@ export default function Match() {
             <span className="text-lg">🤝</span>
             <h1 className="text-lg font-bold text-foreground">Co-Founder Match</h1>
           </div>
-          <button onClick={openEditPrefs}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
-            <Settings2 className="h-3.5 w-3.5" /> Edit Preferences
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={openEditPrefs}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+              <Settings2 className="h-3.5 w-3.5" /> Edit Preferences
+            </button>
+            {/* 3-dot menu */}
+            <div className="relative">
+              <button
+                onClick={() => setMenuOpen(o => !o)}
+                className="h-8 w-8 rounded-lg border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+              {menuOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
+                  <div className="absolute right-0 top-9 z-20 bg-card border border-border rounded-xl shadow-lg py-1 w-48">
+                    <button
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setShowSkippedPanel(true);
+                        loadSkippedProfiles();
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors flex items-center gap-2">
+                      <X className="h-4 w-4 text-muted-foreground" /> Skipped Profiles
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* No profiles */}
@@ -713,20 +827,12 @@ export default function Match() {
             <p className="text-sm text-muted-foreground mb-5">Check back soon — new co-founders join every day.</p>
             <div className="flex items-center justify-center gap-3">
               {idx > 0 && (
-                <button onClick={handleBack}
+                <button onClick={() => setIdx(i => Math.max(0, i - 1))}
                   className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-secondary border border-border text-sm font-medium text-foreground hover:bg-secondary/70 transition-colors">
                   <ChevronLeft className="h-4 w-4" /> Back
                 </button>
               )}
-              <button
-                onClick={() => {
-                  if (!myData || !user) return;
-                  const empty = new Set<string>();
-                  setSkippedIds(empty);
-                  ssSaveSkipped(user.id, empty);
-                  ssSaveIdx(user.id, 0);
-                  doRank(myData, pool, empty, 0);
-                }}
+              <button onClick={() => { if (myData) { ssSaveIdx(user!.id, 0); doRank(myData, pool, 0); } }}
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
                 <Shuffle className="h-4 w-4" /> See again
               </button>
@@ -735,24 +841,15 @@ export default function Match() {
         )}
 
         {/* Current card */}
-        {!noProfiles && !exhausted && currentProfile && displayIdx >= 0 && (
+        {!noProfiles && !exhausted && currentProfile && (
           <>
-            {/* Counter + arrow navigation */}
             <div className="flex items-center justify-between mb-3 px-1">
-              <button
-                onClick={handleBack}
-                disabled={!canGoBack}
+              <button onClick={() => setIdx(i => Math.max(0, i - 1))} disabled={!canGoBack}
                 className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                 <ChevronLeft className="h-4 w-4" />
               </button>
-
-              <p className="text-xs text-muted-foreground">
-                {displayIdx + 1} of {ranked.length - skippedIds.size}
-              </p>
-
-              <button
-                onClick={() => setIdx(displayIdx + 1)}
-                disabled={!canGoForward}
+              <p className="text-xs text-muted-foreground">{idx + 1} of {ranked.length}</p>
+              <button onClick={() => setIdx(i => Math.min(ranked.length - 1, i + 1))} disabled={!canGoForward}
                 className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -769,8 +866,7 @@ export default function Match() {
                 className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 disabled:opacity-50 transition-colors">
                 {sendingIntro
                   ? <div className="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                  : <><Send className="h-4 w-4" /> Send Intro</>
-                }
+                  : <><Send className="h-4 w-4" /> Send Intro</>}
               </button>
             </div>
 
