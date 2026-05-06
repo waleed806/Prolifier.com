@@ -245,11 +245,27 @@ export async function unblockUser(req: AuthRequest, res: Response): Promise<void
 
 export async function deleteMyAccount(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user.id;
+  console.log(`[deleteMyAccount] start uid=${userId}`);
 
-  // Permanently delete all user data immediately.
-  // Messages are intentionally kept so conversation history is preserved;
-  // orphaned sender_id will display as "Deleted Account" in the UI.
-  await Promise.all([
+  // Step 1: Delete auth user FIRST. This frees the email for re-registration and
+  // CASCADE-deletes the profiles row via the FK constraint. If this fails we abort
+  // without touching any data — the user can retry and their account stays intact.
+  const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+  if (authDeleteError) {
+    console.warn(`[deleteMyAccount] first attempt failed uid=${userId}:`, authDeleteError.message, "— retrying");
+    const { error: retryError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (retryError) {
+      console.error(`[deleteMyAccount] auth deletion failed uid=${userId}:`, retryError.message);
+      res.status(500).json({ success: false, error: "Could not delete your account. Please try again or contact support." });
+      return;
+    }
+  }
+  console.log(`[deleteMyAccount] auth user deleted uid=${userId}`);
+
+  // Step 2: Best-effort cleanup of related tables. The profile row is already gone
+  // via CASCADE. Messages are kept intentionally so conversation history is preserved;
+  // orphaned sender_id displays as "Deleted Account" in the UI.
+  const results = await Promise.allSettled([
     supabaseAdmin.from("post_likes").delete().eq("user_id", userId),
     supabaseAdmin.from("comments").delete().eq("user_id", userId),
     supabaseAdmin.from("connections").delete().or(`requester_id.eq.${userId},receiver_id.eq.${userId}`),
@@ -264,21 +280,15 @@ export async function deleteMyAccount(req: AuthRequest, res: Response): Promise<
     supabaseAdmin.from("group_message_reactions").delete().eq("user_id", userId),
     supabaseAdmin.from("hidden_conversations").delete().or(`user_id.eq.${userId},other_id.eq.${userId}`),
     supabaseAdmin.from("mutes").delete().or(`muter_id.eq.${userId},muted_id.eq.${userId}`),
+    supabaseAdmin.from("posts").delete().eq("user_id", userId),
+    supabaseAdmin.from("collabs").delete().eq("user_id", userId),
   ]);
-  await supabaseAdmin.from("posts").delete().eq("user_id", userId);
-  await supabaseAdmin.from("collabs").delete().eq("user_id", userId);
-  await supabaseAdmin.from("profiles").delete().eq("id", userId);
 
-  const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(userId);
-  if (authDeleteError) {
-    // Auth user deletion failed — the email remains locked and the user cannot
-    // re-register. Attempt a retry once before giving up.
-    const { error: retryError } = await supabaseAdmin.auth.admin.deleteUser(userId);
-    if (retryError) {
-      console.error(`[deleteMyAccount] Failed to delete auth user ${userId}:`, retryError.message);
-      res.status(500).json({ success: false, error: "Account data was removed but the auth record could not be deleted. Contact support." });
-      return;
-    }
+  const failed = results.filter(r => r.status === "rejected");
+  if (failed.length > 0) {
+    console.warn(`[deleteMyAccount] ${failed.length} cleanup step(s) failed uid=${userId}:`, failed.map(r => (r as PromiseRejectedResult).reason));
+  } else {
+    console.log(`[deleteMyAccount] all cleanup complete uid=${userId}`);
   }
 
   res.json({ success: true, data: null });

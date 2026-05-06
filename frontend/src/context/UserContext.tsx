@@ -185,6 +185,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const syncProfile = async (userId: string, email: string, metadata?: Record<string, any>) => {
     const thisVersion = ++syncVersionRef.current;
+    console.log(`[UserContext] syncProfile start uid=${userId} v=${thisVersion}`);
     try {
       const { data: row, error: rowError } = await (supabase as any)
         .from("profiles")
@@ -192,21 +193,38 @@ export function UserProvider({ children }: { children: ReactNode }) {
         .eq("id", userId)
         .single();
 
-      if (thisVersion !== syncVersionRef.current) return;
-      if (rowError && rowError.code !== "PGRST116") return;
+      if (thisVersion !== syncVersionRef.current) {
+        console.log(`[UserContext] syncProfile stale v=${thisVersion}, ignoring`);
+        return;
+      }
+      if (rowError && rowError.code !== "PGRST116") {
+        console.error(`[UserContext] syncProfile DB error code=${rowError.code}`, rowError.message);
+        return;
+      }
 
       if (!row) {
-        // Profile row absent: new signup trigger hasn't fired yet, or account was
-        // partially deleted leaving auth.users alive. Either way:
-        //   • Clear any stale cache so old profileSetupDone / deletedAt flags
-        //     can never affect this session.
-        //   • Show the onboarding flow — do NOT sign the user out.
-        //     Signing out here caused re-registering users to be immediately
-        //     kicked out whenever the old cache still had profileSetupDone=true.
+        console.warn(`[UserContext] syncProfile no profile row for uid=${userId} — creating idempotently`);
+        // Clear stale cache so old profileSetupDone / deletedAt flags never affect this session
         localStorage.removeItem(cacheKey(userId));
         const displayName = metadata?.full_name || metadata?.name || "";
         const googleAvatar = metadata?.avatar_url || metadata?.picture || "";
         const initials = displayName.trim().split(" ").filter(Boolean).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
+
+        // Idempotent upsert: creates profile if missing, no-ops if it already exists.
+        // Guards against race conditions between auth trigger and first login.
+        const color = randomColor();
+        const { error: upsertError } = await (supabase as any)
+          .from("profiles")
+          .upsert(
+            { id: userId, name: displayName || email.split("@")[0], avatar: initials, color, profile_complete: false },
+            { onConflict: "id", ignoreDuplicates: true }
+          );
+        if (upsertError) {
+          console.error(`[UserContext] syncProfile upsert failed:`, upsertError.message);
+        } else {
+          console.log(`[UserContext] syncProfile profile upserted for uid=${userId}`);
+        }
+
         setUser({
           ...DEFAULT_USER,
           id: userId,
@@ -214,12 +232,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
           name: displayName,
           avatar: initials,
           avatarUrl: googleAvatar,
-          color: randomColor(),
+          color,
           profileSetupDone: false,
         });
         return;
       }
 
+      console.log(`[UserContext] syncProfile profile found for uid=${userId}`);
       const next = profileFromRow(userId, email, row);
       logger.setUserId(userId);
       setUser(prev => {
@@ -244,7 +263,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
           .eq("id", userId)
           .then(() => {});
       }
-    } catch {
+    } catch (err: unknown) {
+      console.error(`[UserContext] syncProfile unexpected error:`, (err as any)?.message ?? err);
       // Network error — keep current state
     }
   };
