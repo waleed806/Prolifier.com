@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { AlertCircle, Download } from "lucide-react";
 import { useMediaLoader } from "@/hooks/useMediaLoader";
 import { shouldAutoDownload } from "@/lib/mediaPrefs";
@@ -11,26 +11,6 @@ interface VideoMessageProps {
   controlsList?: string;
 }
 
-// ── Aspect-ratio cache (localStorage) ────────────────────────────────────────
-const RATIO_KEY = "prolifier_video_ratios";
-function readRatioCache(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(RATIO_KEY) || "{}"); }
-  catch { return {}; }
-}
-function getCachedRatio(url: string): string {
-  return readRatioCache()[url] ?? "16/9";
-}
-function saveCachedRatio(url: string, w: number, h: number) {
-  if (!w || !h) return;
-  try {
-    const cache = readRatioCache();
-    cache[url] = `${w}/${h}`;
-    const keys = Object.keys(cache);
-    if (keys.length > 300) delete cache[keys[0]];
-    localStorage.setItem(RATIO_KEY, JSON.stringify(cache));
-  } catch {}
-}
-
 export function VideoMessage({
   url,
   nativeWidth,
@@ -39,27 +19,19 @@ export function VideoMessage({
 }: VideoMessageProps) {
   const { state, objectUrl, progress, startDownload, cancelDownload } = useMediaLoader(url, url);
 
-  // Container ratio is locked at mount — never changes regardless of download state.
-  // Priority: props from DB > localStorage cache > default 16/9
-  const containerRatio = useMemo(() => {
-    if (nativeWidth && nativeHeight) {
-      saveCachedRatio(url, nativeWidth, nativeHeight);
-      return `${nativeWidth}/${nativeHeight}`;
-    }
-    return getCachedRatio(url);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // intentionally empty — locked once at mount
-
-  const startRef = useRef(startDownload);
-  const cancelRef = useRef(cancelDownload);
-  const stateRef = useRef(state);
-  useEffect(() => { startRef.current = startDownload; }, [startDownload]);
-  useEffect(() => { cancelRef.current = cancelDownload; }, [cancelDownload]);
-  useEffect(() => { stateRef.current = state; }, [state]);
+  // Numeric ratio computed once — container NEVER changes size after this.
+  // Fallback: portrait 9/16 (most common phone video orientation).
+  const ratio = nativeWidth && nativeHeight ? nativeWidth / nativeHeight : 9 / 16;
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const stateRef = useRef(state);
+  const startRef = useRef(startDownload);
+  const cancelRef = useRef(cancelDownload);
+  useEffect(() => { stateRef.current = state; }, [state]);
+  useEffect(() => { startRef.current = startDownload; }, [startDownload]);
+  useEffect(() => { cancelRef.current = cancelDownload; }, [cancelDownload]);
 
-  // Auto-download when scrolled into view
+  // Auto-download when scrolled into view; cancel if scrolled away.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -82,22 +54,19 @@ export function VideoMessage({
     if (state === "idle" || state === "error") startDownload();
   };
 
-  const handleLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
-    const v = e.currentTarget;
-    if (v.videoWidth && v.videoHeight) saveCachedRatio(url, v.videoWidth, v.videoHeight);
-  };
-
-  // ── Fixed container — dimensions never change ─────────────────────────────
+  // Single container — size is locked at mount and NEVER changes.
+  // Inner content swaps between overlay and video; container stays identical.
   return (
     <div
       ref={containerRef}
       style={{
-        width: "100%",
-        aspectRatio: containerRatio,
+        width: 280,
+        aspectRatio: ratio,
         position: "relative",
         overflow: "hidden",
-        borderRadius: 10,
+        borderRadius: 12,
         background: "#111",
+        flexShrink: 0,
       }}
     >
       {/* ── Loaded: video fills container exactly ── */}
@@ -107,12 +76,11 @@ export function VideoMessage({
           controls
           controlsList={controlsList}
           disablePictureInPicture
-          onLoadedMetadata={handleLoadedMetadata}
-          style={{ width: "100%", height: "100%", display: "block" }}
+          style={{ width: "100%", height: "100%", display: "block", objectFit: "cover" }}
         />
       )}
 
-      {/* ── Not yet loaded: overlay sits inside the same fixed container ── */}
+      {/* ── Not yet loaded: overlay at the same size ── */}
       {(state !== "loaded" || !objectUrl) && (
         <div
           onClick={handleOverlayClick}
@@ -125,7 +93,7 @@ export function VideoMessage({
             justifyContent: "center",
             gap: 6,
             cursor: state === "downloading" ? "default" : "pointer",
-            background: "rgba(0,0,0,0.18)",
+            background: "rgba(0,0,0,0.25)",
           }}
         >
           {state === "downloading" ? (

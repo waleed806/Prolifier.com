@@ -1082,21 +1082,24 @@ export default function Messages() {
     const replySnapshot = replyTo ? { replyToId: replyTo.id, replyToText: replyTo.text } : { replyToId: null, replyToText: null };
     const previewUrls = items.map(i => i.previewUrl);
     scrollBehaviorRef.current = "smooth";
-    setMessages(prev => [...prev, {
-      id: clientId, sender_id: user.id, text: caption || null,
-      media_url: items.length === 1 ? previewUrls[0] : null,
-      media_urls: items.length > 1 ? previewUrls : null,
-      media_type: "image",
-      created_at: new Date().toISOString(), read: false,
-      reply_to_id: replySnapshot.replyToId, reply_to_text: replySnapshot.replyToText,
-    }]);
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const isSingle = items.length === 1;
     setMultiImgModal(null); setImgCaption(""); setImgQuality("720p");
     setReplyTo(null);
-    const isSingle = items.length === 1;
     const jobId = uploadQueue.addJob(isSingle ? `Photo to ${convName}` : `${items.length} photos to ${convName}`);
     (async () => {
       try {
+        // Get dims BEFORE adding optimistic message so container never shifts.
+        const imgDims = isSingle ? await getImageDimensions(items[0].file).catch(() => null) : null;
+        setMessages(prev => [...prev, {
+          id: clientId, sender_id: user.id, text: caption || null,
+          media_url: isSingle ? previewUrls[0] : null,
+          media_urls: !isSingle ? previewUrls : null,
+          media_type: "image",
+          media_width: imgDims?.w ?? null, media_height: imgDims?.h ?? null,
+          created_at: new Date().toISOString(), read: false,
+          reply_to_id: replySnapshot.replyToId, reply_to_text: replySnapshot.replyToText,
+        }]);
+        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
         const uploaded = await Promise.all(items.map(async ({ file }, idx) => {
           let fileToUpload = file;
           if (quality === "480p") fileToUpload = await resizeImage(file, 854, 480);
@@ -1108,9 +1111,7 @@ export default function Messages() {
         }));
         previewUrls.forEach(u => URL.revokeObjectURL(u));
         if (isSingle) {
-          const imgDims = await getImageDimensions(items[0].file).catch(() => null);
-          if (imgDims) setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null, media_width: imgDims.w, media_height: imgDims.h } : m));
-          else setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null } : m));
+          setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null } : m));
           sendDm({ clientId, receiverId: selectedId, text: caption || null, mediaUrl: uploaded[0], mediaType: "image", mediaUrls: null, mediaWidth: imgDims?.w, mediaHeight: imgDims?.h, ...replySnapshot });
         } else {
           setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: null, media_urls: uploaded } : m));
@@ -1135,20 +1136,22 @@ export default function Messages() {
     const clientId = uuidv4();
     const replySnapshot = replyTo ? { replyToId: replyTo.id, replyToText: replyTo.text } : { replyToId: null, replyToText: null };
     scrollBehaviorRef.current = "smooth";
-    setMessages(prev => [...prev, {
-      id: clientId, sender_id: user.id, text: caption || null,
-      media_url: previewUrl, media_type: "video",
-      created_at: new Date().toISOString(), read: false,
-      reply_to_id: replySnapshot.replyToId, reply_to_text: replySnapshot.replyToText,
-    }]);
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     setVidModal(null); setVidCaption(""); setVidQuality("medium");
     setReplyTo(null);
     const jobId = uploadQueue.addJob(`Video to ${convName}`);
     (async () => {
       try {
+        // Get dims BEFORE adding the optimistic message so container has correct
+        // aspect-ratio from the first render and never shifts.
         const dims = await getVideoDimensions(file);
-        if (dims) setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_width: dims.w, media_height: dims.h } : m));
+        setMessages(prev => [...prev, {
+          id: clientId, sender_id: user.id, text: caption || null,
+          media_url: previewUrl, media_type: "video",
+          media_width: dims?.w ?? null, media_height: dims?.h ?? null,
+          created_at: new Date().toISOString(), read: false,
+          reply_to_id: replySnapshot.replyToId, reply_to_text: replySnapshot.replyToText,
+        }]);
+        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
         const result = await apiUploadVideo(file, "chat", pct => uploadQueue.updateJob(jobId, { progress: pct }));
         URL.revokeObjectURL(previewUrl);
         setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: result.fallbackUrl } : m));
@@ -1518,18 +1521,18 @@ export default function Messages() {
           {isMe && replyBtn(true)}
           {isMe && msgMenuBtn}
           {isMe && reactionBtn}
-          <div className="relative" style={{ maxWidth:300 }}>
-            <div style={{ borderRadius:radius, overflow:"hidden", background:bgColor }}>
+          <div className="relative">
+            <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
               <ReplyStrip isMe={isMe} />
               <MediaMessage
                 url={imgUrl}
                 nativeWidth={m.media_width}
                 nativeHeight={m.media_height}
-                onClick={reportSelectionMode ? undefined : () => setMediaPreview({ type:"image", url:imgUrl })}
+                onClick={reportSelectionMode ? undefined : () => setMediaPreview({ type: "image", url: imgUrl })}
               />
               {m.text && (
-                <div style={{ padding:"6px 12px 2px", fontSize:14, lineHeight:1.4,
-                  whiteSpace:"pre-wrap", wordBreak:"break-word", color:textColor }}>
+                <div style={{ padding: "6px 12px 2px", fontSize: 14, lineHeight: 1.4,
+                  whiteSpace: "pre-wrap", wordBreak: "break-word", color: textColor }}>
                   {renderTextWithLinks(m.text, isMe)}
                 </div>
               )}
@@ -1550,13 +1553,13 @@ export default function Messages() {
           {isMe && replyBtn(true)}
           {isMe && msgMenuBtn}
           {isMe && reactionBtn}
-          <div className="relative" style={{ width: 300 }}>
-            <div style={{ ...textBubble, width: "100%" }}>
+          <div className="relative">
+            <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
               <ReplyStrip isMe={isMe} />
-              <div className="relative group/vid" style={{ marginTop: m.reply_to_text ? 8 : 0 }}>
+              <div className="relative group/vid">
                 <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture nofullscreen" />
                 <button
-                  onClick={() => setMediaPreview({ type:"video", url:m.media_url! })}
+                  onClick={() => setMediaPreview({ type: "video", url: m.media_url! })}
                   className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                   title="Fullscreen">
                   <Maximize2 className="h-3.5 w-3.5" />

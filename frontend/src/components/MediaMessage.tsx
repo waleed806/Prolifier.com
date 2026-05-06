@@ -26,30 +26,9 @@ function markRevealedPersist(url: string) {
   } catch {}
 }
 
-// localStorage-backed image dimension cache
-const IMG_RATIO_KEY = "prolifier_img_ratios";
-function readImgRatioCache(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(IMG_RATIO_KEY) || "{}"); }
-  catch { return {}; }
-}
-function getCachedImgRatio(url: string): string | null {
-  return readImgRatioCache()[url] ?? null;
-}
-function saveCachedImgRatio(url: string, w: number, h: number) {
-  if (!w || !h) return;
-  try {
-    const cache = readImgRatioCache();
-    cache[url] = `${w}/${h}`;
-    const keys = Object.keys(cache);
-    if (keys.length > 500) delete cache[keys[0]];
-    localStorage.setItem(IMG_RATIO_KEY, JSON.stringify(cache));
-  } catch {}
-}
-
 export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = false }: MediaMessageProps) {
   const [isRevealed, setRevealed] = useState(() => revealedSet.has(url));
   const containerRef = useRef<HTMLDivElement>(null);
-
   const isRevealedRef = useRef(isRevealed);
   useEffect(() => { isRevealedRef.current = isRevealed; }, [isRevealed]);
 
@@ -58,15 +37,9 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
     setRevealed(true);
   };
 
-  // Determine locked aspect ratio for container
-  // Priority: props from DB > localStorage cache > null (auto-size from img element)
-  const lockedRatio: string | null = (() => {
-    if (nativeWidth && nativeHeight) {
-      saveCachedImgRatio(url, nativeWidth, nativeHeight);
-      return `${nativeWidth}/${nativeHeight}`;
-    }
-    return getCachedImgRatio(url);
-  })();
+  // Numeric ratio computed once — container NEVER resizes.
+  // Fallback: square (1) when metadata is absent.
+  const ratio = nativeWidth && nativeHeight ? nativeWidth / nativeHeight : 1;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -90,13 +63,6 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
     else onClick?.();
   };
 
-  const handleImgLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
-    const img = e.currentTarget;
-    if (img.naturalWidth && img.naturalHeight) {
-      saveCachedImgRatio(url, img.naturalWidth, img.naturalHeight);
-    }
-  };
-
   // ── FILL MODE (MediaCollage fixed-height cells) ───────────────────────────
   if (fill) {
     return (
@@ -117,7 +83,6 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
             transition: "filter 0.22s ease, transform 0.22s ease",
           }}
           draggable={false}
-          onLoad={handleImgLoad}
         />
         {!isRevealed && <DownloadOverlay />}
       </div>
@@ -125,19 +90,20 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
   }
 
   // ── DEFAULT MODE ──────────────────────────────────────────────────────────
-  // Container is locked to the known aspect ratio so there's no size change
-  // when the image loads or when blur is removed.
+  // Container is locked to the known aspect ratio from the start.
+  // The image fills with objectFit:cover — no layout shift ever.
   return (
     <div
       ref={containerRef}
       style={{
+        width: 280,
+        aspectRatio: ratio,
         position: "relative",
-        width: "100%",
-        ...(lockedRatio ? { aspectRatio: lockedRatio } : {}),
         overflow: "hidden",
         borderRadius: 10,
         background: "#111",
         cursor: "pointer",
+        flexShrink: 0,
       }}
       onClick={handleClick}
     >
@@ -145,16 +111,14 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
         src={url}
         alt=""
         style={{
-          display: "block",
-          width: "100%",
-          height: lockedRatio ? "100%" : "auto",
-          objectFit: lockedRatio ? "cover" : undefined,
+          position: "absolute", inset: 0,
+          width: "100%", height: "100%",
+          objectFit: "cover", display: "block",
           filter: isRevealed ? "none" : "blur(8px)",
-          transform: isRevealed ? "none" : "scale(1.06)",
+          transform: isRevealed ? "none" : "scale(1.08)",
           transition: "filter 0.22s ease, transform 0.22s ease",
         }}
         draggable={false}
-        onLoad={handleImgLoad}
       />
       {!isRevealed && <DownloadOverlay />}
     </div>

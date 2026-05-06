@@ -1593,25 +1593,27 @@ export default function Groups() {
     knownMsgIdsRef.current.add(clientId);
     const previewUrls = items.map(i => i.previewUrl);
     const isSingle = items.length === 1;
-
-    setMessages(prev => [...prev, {
-      id: clientId, group_id: groupId, user_id: user.id,
-      text: caption || null,
-      media_url: isSingle ? previewUrls[0] : null,
-      media_urls: !isSingle ? previewUrls : null,
-      media_type: "image",
-      created_at: new Date().toISOString(), edited: false, deleted: false,
-      unsent: false, removed_by_admin: false, is_system: false,
-      author_name: user.name, author_color: user.color,
-      author_avatar_url: user.avatarUrl || undefined, author_role: user.role,
-      reply_to_id: null, reply_to_text: null, reply_to_author: null,
-    }]);
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     setMultiImgModal(null); setImgCaption(""); setImgQuality("720p");
 
     const jobId = uploadQueue.addJob(isSingle ? `Image to ${groupName}` : `${items.length} images to ${groupName}`);
     (async () => {
       try {
+        // Get dims BEFORE adding optimistic message so container never shifts.
+        const imgDims = isSingle ? await getImageDimensions(items[0].file).catch(() => null) : null;
+        setMessages(prev => [...prev, {
+          id: clientId, group_id: groupId, user_id: user.id,
+          text: caption || null,
+          media_url: isSingle ? previewUrls[0] : null,
+          media_urls: !isSingle ? previewUrls : null,
+          media_type: "image",
+          media_width: imgDims?.w ?? null, media_height: imgDims?.h ?? null,
+          created_at: new Date().toISOString(), edited: false, deleted: false,
+          unsent: false, removed_by_admin: false, is_system: false,
+          author_name: user.name, author_color: user.color,
+          author_avatar_url: user.avatarUrl || undefined, author_role: user.role,
+          reply_to_id: null, reply_to_text: null, reply_to_author: null,
+        }]);
+        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
         const uploaded = await Promise.all(items.map(async ({ file }, idx) => {
           let fileToUpload = file;
           if (quality === "480p") fileToUpload = await resizeImage(file, 854, 480);
@@ -1623,8 +1625,7 @@ export default function Groups() {
         }));
         previewUrls.forEach(u => URL.revokeObjectURL(u));
         if (isSingle) {
-          const imgDims = await getImageDimensions(items[0].file).catch(() => null);
-          setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null, media_width: imgDims?.w, media_height: imgDims?.h } : m));
+          setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null } : m));
           socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded[0], mediaType: "image", mediaUrls: null, replyToId: null, mediaWidth: imgDims?.w, mediaHeight: imgDims?.h });
         } else {
           setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: null, media_urls: uploaded } : m));
@@ -1651,28 +1652,28 @@ export default function Groups() {
     const groupName = activeGroup.name;
     const clientId = uuidv4();
     knownMsgIdsRef.current.add(clientId);
-
-    setMessages(prev => [...prev, {
-      id: clientId, group_id: groupId, user_id: user.id,
-      text: caption || null, media_url: previewUrl, media_type: "video",
-      created_at: new Date().toISOString(), edited: false, deleted: false,
-      unsent: false, removed_by_admin: false, is_system: false,
-      author_name: user.name, author_color: user.color,
-      author_avatar_url: user.avatarUrl || undefined, author_role: user.role,
-      reply_to_id: null, reply_to_text: null, reply_to_author: null,
-    }]);
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     setVidModal(null); setVidCaption(""); setVidQuality("medium");
 
     const jobId = uploadQueue.addJob(`Video to ${groupName}`);
     (async () => {
       try {
-        const [uploaded, dims] = await Promise.all([
-          uploadVideo(file, "chat", pct => uploadQueue.updateJob(jobId, { progress: pct })),
-          getVideoDimensions(file).catch(() => null),
-        ]);
+        // Get dims BEFORE adding the optimistic message so container has correct
+        // aspect-ratio from the first render and never shifts.
+        const dims = await getVideoDimensions(file).catch(() => null);
+        setMessages(prev => [...prev, {
+          id: clientId, group_id: groupId, user_id: user.id,
+          text: caption || null, media_url: previewUrl, media_type: "video",
+          media_width: dims?.w ?? null, media_height: dims?.h ?? null,
+          created_at: new Date().toISOString(), edited: false, deleted: false,
+          unsent: false, removed_by_admin: false, is_system: false,
+          author_name: user.name, author_color: user.color,
+          author_avatar_url: user.avatarUrl || undefined, author_role: user.role,
+          reply_to_id: null, reply_to_text: null, reply_to_author: null,
+        }]);
+        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+        const uploaded = await uploadVideo(file, "chat", pct => uploadQueue.updateJob(jobId, { progress: pct }));
         URL.revokeObjectURL(previewUrl);
-        setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded.fallbackUrl, media_width: dims?.w, media_height: dims?.h } : m));
+        setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded.fallbackUrl } : m));
         socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded.fallbackUrl, mediaType: "video", mediaUrls: null, replyToId: null, mediaWidth: dims?.w, mediaHeight: dims?.h });
         uploadQueue.updateJob(jobId, { status: "done", progress: 100 });
       } catch {
@@ -2319,7 +2320,7 @@ export default function Groups() {
                         </div>
                       )}
                       {m.media_type === "video" && m.media_url && (
-                        <div className="relative block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
+                        <div className="relative group/vid">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
@@ -2469,7 +2470,7 @@ export default function Groups() {
                         </div>
                       )}
                       {m.media_type === "video" && m.media_url && (
-                        <div className="relative block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
+                        <div className="relative group/vid">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
