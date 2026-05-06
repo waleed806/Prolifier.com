@@ -375,8 +375,8 @@ export default function Settings() {
               <div className="divide-y divide-border">
                 {[
                   { label: "Total cached", value: storageStats?.total ?? 0, sub: `${storageStats?.count ?? 0} files` },
-                  { label: "Images", value: storageStats?.images ?? 0 },
-                  { label: "Videos", value: storageStats?.videos ?? 0 },
+                  { label: "Images", value: storageStats?.images ?? 0, sub: storageStats ? `${storageStats.imageCount} file${storageStats.imageCount !== 1 ? "s" : ""}` : undefined },
+                  { label: "Videos", value: storageStats?.videos ?? 0, sub: storageStats ? `${storageStats.videoCount} file${storageStats.videoCount !== 1 ? "s" : ""}` : undefined },
                   { label: "Other", value: Math.max(0, (storageStats?.total ?? 0) - (storageStats?.images ?? 0) - (storageStats?.videos ?? 0)) },
                 ].map(({ label, value, sub }) => (
                   <div key={label} className="flex items-center justify-between px-4 py-3.5">

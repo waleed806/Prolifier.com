@@ -93,10 +93,12 @@ export async function dbClearByType(mimePrefix: string): Promise<string[]> {
 }
 
 export interface StorageStats {
-  total: number;   // bytes
-  images: number;  // bytes
-  videos: number;  // bytes
-  count: number;   // total entries
+  total: number;       // bytes
+  images: number;      // bytes
+  videos: number;      // bytes
+  count: number;       // total entries
+  imageCount: number;  // number of image entries
+  videoCount: number;  // number of video entries
 }
 
 export async function dbGetStorageStats(): Promise<StorageStats> {
@@ -109,15 +111,15 @@ export async function dbGetStorageStats(): Promise<StorageStats> {
       req.onerror = () => reject(req.error);
     });
 
-    let total = 0, images = 0, videos = 0;
+    let total = 0, images = 0, videos = 0, imageCount = 0, videoCount = 0;
     for (const e of all) {
       const size = e.blob.size;
       total += size;
-      if (e.blob.type.startsWith("image/")) images += size;
-      else if (e.blob.type.startsWith("video/")) videos += size;
+      if (e.blob.type.startsWith("image/")) { images += size; imageCount++; }
+      else if (e.blob.type.startsWith("video/")) { videos += size; videoCount++; }
     }
-    return { total, images, videos, count: all.length };
+    return { total, images, videos, count: all.length, imageCount, videoCount };
   } catch {
-    return { total: 0, images: 0, videos: 0, count: 0 };
+    return { total: 0, images: 0, videos: 0, count: 0, imageCount: 0, videoCount: 0 };
   }
 }

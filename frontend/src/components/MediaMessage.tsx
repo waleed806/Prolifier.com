@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { shouldAutoDownload } from "@/lib/mediaPrefs";
+import { downloadManager } from "@/lib/downloadManager";
 
 interface MediaMessageProps {
   url: string;
@@ -32,9 +33,25 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
   const isRevealedRef = useRef(isRevealed);
   useEffect(() => { isRevealedRef.current = isRevealed; }, [isRevealed]);
 
+  // If already revealed from a previous session, cache in IDB on mount.
+  const cachedInIdb = useRef(false);
+  useEffect(() => {
+    if (isRevealed && !cachedInIdb.current && !downloadManager.wasDownloaded(url)) {
+      cachedInIdb.current = true;
+      downloadManager.subscribe(url, url, { onComplete: () => {}, onError: () => {} });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const reveal = () => {
     markRevealedPersist(url);
     setRevealed(true);
+    // Store in IndexedDB via downloadManager so storage stats count images.
+    // Deduped by fileId — safe to call multiple times.
+    if (!cachedInIdb.current) {
+      cachedInIdb.current = true;
+      downloadManager.subscribe(url, url, { onComplete: () => {}, onError: () => {} });
+    }
   };
 
   // Numeric ratio computed once — container NEVER resizes.
