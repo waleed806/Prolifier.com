@@ -1321,7 +1321,7 @@ export default function Messages() {
     // ── Tombstone for unsent messages ────────────────────────────────────────
     if (m.unsent) {
       return (
-        <div key={m.id} className={`flex items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
+        <div key={m.id} className={`flex w-full items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
           <p className="text-xs text-muted-foreground italic py-1.5 px-3 bg-muted rounded-2xl select-none">
             🚫 This message was unsent.
           </p>
@@ -1342,10 +1342,13 @@ export default function Messages() {
     const textBubble: React.CSSProperties = {
       position: "relative",
       maxWidth: 320,
+      minWidth: 0,
       background: bgColor,
       color: textColor,
       borderRadius: radius,
       overflow: "hidden",
+      overflowWrap: "anywhere",
+      wordBreak: "break-word",
     };
 
     const isMatchIntro = !!m.isMatchIntro;
@@ -1428,7 +1431,7 @@ export default function Messages() {
       </div>
     ) : null;
 
-    const rowCls = `group flex items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`;
+    const rowCls = `group flex w-full items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`;
 
     const ReactionPills = () => reactions[m.id] && Object.keys(reactions[m.id]).length > 0 ? (
       <div className={`flex flex-wrap gap-1 mt-1 ${isMe ? "justify-end" : "justify-start"}`}>
@@ -1499,7 +1502,7 @@ export default function Messages() {
               </div>
               {m.text && (
                 <div style={{ padding: "6px 12px 2px", fontSize: 14, lineHeight: 1.4,
-                  whiteSpace: "pre-wrap", wordBreak: "break-word", color: textColor }}>
+                  whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "anywhere", color: textColor }}>
                   {renderTextWithLinks(m.text, isMe)}
                 </div>
               )}
@@ -1521,7 +1524,7 @@ export default function Messages() {
           {isMe && replyBtn(true)}
           {isMe && msgMenuBtn}
           {isMe && reactionBtn}
-          <div className="relative">
+          <div className="relative" style={{ maxWidth: 300, minWidth: 0 }}>
             <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
               <ReplyStrip isMe={isMe} />
               <MediaMessage
@@ -1532,7 +1535,7 @@ export default function Messages() {
               />
               {m.text && (
                 <div style={{ padding: "6px 12px 2px", fontSize: 14, lineHeight: 1.4,
-                  whiteSpace: "pre-wrap", wordBreak: "break-word", color: textColor }}>
+                  whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "anywhere", color: textColor }}>
                   {renderTextWithLinks(m.text, isMe)}
                 </div>
               )}
@@ -1553,7 +1556,7 @@ export default function Messages() {
           {isMe && replyBtn(true)}
           {isMe && msgMenuBtn}
           {isMe && reactionBtn}
-          <div className="relative">
+          <div className="relative" style={{ maxWidth: 300, minWidth: 0 }}>
             <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
               <ReplyStrip isMe={isMe} />
               <div className="relative group/vid">
@@ -1626,7 +1629,7 @@ export default function Messages() {
                 )}
                 <ReplyStrip isMe={isMe} />
                 <div style={{ padding: m.reply_to_text ? "8px 12px 2px" : "10px 12px 2px",
-                  fontSize:15, lineHeight:1.45, whiteSpace:"pre-wrap", wordBreak:"break-word" }}>
+                  fontSize:15, lineHeight:1.45, whiteSpace:"pre-wrap", wordBreak:"break-word", overflowWrap:"anywhere" }}>
                   {renderTextWithLinks(m.text ?? "", isMe)}
                 </div>
                 <Meta m={m} isMe={isMe} />
