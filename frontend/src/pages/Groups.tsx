@@ -2290,7 +2290,7 @@ export default function Groups() {
                         </div>
                       )}
                       {m.media_type === "video" && m.media_url && (
-                        <div className="relative inline-block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
+                        <div className="relative block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
                           <VideoMessage url={m.media_url} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
@@ -2439,7 +2439,7 @@ export default function Groups() {
                         </div>
                       )}
                       {m.media_type === "video" && m.media_url && (
-                        <div className="relative inline-block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
+                        <div className="relative block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
                           <VideoMessage url={m.media_url} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"

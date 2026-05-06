@@ -1566,7 +1566,7 @@ export default function Messages() {
           )}
 
           {m.media_type === "video" && m.media_url && (
-            <div style={textBubble}>
+            <div style={{ ...textBubble, width: "100%" }}>
               <ReplyStrip isMe={isMe} />
               <div className="relative group/vid" style={{ marginTop: m.reply_to_text ? 8 : 0 }}>
                 <VideoMessage url={m.media_url} controlsList="nodownload noplaybackrate nopictureinpicture nofullscreen" />

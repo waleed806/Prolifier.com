@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, Download } from "lucide-react";
 import { useMediaLoader } from "@/hooks/useMediaLoader";
 import { shouldAutoDownload } from "@/lib/mediaPrefs";
@@ -9,8 +9,42 @@ interface VideoMessageProps {
   controlsList?: string;
 }
 
+// ── Aspect-ratio cache (localStorage) ────────────────────────────────────────
+// Keyed by URL. Stored as "w/h" string (e.g. "9/16"). Capped at 300 entries.
+const RATIO_KEY = "prolifier_video_ratios";
+
+function readRatioCache(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(RATIO_KEY) || "{}"); }
+  catch { return {}; }
+}
+
+function getCachedRatio(url: string): string {
+  return readRatioCache()[url] ?? "16/9";
+}
+
+function saveCachedRatio(url: string, w: number, h: number) {
+  if (!w || !h) return;
+  try {
+    const cache = readRatioCache();
+    cache[url] = `${w}/${h}`;
+    const keys = Object.keys(cache);
+    if (keys.length > 300) delete cache[keys[0]];
+    localStorage.setItem(RATIO_KEY, JSON.stringify(cache));
+  } catch {}
+}
+
+// Converts "w/h" string → CSS paddingTop percentage string for the aspect-ratio hack.
+function ratioPaddingTop(ratio: string): string {
+  const [w, h] = ratio.split("/").map(Number);
+  if (!w || !h) return "56.25%";
+  return `${(h / w * 100).toFixed(4)}%`;
+}
+
 export function VideoMessage({ url, controlsList = "nodownload noplaybackrate nopictureinpicture" }: VideoMessageProps) {
   const { state, objectUrl, progress, startDownload, cancelDownload } = useMediaLoader(url, url);
+
+  // Ratio for the placeholder — read from cache immediately so there's no jump on revisit.
+  const [ratio, setRatio] = useState<string>(() => getCachedRatio(url));
 
   const startRef = useRef(startDownload);
   const cancelRef = useRef(cancelDownload);
@@ -43,6 +77,15 @@ export function VideoMessage({ url, controlsList = "nodownload noplaybackrate no
     if (state === "idle" || state === "error") startDownload();
   };
 
+  const handleLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const v = e.currentTarget;
+    if (v.videoWidth && v.videoHeight) {
+      const r = `${v.videoWidth}/${v.videoHeight}`;
+      setRatio(r);
+      saveCachedRatio(url, v.videoWidth, v.videoHeight);
+    }
+  };
+
   // ── After full download: video player with controls ───────────────────────
   if (state === "loaded" && objectUrl) {
     return (
@@ -54,25 +97,23 @@ export function VideoMessage({ url, controlsList = "nodownload noplaybackrate no
           disablePictureInPicture
           className="block w-full bg-black"
           style={{ borderRadius: 10 }}
+          onLoadedMetadata={handleLoadedMetadata}
         />
       </div>
     );
   }
 
   // ── Restoring from IDB (state=loaded but objectUrl not ready yet) ─────────
-  // Don't fire a network request for preload="metadata" — IDB will resolve shortly.
   if (state === "loaded" && !objectUrl) {
     return (
-      <div ref={containerRef} style={{ width: "100%", paddingTop: "56.25%", borderRadius: 10, background: "#111" }} />
+      <div ref={containerRef} style={{ width: "100%", paddingTop: ratioPaddingTop(ratio), borderRadius: 10, background: "#111" }} />
     );
   }
 
   // ── Before / during download ──────────────────────────────────────────────
-  // Use a plain div placeholder — no <video src> so the browser makes zero
-  // network requests, nothing to cancel when this unmounts after download.
   return (
     <div ref={containerRef} style={{ position: "relative", width: "100%", borderRadius: 10, overflow: "hidden" }}>
-      <div style={{ width: "100%", aspectRatio: "16/9", background: "#111", borderRadius: 10 }} />
+      <div style={{ width: "100%", aspectRatio: ratio, background: "#111", borderRadius: 10 }} />
 
       {/* Overlay — click triggers full download */}
       <div
@@ -103,7 +144,6 @@ export function VideoMessage({ url, controlsList = "nodownload noplaybackrate no
             <AlertCircle size={22} color="#fff" />
           </div>
         ) : (
-          /* Idle — download icon (play only appears after full download) */
           <div style={{
             width: 52, height: 52, borderRadius: "50%",
             background: "rgba(0,0,0,0.6)",
@@ -118,4 +158,3 @@ export function VideoMessage({ url, controlsList = "nodownload noplaybackrate no
     </div>
   );
 }
-

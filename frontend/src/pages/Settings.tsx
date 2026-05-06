@@ -5,11 +5,10 @@ import { Input } from "@/components/ui/input";
 import {
   Sun, Moon, Shield, Lock, UserX, ChevronRight, ArrowLeft,
   Eye, EyeOff, X, Mail, Monitor, LogOut, HelpCircle, FileText, Smartphone,
-  MapPin, RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive,
-  Plus, Pencil, Trash2, Check,
+  MapPin, RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive, Trash2,
 } from "lucide-react";
 import { getAutoDownloadPrefs, setAutoDownloadPrefs, PREFS_EVENT, type AutoDownloadPrefs } from "@/lib/mediaPrefs";
-import { getIntroPrefs, setIntroPrefs, type IntroPrefs } from "@/lib/introPrefs";
+import { DEFAULT_INTRO_MESSAGES, getSelectedIntroIdx, setSelectedIntroIdx } from "@/lib/introPrefs";
 import { dbClear, dbClearByType, dbGetStorageStats, type StorageStats } from "@/lib/mediaDb";
 import { downloadManager } from "@/lib/downloadManager";
 import Layout from "@/components/Layout";
@@ -76,16 +75,11 @@ export default function Settings() {
 
   // ── Default Intro Message ──────────────────────────────────────────────────
   const [showIntroPrefs, setShowIntroPrefs] = useState(false);
-  const [introPrefs, setIntroPrefsState] = useState<IntroPrefs>(getIntroPrefs);
-  const [editingVariationIdx, setEditingVariationIdx] = useState<number | null>(null);
-  const [editingVariationText, setEditingVariationText] = useState("");
-  const [addingVariation, setAddingVariation] = useState(false);
-  const [newVariationText, setNewVariationText] = useState("");
-  const editVariationRef = useRef<HTMLInputElement>(null);
+  const [selectedIntroIdx, setSelectedIntroIdxState] = useState<number | null>(getSelectedIntroIdx);
 
-  const saveIntroPrefs = (next: IntroPrefs) => {
-    setIntroPrefsState(next);
-    setIntroPrefs(next);
+  const selectIntro = (idx: number | null) => {
+    setSelectedIntroIdxState(idx);
+    setSelectedIntroIdx(idx);
   };
 
   // ── Data & Storage ────────────────────────────────────────────────────────
@@ -300,137 +294,52 @@ export default function Settings() {
     return (
       <Layout>
         <div className="max-w-2xl mx-auto px-4 py-6">
-          <button onClick={() => { setShowIntroPrefs(false); setAddingVariation(false); setEditingVariationIdx(null); }}
+          <button onClick={() => setShowIntroPrefs(false)}
             className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-5">
             <ArrowLeft className="h-4 w-4" /> Back to Settings
           </button>
           <h1 className="text-xl font-bold text-foreground mb-1">Default Intro Message</h1>
-          <p className="text-sm text-muted-foreground mb-5">Pre-fills your message input when you open a new empty conversation.</p>
+          <p className="text-sm text-muted-foreground mb-5">
+            Pre-fills your message when you open a new match conversation.
+            {selectedIntroIdx === null ? " Currently picking randomly." : ""}
+          </p>
 
-          {/* Primary message */}
-          <div className="rounded-xl border border-border bg-card overflow-hidden mb-4">
-            <div className="px-4 py-3 border-b border-border">
-              <p className="text-sm font-semibold text-foreground">Primary Message</p>
-              <p className="text-xs text-muted-foreground mt-0.5">Used when no variations are set</p>
-            </div>
-            <div className="p-4">
-              <textarea
-                value={introPrefs.primary}
-                onChange={e => saveIntroPrefs({ ...introPrefs, primary: e.target.value })}
-                placeholder="e.g. Hey! I came across your profile and I'd love to connect…"
-                rows={3}
-                className="w-full px-3 py-2.5 rounded-xl bg-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary resize-none transition-colors"
-              />
-            </div>
-          </div>
-
-          {/* Variations */}
           <div className="rounded-xl border border-border bg-card overflow-hidden">
             <div className="px-4 py-3 border-b border-border flex items-center justify-between">
               <div>
-                <p className="text-sm font-semibold text-foreground">Variations</p>
-                <p className="text-xs text-muted-foreground mt-0.5">One is picked at random each time</p>
+                <p className="text-sm font-semibold text-foreground">Choose a message</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {selectedIntroIdx === null ? "Random — one is picked each time" : `Message ${selectedIntroIdx + 1} selected`}
+                </p>
               </div>
-              <button
-                onClick={() => { setAddingVariation(true); setNewVariationText(""); setTimeout(() => editVariationRef.current?.focus(), 50); }}
-                className="flex items-center gap-1 text-xs font-medium text-primary border border-primary/30 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 rounded-lg transition-colors">
-                <Plus className="h-3.5 w-3.5" /> Add
-              </button>
+              {selectedIntroIdx !== null && (
+                <button onClick={() => selectIntro(null)}
+                  className="text-xs text-muted-foreground border border-border hover:bg-muted px-3 py-1.5 rounded-lg transition-colors">
+                  Use random
+                </button>
+              )}
             </div>
-
-            {/* Add new variation inline */}
-            {addingVariation && (
-              <div className="px-4 py-3 border-b border-border flex items-center gap-2">
-                <input
-                  ref={editVariationRef}
-                  value={newVariationText}
-                  onChange={e => setNewVariationText(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter" && newVariationText.trim()) {
-                      saveIntroPrefs({ ...introPrefs, variations: [...introPrefs.variations, newVariationText.trim()] });
-                      setNewVariationText(""); setAddingVariation(false);
-                    }
-                    if (e.key === "Escape") { setAddingVariation(false); setNewVariationText(""); }
-                  }}
-                  placeholder="Type a variation…"
-                  className="flex-1 h-9 px-3 rounded-lg border border-primary bg-card text-sm text-foreground placeholder:text-muted-foreground outline-none"
-                />
-                <button onClick={() => {
-                  if (newVariationText.trim()) {
-                    saveIntroPrefs({ ...introPrefs, variations: [...introPrefs.variations, newVariationText.trim()] });
-                  }
-                  setNewVariationText(""); setAddingVariation(false);
-                }} className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-                  <Check className="h-4 w-4" />
-                </button>
-                <button onClick={() => { setAddingVariation(false); setNewVariationText(""); }}
-                  className="h-8 w-8 rounded-lg border border-border text-muted-foreground flex items-center justify-center shrink-0 hover:bg-muted">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-
-            {introPrefs.variations.length === 0 && !addingVariation ? (
-              <div className="px-4 py-8 text-center text-muted-foreground text-sm">
-                No variations yet. Click <strong>Add</strong> to create one.
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {introPrefs.variations.map((v, i) => (
-                  <div key={i} className="px-4 py-3 flex items-center gap-3">
-                    {editingVariationIdx === i ? (
-                      <>
-                        <input
-                          ref={editVariationRef}
-                          value={editingVariationText}
-                          onChange={e => setEditingVariationText(e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === "Enter") {
-                              const next = [...introPrefs.variations];
-                              next[i] = editingVariationText.trim() || v;
-                              saveIntroPrefs({ ...introPrefs, variations: next });
-                              setEditingVariationIdx(null);
-                            }
-                            if (e.key === "Escape") setEditingVariationIdx(null);
-                          }}
-                          className="flex-1 h-9 px-3 rounded-lg border border-primary bg-card text-sm text-foreground outline-none"
-                          autoFocus
-                        />
-                        <button onClick={() => {
-                          const next = [...introPrefs.variations];
-                          next[i] = editingVariationText.trim() || v;
-                          saveIntroPrefs({ ...introPrefs, variations: next });
-                          setEditingVariationIdx(null);
-                        }} className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
-                          <Check className="h-4 w-4" />
-                        </button>
-                        <button onClick={() => setEditingVariationIdx(null)}
-                          className="h-8 w-8 rounded-lg border border-border text-muted-foreground flex items-center justify-center shrink-0 hover:bg-muted">
-                          <X className="h-4 w-4" />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <p className="flex-1 text-sm text-foreground">{v}</p>
-                        <button onClick={() => { setEditingVariationIdx(i); setEditingVariationText(v); setTimeout(() => editVariationRef.current?.focus(), 50); }}
-                          className="h-7 w-7 rounded-lg border border-border text-muted-foreground flex items-center justify-center hover:bg-muted transition-colors">
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button onClick={() => {
-                          const next = introPrefs.variations.filter((_, j) => j !== i);
-                          saveIntroPrefs({ ...introPrefs, variations: next });
-                        }} className="h-7 w-7 rounded-lg border border-destructive/30 text-destructive flex items-center justify-center hover:bg-destructive/5 transition-colors">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="divide-y divide-border">
+              {DEFAULT_INTRO_MESSAGES.map((msg, i) => {
+                const selected = selectedIntroIdx === i;
+                return (
+                  <button key={i} onClick={() => selectIntro(i)}
+                    className={`w-full flex items-start gap-3 px-4 py-4 text-left transition-colors ${selected ? "bg-primary/5" : "hover:bg-muted"}`}>
+                    <span className={`mt-0.5 shrink-0 h-5 w-5 rounded-full border-2 flex items-center justify-center transition-colors ${
+                      selected ? "border-primary bg-primary" : "border-muted-foreground/40"
+                    }`}>
+                      {selected && <span className="h-2 w-2 rounded-full bg-white" />}
+                    </span>
+                    <p className={`text-sm leading-relaxed ${selected ? "text-foreground font-medium" : "text-muted-foreground"}`}>
+                      {msg}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <p className="text-xs text-muted-foreground mt-3 px-1">Changes save automatically.</p>
+          <p className="text-xs text-muted-foreground mt-3 px-1">Selection saves automatically.</p>
         </div>
       </Layout>
     );
