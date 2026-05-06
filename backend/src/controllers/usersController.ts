@@ -268,7 +268,18 @@ export async function deleteMyAccount(req: AuthRequest, res: Response): Promise<
   await supabaseAdmin.from("posts").delete().eq("user_id", userId);
   await supabaseAdmin.from("collabs").delete().eq("user_id", userId);
   await supabaseAdmin.from("profiles").delete().eq("id", userId);
-  await supabaseAdmin.auth.admin.deleteUser(userId);
+
+  const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+  if (authDeleteError) {
+    // Auth user deletion failed — the email remains locked and the user cannot
+    // re-register. Attempt a retry once before giving up.
+    const { error: retryError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+    if (retryError) {
+      console.error(`[deleteMyAccount] Failed to delete auth user ${userId}:`, retryError.message);
+      res.status(500).json({ success: false, error: "Account data was removed but the auth record could not be deleted. Contact support." });
+      return;
+    }
+  }
 
   res.json({ success: true, data: null });
 }

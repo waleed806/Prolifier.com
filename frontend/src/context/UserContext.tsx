@@ -196,13 +196,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
       if (rowError && rowError.code !== "PGRST116") return;
 
       if (!row) {
-        const cached = readCache(userId);
-        if (cached?.deletedAt) return;
-        if (cached?.profileSetupDone) {
-          localStorage.removeItem(cacheKey(userId));
-          await supabase.auth.signOut();
-          return;
-        }
+        // Profile row absent: new signup trigger hasn't fired yet, or account was
+        // partially deleted leaving auth.users alive. Either way:
+        //   • Clear any stale cache so old profileSetupDone / deletedAt flags
+        //     can never affect this session.
+        //   • Show the onboarding flow — do NOT sign the user out.
+        //     Signing out here caused re-registering users to be immediately
+        //     kicked out whenever the old cache still had profileSetupDone=true.
+        localStorage.removeItem(cacheKey(userId));
         const displayName = metadata?.full_name || metadata?.name || "";
         const googleAvatar = metadata?.avatar_url || metadata?.picture || "";
         const initials = displayName.trim().split(" ").filter(Boolean).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
