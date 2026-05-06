@@ -123,6 +123,8 @@ export interface MessageSendPayload {
   mediaType: string | null;
   mediaUrls: string[] | null;
   replyToId: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
 }
 
 export interface WsMessage {
@@ -133,6 +135,8 @@ export interface WsMessage {
   media_url: string | null;
   media_type: string | null;
   media_urls: string[] | null;
+  media_width?: number | null;
+  media_height?: number | null;
   created_at: string;
   edited: boolean;
   unsent: boolean;
@@ -163,6 +167,8 @@ export interface DmSendPayload {
   mediaUrls: string[] | null;
   replyToId: string | null;
   replyToText: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
 }
 
 export interface LoginEvent {
@@ -202,4 +208,6 @@ export interface WsDmMessage {
   read: boolean;
   reply_to_id: string | null;
   reply_to_text: string | null;
+  media_width?: number | null;
+  media_height?: number | null;
 }

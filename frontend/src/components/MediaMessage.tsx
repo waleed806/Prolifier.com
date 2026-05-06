@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Download, AlertCircle } from "lucide-react";
+import { Download } from "lucide-react";
 import { shouldAutoDownload } from "@/lib/mediaPrefs";
-import { ProgressRing, fmtBytes } from "@/components/ProgressRing";
-import { useMediaLoader } from "@/hooks/useMediaLoader";
 
 interface MediaMessageProps {
   url: string;
+  nativeWidth?: number | null;
+  nativeHeight?: number | null;
   onClick?: () => void;
   /** fill=true: image fills a parent container with explicit dimensions (MediaCollage cells) */
   fill?: boolean;
@@ -26,12 +26,30 @@ function markRevealedPersist(url: string) {
   } catch {}
 }
 
-export function MediaMessage({ url, onClick, fill = false }: MediaMessageProps) {
+// localStorage-backed image dimension cache
+const IMG_RATIO_KEY = "prolifier_img_ratios";
+function readImgRatioCache(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(IMG_RATIO_KEY) || "{}"); }
+  catch { return {}; }
+}
+function getCachedImgRatio(url: string): string | null {
+  return readImgRatioCache()[url] ?? null;
+}
+function saveCachedImgRatio(url: string, w: number, h: number) {
+  if (!w || !h) return;
+  try {
+    const cache = readImgRatioCache();
+    cache[url] = `${w}/${h}`;
+    const keys = Object.keys(cache);
+    if (keys.length > 500) delete cache[keys[0]];
+    localStorage.setItem(IMG_RATIO_KEY, JSON.stringify(cache));
+  } catch {}
+}
+
+export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = false }: MediaMessageProps) {
   const [isRevealed, setRevealed] = useState(() => revealedSet.has(url));
-  const [portrait, setPortrait] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Refs for stable observer callbacks
   const isRevealedRef = useRef(isRevealed);
   useEffect(() => { isRevealedRef.current = isRevealed; }, [isRevealed]);
 
@@ -40,7 +58,16 @@ export function MediaMessage({ url, onClick, fill = false }: MediaMessageProps) 
     setRevealed(true);
   };
 
-  // IntersectionObserver — auto-reveal when setting allows
+  // Determine locked aspect ratio for container
+  // Priority: props from DB > localStorage cache > null (auto-size from img element)
+  const lockedRatio: string | null = (() => {
+    if (nativeWidth && nativeHeight) {
+      saveCachedImgRatio(url, nativeWidth, nativeHeight);
+      return `${nativeWidth}/${nativeHeight}`;
+    }
+    return getCachedImgRatio(url);
+  })();
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -59,23 +86,18 @@ export function MediaMessage({ url, onClick, fill = false }: MediaMessageProps) 
   }, []);
 
   const handleClick = () => {
-    if (!isRevealed) {
-      reveal();
-    } else {
-      onClick?.();
+    if (!isRevealed) reveal();
+    else onClick?.();
+  };
+
+  const handleImgLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.naturalWidth && img.naturalHeight) {
+      saveCachedImgRatio(url, img.naturalWidth, img.naturalHeight);
     }
   };
 
   // ── FILL MODE (MediaCollage fixed-height cells) ───────────────────────────
-  const fillStyle: React.CSSProperties = {
-    position: "absolute", inset: 0,
-    width: "100%", height: "100%",
-    objectFit: "cover", display: "block",
-    filter: isRevealed ? "none" : "blur(8px)",
-    transform: isRevealed ? "none" : "scale(1.08)",
-    transition: "filter 0.22s ease, transform 0.22s ease",
-  };
-
   if (fill) {
     return (
       <div
@@ -83,26 +105,39 @@ export function MediaMessage({ url, onClick, fill = false }: MediaMessageProps) 
         style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", cursor: "pointer" }}
         onClick={handleClick}
       >
-        <img src={url} alt="" style={fillStyle} draggable={false} />
+        <img
+          src={url}
+          alt=""
+          style={{
+            position: "absolute", inset: 0,
+            width: "100%", height: "100%",
+            objectFit: "cover", display: "block",
+            filter: isRevealed ? "none" : "blur(8px)",
+            transform: isRevealed ? "none" : "scale(1.08)",
+            transition: "filter 0.22s ease, transform 0.22s ease",
+          }}
+          draggable={false}
+          onLoad={handleImgLoad}
+        />
         {!isRevealed && <DownloadOverlay />}
       </div>
     );
   }
 
   // ── DEFAULT MODE ──────────────────────────────────────────────────────────
-  // The <img> is always in the DOM — the browser loads it and the element
-  // defines the container height (natural aspect ratio, no fixed box).
-  // We only control the CSS filter (blurred ↔ clear).
-  // Portrait images (h > 1.2× w) get the 3:4 crop, same as original.
+  // Container is locked to the known aspect ratio so there's no size change
+  // when the image loads or when blur is removed.
   return (
     <div
       ref={containerRef}
       style={{
         position: "relative",
         width: "100%",
+        ...(lockedRatio ? { aspectRatio: lockedRatio } : {}),
         overflow: "hidden",
         borderRadius: 10,
-        cursor: isRevealed && onClick ? "pointer" : "pointer",
+        background: "#111",
+        cursor: "pointer",
       }}
       onClick={handleClick}
     >
@@ -112,20 +147,14 @@ export function MediaMessage({ url, onClick, fill = false }: MediaMessageProps) 
         style={{
           display: "block",
           width: "100%",
-          height: "auto",
-          aspectRatio: portrait ? "3/4" : undefined,
-          objectFit: portrait ? "cover" : undefined,
-          objectPosition: portrait ? "center top" : undefined,
-          // Blur until revealed — scale hides the fuzzy edges blur creates
+          height: lockedRatio ? "100%" : "auto",
+          objectFit: lockedRatio ? "cover" : undefined,
           filter: isRevealed ? "none" : "blur(8px)",
           transform: isRevealed ? "none" : "scale(1.06)",
           transition: "filter 0.22s ease, transform 0.22s ease",
         }}
         draggable={false}
-        onLoad={e => {
-          const img = e.currentTarget;
-          setPortrait(img.naturalHeight > img.naturalWidth * 1.2);
-        }}
+        onLoad={handleImgLoad}
       />
       {!isRevealed && <DownloadOverlay />}
     </div>

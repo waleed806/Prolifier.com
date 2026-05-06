@@ -62,6 +62,8 @@ type GroupMessage = {
   media_url: string | null;
   media_type: string | null;
   media_urls?: string[] | null;
+  media_width?: number | null;
+  media_height?: number | null;
   created_at: string;
   edited: boolean;
   deleted: boolean;
@@ -240,7 +242,7 @@ const DateDivider = memo(({ label }: { label: string }) => (
 // Image message bubble — no colored background around the image.
 // Portrait images (height > 1.2× width) are cropped to 3:4.
 function ImageMsg({
-  url, text, isMe, reply, onLightbox, renderCaption,
+  url, text, isMe, reply, onLightbox, renderCaption, nativeWidth, nativeHeight,
 }: {
   url: string;
   text: string | null;
@@ -248,6 +250,8 @@ function ImageMsg({
   reply?: { author?: string | null; text?: string | null } | null;
   onLightbox: () => void;
   renderCaption: (t: string) => React.ReactNode;
+  nativeWidth?: number | null;
+  nativeHeight?: number | null;
 }) {
   const captionBg = isMe ? "hsl(var(--primary))" : "hsl(var(--muted))";
   const captionColor = isMe ? "hsl(var(--primary-foreground))" : "hsl(var(--foreground))";
@@ -263,7 +267,7 @@ function ImageMsg({
           <p style={{ fontSize: 11, color: replyTextColor }}>{reply.text ? reply.text.slice(0, 80) : "📎 Media"}</p>
         </div>
       )}
-      <MediaMessage url={url} onClick={onLightbox} />
+      <MediaMessage url={url} nativeWidth={nativeWidth} nativeHeight={nativeHeight} onClick={onLightbox} />
       {text?.trim() ? (
         <div style={{ background: captionBg, color: captionColor, padding: "6px 12px 10px", fontSize: 13, lineHeight: 1.45, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
           {renderCaption(text.trim())}
@@ -1460,6 +1464,26 @@ export default function Groups() {
     }
   };
 
+  // ── Media dimension helpers ──────────────────────────────────────────────
+  const getVideoDimensions = (file: File): Promise<{ w: number; h: number } | null> =>
+    new Promise(resolve => {
+      const blobUrl = URL.createObjectURL(file);
+      const vid = document.createElement("video");
+      vid.preload = "metadata";
+      vid.onloadedmetadata = () => { resolve({ w: vid.videoWidth, h: vid.videoHeight }); URL.revokeObjectURL(blobUrl); };
+      vid.onerror = () => { resolve(null); URL.revokeObjectURL(blobUrl); };
+      vid.src = blobUrl;
+    });
+
+  const getImageDimensions = (file: File): Promise<{ w: number; h: number } | null> =>
+    new Promise(resolve => {
+      const blobUrl = URL.createObjectURL(file);
+      const img = new window.Image();
+      img.onload = () => { resolve({ w: img.naturalWidth, h: img.naturalHeight }); URL.revokeObjectURL(blobUrl); };
+      img.onerror = () => { resolve(null); URL.revokeObjectURL(blobUrl); };
+      img.src = blobUrl;
+    });
+
   // ── Send message ─────────────────────────────────────────────────────────
   // Primary path: Socket.IO (immediate broadcast + DB persist on server).
   // The server acks with the real DB id; we replace the temp UUID via onAck.
@@ -1599,8 +1623,9 @@ export default function Groups() {
         }));
         previewUrls.forEach(u => URL.revokeObjectURL(u));
         if (isSingle) {
-          setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null } : m));
-          socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded[0], mediaType: "image", mediaUrls: null, replyToId: null });
+          const imgDims = await getImageDimensions(items[0].file).catch(() => null);
+          setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null, media_width: imgDims?.w, media_height: imgDims?.h } : m));
+          socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded[0], mediaType: "image", mediaUrls: null, replyToId: null, mediaWidth: imgDims?.w, mediaHeight: imgDims?.h });
         } else {
           setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: null, media_urls: uploaded } : m));
           socketSend({ clientId, groupId, text: caption || null, mediaUrl: null, mediaType: "image", mediaUrls: uploaded, replyToId: null });
@@ -1642,10 +1667,13 @@ export default function Groups() {
     const jobId = uploadQueue.addJob(`Video to ${groupName}`);
     (async () => {
       try {
-        const uploaded = await uploadVideo(file, "chat", pct => uploadQueue.updateJob(jobId, { progress: pct }));
+        const [uploaded, dims] = await Promise.all([
+          uploadVideo(file, "chat", pct => uploadQueue.updateJob(jobId, { progress: pct })),
+          getVideoDimensions(file).catch(() => null),
+        ]);
         URL.revokeObjectURL(previewUrl);
-        setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded.fallbackUrl } : m));
-        socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded.fallbackUrl, mediaType: "video", mediaUrls: null, replyToId: null });
+        setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded.fallbackUrl, media_width: dims?.w, media_height: dims?.h } : m));
+        socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded.fallbackUrl, mediaType: "video", mediaUrls: null, replyToId: null, mediaWidth: dims?.w, mediaHeight: dims?.h });
         uploadQueue.updateJob(jobId, { status: "done", progress: 100 });
       } catch {
         URL.revokeObjectURL(previewUrl);
@@ -2277,6 +2305,7 @@ export default function Groups() {
                       reply={m.reply_to_id ? { author: m.reply_to_author, text: m.reply_to_text } : null}
                       onLightbox={() => setLightbox({ type: "image", url: m.media_url ?? m.media_urls![0] })}
                       renderCaption={t => renderTextWithLinks(t, members, true, (uid) => navigate(`/profile/${uid}`))}
+                      nativeWidth={m.media_width} nativeHeight={m.media_height}
                     />
                   ) : (
                     <div className="bg-primary text-primary-foreground rounded-2xl overflow-hidden max-w-full">
@@ -2291,7 +2320,7 @@ export default function Groups() {
                       )}
                       {m.media_type === "video" && m.media_url && (
                         <div className="relative block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
-                          <VideoMessage url={m.media_url} controlsList="nodownload noplaybackrate nopictureinpicture" />
+                          <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">
@@ -2426,6 +2455,7 @@ export default function Groups() {
                       reply={m.reply_to_id ? { author: m.reply_to_author, text: m.reply_to_text } : null}
                       onLightbox={() => setLightbox({ type: "image", url: m.media_url ?? m.media_urls![0] })}
                       renderCaption={t => renderTextWithLinks(t, members, false, (uid) => navigate(`/profile/${uid}`))}
+                      nativeWidth={m.media_width} nativeHeight={m.media_height}
                     />
                   ) : (
                     <div className="rounded-2xl overflow-hidden bg-muted border border-border/50">
@@ -2440,7 +2470,7 @@ export default function Groups() {
                       )}
                       {m.media_type === "video" && m.media_url && (
                         <div className="relative block group/vid" style={{ maxWidth: "360px", width: "100%" }}>
-                          <VideoMessage url={m.media_url} controlsList="nodownload noplaybackrate nopictureinpicture" />
+                          <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">

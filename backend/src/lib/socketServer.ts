@@ -161,7 +161,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
     // ── message:send ───────────────────────────────────────────────────────
     socket.on("message:send", async (payload: MessageSendPayload) => {
-      const { clientId, groupId, text, mediaUrl, mediaType, mediaUrls, replyToId } = payload;
+      const { clientId, groupId, text, mediaUrl, mediaType, mediaUrls, replyToId, mediaWidth, mediaHeight } = payload;
 
       // Guard: must be in the room (joined the group)
       if (!socket.rooms.has(`group:${groupId}`)) {
@@ -198,6 +198,8 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         media_url: mediaUrl ?? null,
         media_type: mediaType ?? null,
         media_urls: mediaUrls ?? null,
+        media_width: mediaWidth ?? null,
+        media_height: mediaHeight ?? null,
         created_at: new Date().toISOString(),
         edited: false,
         unsent: false,
@@ -224,6 +226,8 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
           media_url: mediaUrl || null,
           media_type: mediaType || null,
           media_urls: mediaUrls && mediaUrls.length > 0 ? mediaUrls : null,
+          media_width: mediaWidth || null,
+          media_height: mediaHeight || null,
           reply_to_id: replyToId || null,
           is_system: false,
           edited: false,
@@ -296,7 +300,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
     // ── dm:send ────────────────────────────────────────────────────────────
     socket.on("dm:send", async (payload: DmSendPayload) => {
-      const { clientId, receiverId, text, mediaUrl, mediaType, mediaUrls, replyToId, replyToText } = payload;
+      const { clientId, receiverId, text, mediaUrl, mediaType, mediaUrls, replyToId, replyToText, mediaWidth, mediaHeight } = payload;
 
       // Character limit validation
       if (text && text.trim().length > 1500) {
@@ -328,6 +332,8 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         read: false,
         reply_to_id: replyToId ?? null,
         reply_to_text: replyToText ?? null,
+        media_width: mediaWidth ?? null,
+        media_height: mediaHeight ?? null,
       };
       socket.to(room).emit("dm:new", optimistic);
 
@@ -342,6 +348,8 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
           media_type: mediaType || "text",
           media_urls: mediaUrls && mediaUrls.length > 0 ? mediaUrls : null,
           reply_to_id: replyToId || null,
+          media_width: mediaWidth || null,
+          media_height: mediaHeight || null,
         })
         .select("*")
         .single();

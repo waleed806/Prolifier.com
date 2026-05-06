@@ -42,6 +42,8 @@ type Message = {
   media_url: string | null;
   media_type: string | null;
   media_urls?: string[] | null;
+  media_width?: number | null;
+  media_height?: number | null;
   created_at: string;
   read: boolean;
   reply_to_id: string | null;
@@ -51,6 +53,29 @@ type Message = {
   unsent?: boolean;
   isMatchIntro?: boolean;
 };
+
+// Capture pixel dimensions from a video File before upload
+async function getVideoDimensions(file: File): Promise<{ w: number; h: number } | null> {
+  return new Promise(resolve => {
+    const blobUrl = URL.createObjectURL(file);
+    const vid = document.createElement("video");
+    vid.preload = "metadata";
+    vid.onloadedmetadata = () => { resolve({ w: vid.videoWidth, h: vid.videoHeight }); URL.revokeObjectURL(blobUrl); };
+    vid.onerror = () => { resolve(null); URL.revokeObjectURL(blobUrl); };
+    vid.src = blobUrl;
+  });
+}
+
+// Capture pixel dimensions from an image File before upload
+async function getImageDimensions(file: File): Promise<{ w: number; h: number } | null> {
+  return new Promise(resolve => {
+    const blobUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { resolve({ w: img.naturalWidth, h: img.naturalHeight }); URL.revokeObjectURL(blobUrl); };
+    img.onerror = () => { resolve(null); URL.revokeObjectURL(blobUrl); };
+    img.src = blobUrl;
+  });
+}
 
 const MATCH_PREFIX = "[[MATCH_INTRO]]";
 function parseMatchMsg(m: any): any {
@@ -1083,8 +1108,10 @@ export default function Messages() {
         }));
         previewUrls.forEach(u => URL.revokeObjectURL(u));
         if (isSingle) {
-          setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null } : m));
-          sendDm({ clientId, receiverId: selectedId, text: caption || null, mediaUrl: uploaded[0], mediaType: "image", mediaUrls: null, ...replySnapshot });
+          const imgDims = await getImageDimensions(items[0].file).catch(() => null);
+          if (imgDims) setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null, media_width: imgDims.w, media_height: imgDims.h } : m));
+          else setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null } : m));
+          sendDm({ clientId, receiverId: selectedId, text: caption || null, mediaUrl: uploaded[0], mediaType: "image", mediaUrls: null, mediaWidth: imgDims?.w, mediaHeight: imgDims?.h, ...replySnapshot });
         } else {
           setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: null, media_urls: uploaded } : m));
           sendDm({ clientId, receiverId: selectedId, text: caption || null, mediaUrl: null, mediaType: "image", mediaUrls: uploaded, ...replySnapshot });
@@ -1120,10 +1147,12 @@ export default function Messages() {
     const jobId = uploadQueue.addJob(`Video to ${convName}`);
     (async () => {
       try {
+        const dims = await getVideoDimensions(file);
+        if (dims) setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_width: dims.w, media_height: dims.h } : m));
         const result = await apiUploadVideo(file, "chat", pct => uploadQueue.updateJob(jobId, { progress: pct }));
         URL.revokeObjectURL(previewUrl);
         setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: result.fallbackUrl } : m));
-        sendDm({ clientId, receiverId: selectedId, text: caption || null, mediaUrl: result.fallbackUrl, mediaType: "video", mediaUrls: null, ...replySnapshot });
+        sendDm({ clientId, receiverId: selectedId, text: caption || null, mediaUrl: result.fallbackUrl, mediaType: "video", mediaUrls: null, mediaWidth: dims?.w, mediaHeight: dims?.h, ...replySnapshot });
         uploadQueue.updateJob(jobId, { status: "done", progress: 100 });
       } catch (err: any) {
         URL.revokeObjectURL(previewUrl);
@@ -1494,6 +1523,8 @@ export default function Messages() {
               <ReplyStrip isMe={isMe} />
               <MediaMessage
                 url={imgUrl}
+                nativeWidth={m.media_width}
+                nativeHeight={m.media_height}
                 onClick={reportSelectionMode ? undefined : () => setMediaPreview({ type:"image", url:imgUrl })}
               />
               {m.text && (
@@ -1512,7 +1543,42 @@ export default function Messages() {
       );
     }
 
-    // ── Text / video / file / audio ───────────────────────────────────────
+    // ── Video message ─────────────────────────────────────────────────────
+    if (m.media_type === "video" && m.media_url) {
+      return (
+        <div key={m.id} className={rowCls}>
+          {isMe && replyBtn(true)}
+          {isMe && msgMenuBtn}
+          {isMe && reactionBtn}
+          <div className="relative" style={{ width: 300 }}>
+            <div style={{ ...textBubble, width: "100%" }}>
+              <ReplyStrip isMe={isMe} />
+              <div className="relative group/vid" style={{ marginTop: m.reply_to_text ? 8 : 0 }}>
+                <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture nofullscreen" />
+                <button
+                  onClick={() => setMediaPreview({ type:"video", url:m.media_url! })}
+                  className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
+                  title="Fullscreen">
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={async e => { e.stopPropagation(); await downloadFile(m.media_url!, "video.mp4"); }}
+                  className="absolute top-2 right-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
+                  title="Save video">
+                  <Download className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <Meta m={m} isMe={isMe} />
+            </div>
+            <ReactionPills />
+          </div>
+          {!isMe && reactionBtn}
+          {!isMe && replyBtn()}
+        </div>
+      );
+    }
+
+    // ── Text / file / audio ───────────────────────────────────────────────
     return (
       <div key={m.id} className={rowCls}>
         {isMe && replyBtn(true)}
@@ -1563,31 +1629,6 @@ export default function Messages() {
                 <Meta m={m} isMe={isMe} />
               </div>
             )
-          )}
-
-          {m.media_type === "video" && m.media_url && (
-            <div style={{ ...textBubble, width: "100%" }}>
-              <ReplyStrip isMe={isMe} />
-              <div className="relative group/vid" style={{ marginTop: m.reply_to_text ? 8 : 0 }}>
-                <VideoMessage url={m.media_url} controlsList="nodownload noplaybackrate nopictureinpicture nofullscreen" />
-                <button
-                  onClick={() => setMediaPreview({ type:"video", url:m.media_url! })}
-                  className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
-                  title="Fullscreen">
-                  <Maximize2 className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onClick={async e => {
-                    e.stopPropagation();
-                    await downloadFile(m.media_url!, "video.mp4");
-                  }}
-                  className="absolute top-2 right-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
-                  title="Save video">
-                  <Download className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <Meta m={m} isMe={isMe} />
-            </div>
           )}
 
           {m.media_type === "file" && m.media_url && (
