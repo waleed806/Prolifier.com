@@ -9,6 +9,8 @@ interface VideoMessageProps {
   nativeWidth?: number | null;
   nativeHeight?: number | null;
   controlsList?: string;
+  /** isMe=true: own sent video — auto-download immediately, no manual prompt */
+  isMe?: boolean;
 }
 
 export function VideoMessage({
@@ -16,6 +18,7 @@ export function VideoMessage({
   nativeWidth,
   nativeHeight,
   controlsList = "nodownload noplaybackrate nopictureinpicture",
+  isMe = false,
 }: VideoMessageProps) {
   const { state, objectUrl, progress, startDownload, cancelDownload } = useMediaLoader(url, url);
 
@@ -38,7 +41,7 @@ export function VideoMessage({
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          if (stateRef.current === "idle" && shouldAutoDownload()) startRef.current();
+          if (stateRef.current === "idle" && (isMe || shouldAutoDownload())) startRef.current();
         } else {
           if (stateRef.current === "downloading") cancelRef.current();
         }

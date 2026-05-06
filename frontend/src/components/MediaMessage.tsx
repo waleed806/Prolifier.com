@@ -10,6 +10,8 @@ interface MediaMessageProps {
   onClick?: () => void;
   /** fill=true: image fills a parent container with explicit dimensions (MediaCollage cells) */
   fill?: boolean;
+  /** isMe=true: own sent image — always show revealed, no download prompt */
+  isMe?: boolean;
 }
 
 // localStorage-backed revealed set — persists across refreshes
@@ -27,8 +29,8 @@ function markRevealedPersist(url: string) {
   } catch {}
 }
 
-export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = false }: MediaMessageProps) {
-  const [isRevealed, setRevealed] = useState(() => revealedSet.has(url));
+export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = false, isMe = false }: MediaMessageProps) {
+  const [isRevealed, setRevealed] = useState(() => isMe || revealedSet.has(url));
   const containerRef = useRef<HTMLDivElement>(null);
   const isRevealedRef = useRef(isRevealed);
   useEffect(() => { isRevealedRef.current = isRevealed; }, [isRevealed]);

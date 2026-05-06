@@ -268,7 +268,7 @@ function ImageMsg({
           <p style={{ fontSize: 11, color: replyTextColor }}>{reply.text ? reply.text.slice(0, 80) : "📎 Media"}</p>
         </div>
       )}
-      <MediaMessage url={url} nativeWidth={nativeWidth} nativeHeight={nativeHeight} onClick={onLightbox} />
+      <MediaMessage url={url} nativeWidth={nativeWidth} nativeHeight={nativeHeight} isMe={isMe} onClick={onLightbox} />
       {text?.trim() ? (
         <div style={{ width: IMG_W, boxSizing: "border-box", background: captionBg, color: captionColor, padding: "6px 12px 10px", fontSize: 13, lineHeight: 1.45, wordBreak: "break-all" }}>
           {renderCaption(text.trim())}
@@ -2322,7 +2322,7 @@ export default function Groups() {
                       )}
                       {m.media_type === "video" && m.media_url && (
                         <div className="relative group/vid">
-                          <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture" />
+                          <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">
@@ -2472,7 +2472,7 @@ export default function Groups() {
                       )}
                       {m.media_type === "video" && m.media_url && (
                         <div className="relative group/vid">
-                          <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture" />
+                          <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">

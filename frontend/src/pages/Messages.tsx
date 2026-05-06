@@ -1548,6 +1548,7 @@ export default function Messages() {
                 url={imgUrl}
                 nativeWidth={m.media_width}
                 nativeHeight={m.media_height}
+                isMe={isMe}
                 onClick={reportSelectionMode ? undefined : () => setMediaPreview({ type: "image", url: imgUrl })}
               />
               {!m.text && <Meta m={m} isMe={isMe} />}
@@ -1572,7 +1573,7 @@ export default function Messages() {
             <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
               <ReplyStrip isMe={isMe} />
               <div className="relative group/vid">
-                <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} controlsList="nodownload noplaybackrate nopictureinpicture nofullscreen" />
+                <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={isMe} controlsList="nodownload noplaybackrate nopictureinpicture nofullscreen" />
                 <button
                   onClick={() => setMediaPreview({ type: "video", url: m.media_url! })}
                   className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
