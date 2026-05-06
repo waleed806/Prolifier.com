@@ -1321,7 +1321,7 @@ export default function Messages() {
     // ── Tombstone for unsent messages ────────────────────────────────────────
     if (m.unsent) {
       return (
-        <div key={m.id} className={`flex w-full items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
+        <div key={m.id} className={`flex items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
           <p className="text-xs text-muted-foreground italic py-1.5 px-3 bg-muted rounded-2xl select-none">
             🚫 This message was unsent.
           </p>
@@ -1342,13 +1342,10 @@ export default function Messages() {
     const textBubble: React.CSSProperties = {
       position: "relative",
       maxWidth: 320,
-      minWidth: 0,
       background: bgColor,
       color: textColor,
       borderRadius: radius,
       overflow: "hidden",
-      overflowWrap: "anywhere",
-      wordBreak: "break-word",
     };
 
     const isMatchIntro = !!m.isMatchIntro;
@@ -1431,10 +1428,11 @@ export default function Messages() {
       </div>
     ) : null;
 
-    const rowCls = `group flex w-full items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`;
+    const rowCls = "group flex items-end gap-1";
+    const rowStyle: React.CSSProperties = { justifyContent: isMe ? "flex-end" : "flex-start" };
 
     const ReactionPills = () => reactions[m.id] && Object.keys(reactions[m.id]).length > 0 ? (
-      <div className={`flex flex-wrap gap-1 mt-1 ${isMe ? "justify-end" : "justify-start"}`}>
+      <div className="flex flex-wrap gap-1 mt-1" style={{ justifyContent: isMe ? "flex-end" : "flex-start" }}>
         {Object.entries(reactions[m.id]).map(([emoji, { count, userIds }]) => (
           <button key={emoji} onClick={() => handleReaction(m.id, emoji)}
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border transition-colors ${
@@ -1457,7 +1455,7 @@ export default function Messages() {
         const link = share.type === "post" && share.id ? `/feed?post=${share.id}`
           : share.type === "collab" && share.id ? `/feed?tab=collabs&collab=${share.id}` : "/feed";
         return (
-          <div key={m.id} className={rowCls}>
+          <div key={m.id} className={rowCls} style={rowStyle}>
             {isMe && replyBtn(true)}
             {isMe && msgMenuBtn}
             {isMe && reactionBtn}
@@ -1483,31 +1481,50 @@ export default function Messages() {
       }
     }
 
+    // ── Image bubble shared style (single/collage) ───────────────────────
+    const IMG_W = 280;
+    const imgBubbleStyle: React.CSSProperties = {
+      width: IMG_W,
+      borderRadius: radius,
+      overflow: "hidden",
+      background: bgColor,
+    };
+    const imgCaptionStyle: React.CSSProperties = {
+      width: IMG_W,
+      boxSizing: "border-box",
+      padding: "6px 12px 8px",
+      fontSize: 14,
+      lineHeight: 1.45,
+      wordBreak: "break-all",
+      color: textColor,
+      background: bgColor,
+      borderBottomLeftRadius: radius,
+      borderBottomRightRadius: radius,
+    };
+    // Wrapper: flexShrink:0 so it doesn't compress; marginLeft:auto right-aligns in flex row
+    const imgWrapperStyle: React.CSSProperties = {
+      flexShrink: 0,
+      marginLeft: isMe ? "auto" : undefined,
+    };
+
     // ── Multi-image collage ───────────────────────────────────────────────
     if (m.media_type === "image" && m.media_urls && m.media_urls.length >= 2) {
       return (
-        <div key={m.id} className={rowCls}>
+        <div key={m.id} className={rowCls} style={rowStyle}>
           {isMe && replyBtn(true)}
           {isMe && msgMenuBtn}
           {isMe && reactionBtn}
-          <div className="relative" style={{ maxWidth: 300 }}>
-            <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
+          <div style={imgWrapperStyle}>
+            <div style={imgBubbleStyle}>
               <ReplyStrip isMe={isMe} />
-              <div style={{ padding: m.reply_to_text ? "6px 0 0" : "0" }}>
-                <MediaCollage
-                  urls={m.media_urls}
-                  maxWidth={280}
-                  onOpen={reportSelectionMode ? () => {} : (url) => { const i = m.media_urls!.indexOf(url); setLbIdx(i < 0 ? 0 : i); setMediaPreview({ type: "image", url, urls: m.media_urls!, lbIdx: i < 0 ? 0 : i }); }}
-                />
-              </div>
-              {m.text && (
-                <div style={{ padding: "6px 12px 2px", fontSize: 14, lineHeight: 1.4,
-                  whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "anywhere", color: textColor }}>
-                  {renderTextWithLinks(m.text, isMe)}
-                </div>
-              )}
-              <Meta m={m} isMe={isMe} />
+              <MediaCollage
+                urls={m.media_urls}
+                maxWidth={IMG_W}
+                onOpen={reportSelectionMode ? () => {} : (url) => { const i = m.media_urls!.indexOf(url); setLbIdx(i < 0 ? 0 : i); setMediaPreview({ type: "image", url, urls: m.media_urls!, lbIdx: i < 0 ? 0 : i }); }}
+              />
+              {!m.text && <Meta m={m} isMe={isMe} />}
             </div>
+            {m.text && <div style={imgCaptionStyle}>{renderTextWithLinks(m.text, isMe)}<Meta m={m} isMe={isMe} /></div>}
             <ReactionPills />
           </div>
           {!isMe && reactionBtn}
@@ -1516,16 +1533,16 @@ export default function Messages() {
       );
     }
 
-    // ── Image message ─────────────────────────────────────────────────────
+    // ── Single image ──────────────────────────────────────────────────────
     if (m.media_type === "image" && (m.media_url || (m.media_urls && m.media_urls.length === 1))) {
       const imgUrl = m.media_url ?? m.media_urls![0];
       return (
-        <div key={m.id} className={rowCls}>
+        <div key={m.id} className={rowCls} style={rowStyle}>
           {isMe && replyBtn(true)}
           {isMe && msgMenuBtn}
           {isMe && reactionBtn}
-          <div className="relative" style={{ maxWidth: 300, minWidth: 0 }}>
-            <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
+          <div style={imgWrapperStyle}>
+            <div style={imgBubbleStyle}>
               <ReplyStrip isMe={isMe} />
               <MediaMessage
                 url={imgUrl}
@@ -1533,14 +1550,9 @@ export default function Messages() {
                 nativeHeight={m.media_height}
                 onClick={reportSelectionMode ? undefined : () => setMediaPreview({ type: "image", url: imgUrl })}
               />
-              {m.text && (
-                <div style={{ padding: "6px 12px 2px", fontSize: 14, lineHeight: 1.4,
-                  whiteSpace: "pre-wrap", wordBreak: "break-word", overflowWrap: "anywhere", color: textColor }}>
-                  {renderTextWithLinks(m.text, isMe)}
-                </div>
-              )}
-              <Meta m={m} isMe={isMe} />
+              {!m.text && <Meta m={m} isMe={isMe} />}
             </div>
+            {m.text && <div style={imgCaptionStyle}>{renderTextWithLinks(m.text, isMe)}<Meta m={m} isMe={isMe} /></div>}
             <ReactionPills />
           </div>
           {!isMe && reactionBtn}
@@ -1552,11 +1564,11 @@ export default function Messages() {
     // ── Video message ─────────────────────────────────────────────────────
     if (m.media_type === "video" && m.media_url) {
       return (
-        <div key={m.id} className={rowCls}>
+        <div key={m.id} className={rowCls} style={rowStyle}>
           {isMe && replyBtn(true)}
           {isMe && msgMenuBtn}
           {isMe && reactionBtn}
-          <div className="relative" style={{ maxWidth: 300, minWidth: 0 }}>
+          <div className="relative">
             <div style={{ borderRadius: radius, overflow: "hidden", background: bgColor }}>
               <ReplyStrip isMe={isMe} />
               <div className="relative group/vid">
@@ -1586,7 +1598,7 @@ export default function Messages() {
 
     // ── Text / file / audio ───────────────────────────────────────────────
     return (
-      <div key={m.id} className={rowCls}>
+      <div key={m.id} className={rowCls} style={rowStyle}>
         {isMe && replyBtn(true)}
         {isMe && msgMenuBtn}
         {isMe && reactionBtn}
@@ -1629,7 +1641,7 @@ export default function Messages() {
                 )}
                 <ReplyStrip isMe={isMe} />
                 <div style={{ padding: m.reply_to_text ? "8px 12px 2px" : "10px 12px 2px",
-                  fontSize:15, lineHeight:1.45, whiteSpace:"pre-wrap", wordBreak:"break-word", overflowWrap:"anywhere" }}>
+                  fontSize:15, lineHeight:1.45, whiteSpace:"pre-wrap", wordBreak:"break-word" }}>
                   {renderTextWithLinks(m.text ?? "", isMe)}
                 </div>
                 <Meta m={m} isMe={isMe} />

@@ -54,9 +54,8 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
     }
   };
 
-  // Numeric ratio computed once — container NEVER resizes.
-  // Fallback: square (1) when metadata is absent.
-  const ratio = nativeWidth && nativeHeight ? nativeWidth / nativeHeight : 1;
+  const hasDims = !!(nativeWidth && nativeHeight);
+  const ratio = hasDims ? nativeWidth! / nativeHeight! : null;
 
   useEffect(() => {
     const el = containerRef.current;
@@ -107,30 +106,56 @@ export function MediaMessage({ url, nativeWidth, nativeHeight, onClick, fill = f
   }
 
   // ── DEFAULT MODE ──────────────────────────────────────────────────────────
-  // Container is locked to the known aspect ratio from the start.
-  // The image fills with objectFit:cover — no layout shift ever.
+  // When dimensions are known: lock to aspect ratio, objectFit:cover, no layout shift.
+  // When dimensions are unknown (old messages): let the image show at natural size.
+  if (hasDims) {
+    return (
+      <div
+        ref={containerRef}
+        style={{
+          width: 280,
+          aspectRatio: ratio!,
+          position: "relative",
+          overflow: "hidden",
+          background: "#111",
+          cursor: "pointer",
+          flexShrink: 0,
+        }}
+        onClick={handleClick}
+      >
+        <img
+          src={url}
+          alt=""
+          style={{
+            position: "absolute", inset: 0,
+            width: "100%", height: "100%",
+            objectFit: "cover", display: "block",
+            filter: isRevealed ? "none" : "blur(8px)",
+            transform: isRevealed ? "none" : "scale(1.08)",
+            transition: "filter 0.22s ease, transform 0.22s ease",
+          }}
+          draggable={false}
+        />
+        {!isRevealed && <DownloadOverlay />}
+      </div>
+    );
+  }
+
+  // No stored dimensions — natural proportions, max 280px wide
   return (
     <div
       ref={containerRef}
-      style={{
-        width: 280,
-        aspectRatio: ratio,
-        position: "relative",
-        overflow: "hidden",
-        borderRadius: 10,
-        background: "#111",
-        cursor: "pointer",
-        flexShrink: 0,
-      }}
+      style={{ position: "relative", cursor: "pointer", flexShrink: 0 }}
       onClick={handleClick}
     >
       <img
         src={url}
         alt=""
         style={{
-          position: "absolute", inset: 0,
-          width: "100%", height: "100%",
-          objectFit: "cover", display: "block",
+          display: "block",
+          width: "100%",
+          height: "auto",
+          maxWidth: 280,
           filter: isRevealed ? "none" : "blur(8px)",
           transform: isRevealed ? "none" : "scale(1.08)",
           transition: "filter 0.22s ease, transform 0.22s ease",

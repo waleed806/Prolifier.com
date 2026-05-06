@@ -259,8 +259,9 @@ function ImageMsg({
   const replyLabelColor = isMe ? "rgba(255,255,255,0.75)" : "hsl(var(--primary))";
   const replyTextColor = isMe ? "rgba(255,255,255,0.65)" : "hsl(var(--muted-foreground))";
 
+  const IMG_W = 280;
   return (
-    <div style={{ borderRadius: "18px", overflow: "hidden", maxWidth: "100%", position: "relative" }}>
+    <div style={{ width: IMG_W, borderRadius: "18px", overflow: "hidden", position: "relative" }}>
       {reply && (
         <div style={{ background: captionBg, color: captionColor, padding: "6px 10px 4px 8px", borderLeft: `3px solid ${replyBorder}` }}>
           {reply.author && <p style={{ fontSize: 10, fontWeight: 700, color: replyLabelColor, marginBottom: 1 }}>{reply.author}</p>}
@@ -269,7 +270,7 @@ function ImageMsg({
       )}
       <MediaMessage url={url} nativeWidth={nativeWidth} nativeHeight={nativeHeight} onClick={onLightbox} />
       {text?.trim() ? (
-        <div style={{ background: captionBg, color: captionColor, padding: "6px 12px 10px", fontSize: 13, lineHeight: 1.45, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+        <div style={{ width: IMG_W, boxSizing: "border-box", background: captionBg, color: captionColor, padding: "6px 12px 10px", fontSize: 13, lineHeight: 1.45, wordBreak: "break-all" }}>
           {renderCaption(text.trim())}
         </div>
       ) : null}
@@ -2296,9 +2297,9 @@ export default function Groups() {
               ) : (
                 <div className="relative group/bbl w-full flex flex-col items-end">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
-                    <div className="rounded-2xl overflow-hidden bg-primary">
+                    <div className="rounded-2xl overflow-hidden bg-primary" style={{ width: 280 }}>
                       <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: i < 0 ? 0 : i }); }} />
-                      {m.text && <p className="px-3 py-1.5 text-sm text-primary-foreground">{m.text}</p>}
+                      {m.text && <p className="px-3 py-1.5 text-sm text-primary-foreground break-all">{m.text}</p>}
                     </div>
                   ) : m.media_type === "image" && (m.media_url || (m.media_urls && m.media_urls.length === 1)) ? (
                     <ImageMsg
@@ -2446,9 +2447,9 @@ export default function Groups() {
               ) : (
                 <div className="relative group/bbl">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
-                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50">
+                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50" style={{ width: 280 }}>
                       <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: i < 0 ? 0 : i }); }} />
-                      {m.text && <p className="px-3 py-1.5 text-sm text-foreground">{m.text}</p>}
+                      {m.text && <p className="px-3 py-1.5 text-sm text-foreground break-all">{m.text}</p>}
                     </div>
                   ) : m.media_type === "image" && (m.media_url || (m.media_urls && m.media_urls.length === 1)) ? (
                     <ImageMsg
