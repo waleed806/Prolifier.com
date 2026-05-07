@@ -8,6 +8,7 @@ import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import { TERMS_AND_PRIVACY } from "@/pages/Profile";
 import { trackLogin } from "@/api/loginHistory";
+import { checkSignupProvider } from "@/api/auth";
 import onboarding1 from "@/assets/onboarding-1.png";
 import onboarding2 from "@/assets/onboarding-2.png";
 import onboarding3 from "@/assets/onboarding-3.png";
@@ -100,6 +101,15 @@ export default function Onboarding() {
     setLoading(true);
     try {
       if (authMode === "signup") {
+        // ── Server-side provider guard ────────────────────────────────────
+        const providerCheck = await checkSignupProvider(trimmedEmail);
+        if (!providerCheck.allowed) {
+          toast({ title: providerCheck.error ?? "Cannot sign up with this email.", variant: "destructive" });
+          if (providerCheck.provider === "email") setAuthMode("login");
+          setLoading(false);
+          return;
+        }
+        // ─────────────────────────────────────────────────────────────────
         const { data, error } = await supabase.auth.signUp({ email: trimmedEmail, password });
         if (error) throw error;
 

@@ -4,6 +4,7 @@ import { KeyRound, RefreshCw, Sun, Moon, ArrowLeft, Eye, EyeOff, CheckCircle2 } 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/lib/supabase";
+import { checkResetProvider } from "@/api/auth";
 import { toast } from "@/hooks/use-toast";
 import { useTheme } from "@/context/ThemeContext";
 
@@ -54,6 +55,13 @@ export default function ForgotPassword() {
     setLoading(true);
     setError("");
     try {
+      // ── Server-side provider guard ────────────────────────────────────
+      const providerCheck = await checkResetProvider(trimmed);
+      if (!providerCheck.allowed) {
+        setError(providerCheck.error ?? "Cannot reset password for this account.");
+        return; // finally handles setLoading(false)
+      }
+      // ─────────────────────────────────────────────────────────────────
       // Use the password-recovery flow so verifyOtp gets a recovery session
       // that can call updateUser({ password }).
       await supabase.auth.resetPasswordForEmail(trimmed);

@@ -20,6 +20,7 @@ import groupsRouter from "./routes/groups";
 import searchRouter from "./routes/search";
 import usernameRouter from "./routes/username";
 import loginHistoryRouter from "./routes/loginHistory";
+import authRouter from "./routes/auth";
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -118,6 +119,7 @@ app.use("/api/groups", groupsRouter);
 app.use("/api/search", searchRouter);
 app.use("/api/username", usernameRouter);
 app.use("/api/login-history", loginHistoryRouter);
+app.use("/api/auth", authRouter);
 
 // ── 404 catch-all ────────────────────────────────────────────────────────────
 app.use((req, res) => {
