@@ -356,6 +356,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
           const hasGoogle = identities.some(i => i.provider === "google");
           const hasEmail  = identities.some(i => i.provider === "email");
           if (hasGoogle && hasEmail) {
+            // Show loading spinner immediately — prevents Layout from mounting
+            // and firing authenticated requests during the sign-out transition.
+            setLoading(true);
             try {
               sessionStorage.setItem(
                 "prolifier_auth_conflict",
