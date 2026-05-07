@@ -343,6 +343,31 @@ export function UserProvider({ children }: { children: ReactNode }) {
           return;
         }
 
+        // Guard: if this SIGNED_IN came from Google OAuth but the account already
+        // has an email/password identity, unlink Google and reject the sign-in.
+        // This is defense-in-depth — the primary block is the Supabase project
+        // setting "Allow users to link multiple identities" being OFF.
+        if (event === "SIGNED_IN") {
+          const identities = newSession.user.identities ?? [];
+          const hasGoogle = identities.some(i => i.provider === "google");
+          const hasEmail  = identities.some(i => i.provider === "email");
+          if (hasGoogle && hasEmail) {
+            const googleIdentity = identities.find(i => i.provider === "google")!;
+            try { await supabase.auth.unlinkIdentity(googleIdentity); } catch { /* ignore */ }
+            await supabase.auth.signOut();
+            setUser(DEFAULT_USER);
+            setSession(null);
+            setAuthUser(null);
+            setBlockedIds(new Set());
+            setLoading(false);
+            // Notify the onboarding page so it can show a toast
+            window.dispatchEvent(new CustomEvent("prolifier:auth-provider-conflict", {
+              detail: { email },
+            }));
+            return;
+          }
+        }
+
         // SIGNED_IN: show cache instantly, always re-validate from DB
         const cached = readCache(userId);
         setBlockedIds(loadBlockedIdsFromStorage(userId));

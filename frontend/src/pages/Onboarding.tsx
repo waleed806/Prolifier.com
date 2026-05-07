@@ -67,6 +67,22 @@ export default function Onboarding() {
   }, [lockoutSecs]);
 
   useEffect(() => {
+    const handler = (e: Event) => {
+      const { email: conflictEmail } = (e as CustomEvent).detail ?? {};
+      setShowAuth(true);
+      setAuthMode("login");
+      if (conflictEmail) setEmail(conflictEmail);
+      toast({
+        title: "Use email & password to sign in",
+        description: "This account was created with email and password. Google sign-in is not allowed for it.",
+        variant: "destructive",
+      });
+    };
+    window.addEventListener("prolifier:auth-provider-conflict", handler);
+    return () => window.removeEventListener("prolifier:auth-provider-conflict", handler);
+  }, []);
+
+  useEffect(() => {
     if (localStorage.getItem("prolifier_perm_deleted") === "true") {
       localStorage.removeItem("prolifier_perm_deleted");
       toast({
