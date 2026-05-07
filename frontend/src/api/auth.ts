@@ -35,8 +35,10 @@ export const checkResetProvider = (email: string) =>
 // Fails silently so the sign-out always proceeds even if the backend is down.
 export async function removeGoogleIdentity(): Promise<void> {
   try {
-    await apiPost("/api/auth/remove-google-identity");
-  } catch {
+    const result = await apiPost<{ removed: boolean }>("/api/auth/remove-google-identity");
+    console.log("[auth] removeGoogleIdentity result:", result);
+  } catch (err) {
+    console.error("[auth] removeGoogleIdentity failed:", err);
     // Non-fatal — sign-out proceeds regardless
   }
 }
