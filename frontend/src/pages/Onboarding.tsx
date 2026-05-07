@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Eye, EyeOff, Sun, Moon, X, ArrowLeft, Check } from "lucide-react";
+import { Leaf, Eye, EyeOff, Sun, Moon, X, ArrowLeft, Check } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
@@ -216,7 +216,9 @@ export default function Onboarding() {
 
         <div className="w-full max-w-sm animate-in fade-in slide-in-from-bottom-4 duration-300">
           <div className="flex flex-col items-center mb-8">
-            <img src="/logo.svg" alt="Prolifier" className="h-12 w-12 mb-3" />
+            <div className="h-12 w-12 rounded-2xl bg-primary flex items-center justify-center mb-3">
+              <Leaf className="h-6 w-6 text-primary-foreground" />
+            </div>
             <h1 className="font-display text-2xl font-bold text-foreground">
               {authMode === "signup" ? "Create your account" : "Welcome back"}
             </h1>
