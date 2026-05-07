@@ -345,27 +345,24 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
         // Guard: if this SIGNED_IN came from Google OAuth but the account already
         // has an email/password identity, reject the sign-in.
-        // We must NOT call any supabase.auth.* methods inside onAuthStateChange
-        // (the auth lock is already held here — calling auth methods causes lock
-        // contention errors). Instead, update state immediately and defer signOut.
+        // Do NOT touch React state here — that creates a gap where React has
+        // null session but the Supabase client still has the Google session,
+        // causing 401 bursts from in-flight requests.
+        // Instead: store the conflict in sessionStorage and defer signOut.
+        // The natural SIGNED_OUT event will clean up React state, and Onboarding
+        // reads sessionStorage on mount to show the toast.
         if (event === "SIGNED_IN") {
           const identities = newSession.user.identities ?? [];
           const hasGoogle = identities.some(i => i.provider === "google");
           const hasEmail  = identities.some(i => i.provider === "email");
           if (hasGoogle && hasEmail) {
-            setUser(DEFAULT_USER);
-            setSession(null);
-            setAuthUser(null);
-            setBlockedIds(new Set());
-            setLoading(false);
-            // Defer auth operations outside the lock-held callback
-            setTimeout(() => {
-              supabase.auth.signOut().finally(() => {
-                window.dispatchEvent(new CustomEvent("prolifier:auth-provider-conflict", {
-                  detail: { email },
-                }));
-              });
-            }, 0);
+            try {
+              sessionStorage.setItem(
+                "prolifier_auth_conflict",
+                JSON.stringify({ email })
+              );
+            } catch { /* ignore */ }
+            setTimeout(() => { supabase.auth.signOut(); }, 0);
             return;
           }
         }

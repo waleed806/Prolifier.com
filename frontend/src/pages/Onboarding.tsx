@@ -67,19 +67,20 @@ export default function Onboarding() {
   }, [lockoutSecs]);
 
   useEffect(() => {
-    const handler = (e: Event) => {
-      const { email: conflictEmail } = (e as CustomEvent).detail ?? {};
+    const raw = sessionStorage.getItem("prolifier_auth_conflict");
+    if (!raw) return;
+    sessionStorage.removeItem("prolifier_auth_conflict");
+    try {
+      const { email: conflictEmail } = JSON.parse(raw);
       setShowAuth(true);
       setAuthMode("login");
       if (conflictEmail) setEmail(conflictEmail);
       toast({
-        title: "Use email & password to sign in",
-        description: "This account was created with email and password. Google sign-in is not allowed for it.",
+        title: "This email uses password sign-in",
+        description: "This account was created with email and password. Please sign in with your password instead.",
         variant: "destructive",
       });
-    };
-    window.addEventListener("prolifier:auth-provider-conflict", handler);
-    return () => window.removeEventListener("prolifier:auth-provider-conflict", handler);
+    } catch { /* ignore */ }
   }, []);
 
   useEffect(() => {
