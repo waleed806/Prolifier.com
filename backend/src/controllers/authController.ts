@@ -94,53 +94,19 @@ export async function checkResetProvider(req: Request, res: Response): Promise<v
 // POST /api/auth/remove-google-identity  (requireAuth)
 // When the frontend detects a Google+email conflict, it calls this endpoint so
 // the Google identity is permanently deleted from auth.identities before sign-out.
-// Uses the Supabase Admin REST API (service role) which CAN modify auth.identities
-// even when SQL Editor can't (different privilege path than DDL on the auth schema).
+// Uses a SECURITY DEFINER RPC in the public schema (migration 053) — this runs
+// as the postgres superuser so it can DELETE from auth.identities without needing
+// DDL access on the auth schema (which the SQL Editor denies for hosted projects).
 export async function removeGoogleIdentity(req: AuthRequest, res: Response): Promise<void> {
-  const userId     = req.user.id;
-  const supabaseUrl = process.env.SUPABASE_URL!;
-  const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  const userId = req.user.id;
 
   try {
-    // List identities via Admin REST API
-    const listRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}/identities`, {
-      headers: {
-        Authorization: `Bearer ${serviceKey}`,
-        apikey: serviceKey,
-      },
+    const { error } = await supabaseAdmin.rpc("remove_google_identity_for_user", {
+      p_user_id: userId,
     });
 
-    if (!listRes.ok) {
-      const body = await listRes.text();
-      console.error("[removeGoogleIdentity] list identities failed:", body);
-      res.status(500).json({ success: false, error: "Failed to list identities." });
-      return;
-    }
-
-    const identities: Array<{ id: string; provider: string }> = await listRes.json();
-    const googleIdentity = identities.find((i) => i.provider === "google");
-
-    if (!googleIdentity) {
-      // Already gone — idempotent
-      res.json({ success: true, data: { removed: false } });
-      return;
-    }
-
-    // Delete the Google identity
-    const delRes = await fetch(
-      `${supabaseUrl}/auth/v1/admin/users/${userId}/identities/${googleIdentity.id}`,
-      {
-        method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${serviceKey}`,
-          apikey: serviceKey,
-        },
-      }
-    );
-
-    if (!delRes.ok) {
-      const body = await delRes.text();
-      console.error("[removeGoogleIdentity] delete identity failed:", body);
+    if (error) {
+      console.error("[removeGoogleIdentity] rpc error:", error.message);
       res.status(500).json({ success: false, error: "Failed to remove Google identity." });
       return;
     }
