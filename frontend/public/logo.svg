@@ -1,0 +1,27 @@
+<svg viewBox="0 0 200 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Outer P: vertical bar + large outer bowl -->
+  <path
+    d="M 40 222
+       L 40 34
+       Q 40 18 56 18
+       C 120 18 162 46 162 96
+       C 162 146 118 166 56 166
+       L 40 166"
+    stroke="#2D7A54"
+    stroke-width="22"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Inner arc: smaller bowl nested inside the outer, shares the vertical bar -->
+  <path
+    d="M 72 152
+       L 72 58
+       Q 72 44 86 44
+       C 130 44 132 90 110 118
+       Q 98 134 72 134"
+    stroke="#2D7A54"
+    stroke-width="20"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

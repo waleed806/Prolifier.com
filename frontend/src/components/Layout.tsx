@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useState, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
-import { Home, Search, MessageCircle, Users, Bell, Settings, Leaf, Sun, Moon, MessageSquarePlus, Plus, Handshake } from "lucide-react";
+import { Home, Search, MessageCircle, Users, Bell, Settings, Sun, Moon, MessageSquarePlus, Plus, Handshake } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { getSharedSocket } from "@/lib/socket";
@@ -427,9 +427,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       {/* ── Desktop Sidebar ── */}
       <aside className="hidden md:flex flex-col w-64 border-r border-border bg-card fixed h-screen z-30">
         <Link to="/feed" className="flex items-center gap-2.5 px-6 py-5 border-b border-border">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-            <Leaf className="h-4 w-4 text-primary-foreground" />
-          </div>
+          <img src="/logo.svg" alt="Prolifier" className="h-8 w-8" />
           <span className="font-display text-xl font-bold text-foreground">Prolifier</span>
         </Link>
 
@@ -525,9 +523,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))", paddingBottom: "0.75rem" }}
         >
           <Link to="/feed" className="flex items-center gap-2">
-            <div className="h-7 w-7 rounded-md bg-primary flex items-center justify-center">
-              <Leaf className="h-3.5 w-3.5 text-primary-foreground" />
-            </div>
+            <img src="/logo.svg" alt="Prolifier" className="h-7 w-7" />
             <span className="font-display text-lg font-bold">Prolifier</span>
           </Link>
 
