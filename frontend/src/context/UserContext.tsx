@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
 import { setOnSuspended } from "@/api/client";
 import { trackLogin } from "@/api/loginHistory";
+import { removeGoogleIdentity } from "@/api/auth";
 import { getSharedSocket } from "@/lib/socket";
 
 export type CurrentUser = {
@@ -304,25 +305,34 @@ export function UserProvider({ children }: { children: ReactNode }) {
       const email    = s?.user?.email ?? "";
       const metadata = s?.user?.user_metadata as Record<string, any> | undefined;
 
-      setSession(s ?? null);
-      setAuthUser(s?.user ?? null);
+      if (!userId) {
+        setSession(null);
+        setAuthUser(null);
+        setLoading(false);
+        return;
+      }
 
-      if (!userId) { setLoading(false); return; }
-
-      // Conflict check: if the session already has both Google + email providers
-      // (trigger not yet applied, or race before trigger fires), prevent loading
-      // from cache so the dashboard never renders — no flicker.
+      // Conflict check BEFORE setting session into React state.
+      // If we set session first, ProtectedRoute may render the dashboard for one
+      // cycle before loading=true takes effect — that's the 1-frame flicker.
+      // By returning early here React never sees a valid session during conflict.
       const sessionIdentities = s?.user?.identities ?? [];
       const hasGoogle = sessionIdentities.some(i => i.provider === "google");
       const hasEmail  = sessionIdentities.some(i => i.provider === "email");
       if (hasGoogle && hasEmail) {
-        setLoading(true); // keep spinner — don't render dashboard
         try {
           sessionStorage.setItem("prolifier_auth_conflict", JSON.stringify({ email }));
         } catch { /* ignore */ }
-        setTimeout(() => { supabase.auth.signOut(); }, 0);
+        // Remove the Google identity from DB first (fire-and-forget), then sign out.
+        // loading stays true (initial state) — dashboard never renders.
+        removeGoogleIdentity().finally(() => {
+          supabase.auth.signOut();
+        });
         return;
       }
+
+      setSession(s);
+      setAuthUser(s.user);
 
       // Track login once per browser session (sessionStorage clears on tab close)
       if (!sessionStorage.getItem("prolifier_login_tracked")) {
@@ -399,7 +409,12 @@ export function UserProvider({ children }: { children: ReactNode }) {
                 JSON.stringify({ email })
               );
             } catch { /* ignore */ }
-            setTimeout(() => { supabase.auth.signOut(); }, 0);
+            // Remove Google identity from DB (fire-and-forget), then sign out.
+            // setTimeout(0) defers past the onAuthStateChange lock so signOut
+            // doesn't trigger "lock was stolen" errors.
+            setTimeout(() => {
+              removeGoogleIdentity().finally(() => supabase.auth.signOut());
+            }, 0);
             return;
           }
         }

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { checkSignupProvider, checkResetProvider } from "../controllers/authController";
+import { checkSignupProvider, checkResetProvider, removeGoogleIdentity } from "../controllers/authController";
+import { requireAuth } from "../middleware/requireAuth";
 
 // Tighter rate limit than the global 300/15min — these are unauthenticated
 // endpoints that do a DB lookup, so we limit abuse more aggressively.
@@ -19,5 +20,8 @@ const router = Router();
 // Rate-limited individually to prevent provider enumeration abuse.
 router.post("/check-signup", authCheckLimiter, checkSignupProvider);
 router.post("/check-reset",  authCheckLimiter, checkResetProvider);
+
+// Authenticated — removes Google identity when a conflict is detected on the client.
+router.post("/remove-google-identity", requireAuth, removeGoogleIdentity);
 
 export default router;

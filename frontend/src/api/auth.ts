@@ -1,4 +1,4 @@
-import { API_URL } from "./client";
+import { API_URL, apiPost } from "./client";
 
 export interface ProviderCheckResult {
   allowed: boolean;
@@ -29,3 +29,14 @@ export const checkSignupProvider = (email: string) =>
 
 export const checkResetProvider = (email: string) =>
   checkProvider("/api/auth/check-reset", email);
+
+// Called when a Google+email conflict is detected — removes the Google identity
+// from auth.identities via the backend service role before signing out.
+// Fails silently so the sign-out always proceeds even if the backend is down.
+export async function removeGoogleIdentity(): Promise<void> {
+  try {
+    await apiPost("/api/auth/remove-google-identity");
+  } catch {
+    // Non-fatal — sign-out proceeds regardless
+  }
+}
