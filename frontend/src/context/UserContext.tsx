@@ -323,18 +323,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
         try {
           sessionStorage.setItem("prolifier_auth_conflict", JSON.stringify({ email }));
         } catch { /* ignore */ }
-        // Use unlinkIdentity (client-side, no backend needed) to remove the Google
-        // identity directly from auth.identities while the session is still active.
-        // Then sign out. loading stays true — dashboard never renders.
-        const googleIdentity = sessionIdentities.find(i => i.provider === "google");
+        // Email/password accounts have no row in auth.identities for "email" —
+        // that means unlinkIdentity() always fails ("must have at least 1 identity").
+        // Use the backend admin REST API instead, passing the token directly from
+        // the session we already have (avoids refreshSession() which fails mid-redirect).
+        const accessToken = s?.access_token ?? "";
         const doCleanup = async () => {
-          if (googleIdentity) {
-            const { error } = await supabase.auth.unlinkIdentity(googleIdentity);
-            if (error) {
-              console.error("[UserContext] unlinkIdentity failed, trying backend:", error.message);
-              await removeGoogleIdentity().catch(() => {});
-            }
-          }
+          if (accessToken) await removeGoogleIdentity(accessToken);
           await supabase.auth.signOut();
         };
         doCleanup();
@@ -419,17 +414,11 @@ export function UserProvider({ children }: { children: ReactNode }) {
                 JSON.stringify({ email })
               );
             } catch { /* ignore */ }
-            const googleIdentity = identities.find(i => i.provider === "google");
+            const accessToken = newSession.access_token;
             // setTimeout(0) defers past the onAuthStateChange lock to avoid
             // "lock was stolen" errors when calling auth methods inside the callback.
             setTimeout(async () => {
-              if (googleIdentity) {
-                const { error } = await supabase.auth.unlinkIdentity(googleIdentity);
-                if (error) {
-                  console.error("[UserContext] unlinkIdentity failed, trying backend:", error.message);
-                  await removeGoogleIdentity().catch(() => {});
-                }
-              }
+              if (accessToken) await removeGoogleIdentity(accessToken);
               await supabase.auth.signOut();
             }, 0);
             return;

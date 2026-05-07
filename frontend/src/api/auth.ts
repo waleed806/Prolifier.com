@@ -32,10 +32,15 @@ export const checkResetProvider = (email: string) =>
 
 // Called when a Google+email conflict is detected — removes the Google identity
 // from auth.identities via the backend service role before signing out.
-// Fails silently so the sign-out always proceeds even if the backend is down.
-export async function removeGoogleIdentity(): Promise<void> {
+// Accepts the access token directly so we don't call refreshSession() (which can
+// fail mid-OAuth-redirect when the session is in a transitional state).
+export async function removeGoogleIdentity(accessToken: string): Promise<void> {
   try {
-    const result = await apiPost<{ removed: boolean }>("/api/auth/remove-google-identity");
+    const res = await fetch(`${API_URL}/api/auth/remove-google-identity`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const result = await res.json();
     console.log("[auth] removeGoogleIdentity result:", result);
   } catch (err) {
     console.error("[auth] removeGoogleIdentity failed:", err);
