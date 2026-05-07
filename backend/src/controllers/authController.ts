@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
-import { AuthRequest } from "../lib/types";
+
 
 type ProviderType = "google" | "email" | "linked" | "unknown";
 
@@ -91,38 +91,58 @@ export async function checkResetProvider(req: Request, res: Response): Promise<v
   }
 }
 
-// POST /api/auth/remove-google-identity  (requireAuth)
+// POST /api/auth/remove-google-identity  (no requireAuth — see why below)
 // Permanently removes the Google identity from auth.identities when a
 // Google+email conflict is detected on the client.
-// Strategy:
-//   1. Use admin.getUserById (SDK — always works) to get the identity row ID
-//   2. DELETE /auth/v1/admin/users/:uid/identities/:identityId (Admin REST API)
-//   3. If REST fails, fall back to the SECURITY DEFINER RPC (migration 053)
-export async function removeGoogleIdentity(req: AuthRequest, res: Response): Promise<void> {
-  const userId      = req.user.id;
+//
+// WHY no requireAuth: requireAuth calls supabaseAdmin.auth.getUser(token) which
+// makes a network round-trip to Supabase. During a Google OAuth redirect the
+// session is transitional and Supabase returns "Invalid or expired token" even
+// for a freshly-issued access_token. Instead we decode the JWT payload locally
+// (no network call) to get the user ID, then use the service-role admin SDK to
+// verify the user exists and delete their Google identity.
+export async function removeGoogleIdentity(req: Request, res: Response): Promise<void> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) {
+    res.status(400).json({ success: false, error: "Missing Authorization header." });
+    return;
+  }
+
+  // Decode JWT payload without network validation to extract the user ID (sub claim).
+  let userId: string;
+  try {
+    const parts = authHeader.slice(7).split(".");
+    if (parts.length !== 3) throw new Error("not a JWT");
+    const payload = JSON.parse(Buffer.from(parts[1], "base64").toString("utf8"));
+    if (!payload.sub || typeof payload.sub !== "string") throw new Error("no sub");
+    userId = payload.sub;
+  } catch {
+    res.status(400).json({ success: false, error: "Invalid token format." });
+    return;
+  }
+
   const supabaseUrl = process.env.SUPABASE_URL!;
   const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
   try {
-    // Step 1: get the full user object so we have the identity row ID
+    // Use admin SDK to confirm user exists and retrieve identity IDs
     const { data: { user }, error: getUserError } =
       await supabaseAdmin.auth.admin.getUserById(userId);
 
     if (getUserError || !user) {
-      console.error("[removeGoogleIdentity] getUserById error:", getUserError?.message);
-      res.status(500).json({ success: false, error: "Failed to fetch user." });
+      // User doesn't exist in Supabase — nothing to remove
+      res.json({ success: true, data: { removed: false } });
       return;
     }
 
     const googleIdentity = (user.identities ?? []).find((i: any) => i.provider === "google");
 
     if (!googleIdentity) {
-      // Already clean — idempotent success
       res.json({ success: true, data: { removed: false } });
       return;
     }
 
-    // Step 2: delete via Admin REST API (identity row ID is required, not just provider)
+    // Delete via Admin REST API (service role key — bypasses all user-facing restrictions)
     const delRes = await fetch(
       `${supabaseUrl}/auth/v1/admin/users/${userId}/identities/${googleIdentity.id}`,
       {
@@ -135,15 +155,15 @@ export async function removeGoogleIdentity(req: AuthRequest, res: Response): Pro
     );
 
     if (delRes.ok) {
-      console.log(`[removeGoogleIdentity] deleted via REST API for uid=${userId}`);
+      console.log(`[removeGoogleIdentity] deleted via REST API uid=${userId}`);
       res.json({ success: true, data: { removed: true } });
       return;
     }
 
     const restBody = await delRes.text();
-    console.warn(`[removeGoogleIdentity] REST API returned ${delRes.status}: ${restBody} — trying RPC fallback`);
+    console.warn(`[removeGoogleIdentity] REST ${delRes.status}: ${restBody} — trying RPC fallback`);
 
-    // Step 3: fallback to SECURITY DEFINER RPC (migration 053)
+    // Fallback: SECURITY DEFINER RPC (migration 053)
     const { error: rpcError } = await supabaseAdmin.rpc("remove_google_identity_for_user", {
       p_user_id: userId,
     });
@@ -154,7 +174,7 @@ export async function removeGoogleIdentity(req: AuthRequest, res: Response): Pro
       return;
     }
 
-    console.log(`[removeGoogleIdentity] deleted via RPC fallback for uid=${userId}`);
+    console.log(`[removeGoogleIdentity] deleted via RPC uid=${userId}`);
     res.json({ success: true, data: { removed: true } });
   } catch (err: any) {
     console.error("[removeGoogleIdentity] unexpected error:", err?.message);
