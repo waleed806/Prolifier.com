@@ -106,10 +106,6 @@ function randomColor() {
 
 const cacheKey = (id: string) => `prolifier_profile_${id}`;
 
-// How long a cached profile is considered fresh (no DB re-fetch needed)
-// 5 minutes = tab switches, token refreshes don't re-hit the DB
-const CACHE_STALE_MS = 5 * 60 * 1000;
-
 function readCache(id: string): CurrentUser | null {
   try {
     const raw = localStorage.getItem(cacheKey(id));
@@ -125,13 +121,12 @@ function writeCache(profile: CurrentUser) {
   } catch { /* storage full — non-fatal */ }
 }
 
-/**
- * Returns true if the cached profile was updated within CACHE_STALE_MS.
- * When fresh, we skip the DB syncProfile call entirely.
- */
-function isCacheFresh(cached: CurrentUser): boolean {
-  if (!cached.updatedAt) return false;
-  return Date.now() - new Date(cached.updatedAt).getTime() < CACHE_STALE_MS;
+function clearProfileCache(userId: string) {
+  try {
+    localStorage.removeItem(cacheKey(userId));
+    localStorage.removeItem(`profileSetupDone_${userId}`);
+    localStorage.removeItem(`deletedAt_${userId}`);
+  } catch { /* ignore */ }
 }
 
 function profileFromRow(userId: string, email: string, row: any): CurrentUser {
@@ -186,6 +181,16 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const syncProfile = async (userId: string, email: string, metadata?: Record<string, any>) => {
     const thisVersion = ++syncVersionRef.current;
     console.log(`[UserContext] syncProfile start uid=${userId} v=${thisVersion}`);
+
+    // Guarantees user.id is always populated so "session && !user.id" never blocks the UI.
+    // Called on any error path where we exit without processing a DB row.
+    const ensureMinimalUser = () => {
+      setUser(prev => {
+        if (prev.id) return prev; // A concurrent call already set it — don't overwrite
+        return { ...DEFAULT_USER, id: userId, email, profileSetupDone: false };
+      });
+    };
+
     try {
       const { data: row, error: rowError } = await (supabase as any)
         .from("profiles")
@@ -194,18 +199,20 @@ export function UserProvider({ children }: { children: ReactNode }) {
         .single();
 
       if (thisVersion !== syncVersionRef.current) {
+        // A newer syncProfile call is in-flight and will handle state — bail silently.
         console.log(`[UserContext] syncProfile stale v=${thisVersion}, ignoring`);
         return;
       }
       if (rowError && rowError.code !== "PGRST116") {
         console.error(`[UserContext] syncProfile DB error code=${rowError.code}`, rowError.message);
+        ensureMinimalUser();
         return;
       }
 
       if (!row) {
         console.warn(`[UserContext] syncProfile no profile row for uid=${userId} — creating idempotently`);
-        // Clear stale cache so old profileSetupDone / deletedAt flags never affect this session
-        localStorage.removeItem(cacheKey(userId));
+        // Clear ALL stale profile-related keys so no old flags (profileSetupDone, deletedAt) leak
+        clearProfileCache(userId);
         const displayName = metadata?.full_name || metadata?.name || "";
         const googleAvatar = metadata?.avatar_url || metadata?.picture || "";
         const initials = displayName.trim().split(" ").filter(Boolean).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -225,7 +232,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
           console.log(`[UserContext] syncProfile profile upserted for uid=${userId}`);
         }
 
-        setUser({
+        const minimalUser: CurrentUser = {
           ...DEFAULT_USER,
           id: userId,
           email,
@@ -234,7 +241,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
           avatarUrl: googleAvatar,
           color,
           profileSetupDone: false,
-        });
+        };
+        // Write to cache so the next new tab doesn't cold-start from scratch
+        writeCache(minimalUser);
+        setUser(minimalUser);
         return;
       }
 
@@ -265,7 +275,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       }
     } catch (err: unknown) {
       console.error(`[UserContext] syncProfile unexpected error:`, (err as any)?.message ?? err);
-      // Network error — keep current state
+      ensureMinimalUser();
     }
   };
 
@@ -291,13 +301,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
       const cached = readCache(userId);
       if (cached) {
+        // Serve cache immediately so the UI has no loading flash, then always
+        // re-validate from DB in the background. This ensures deleted / stale
+        // profiles are detected on every session restore without blocking the UI.
         logger.setUserId(userId);
         setUser(cached);
         setLoading(false);
-        // CHANGED: only sync if cache is stale — saves 1 DB call per tab switch
-        if (!isCacheFresh(cached)) {
-          syncProfile(userId, email, metadata);
-        }
+        syncProfile(userId, email, metadata);
       } else {
         syncProfile(userId, email, metadata).finally(() => setLoading(false));
       }
@@ -333,17 +343,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // SIGNED_IN: use cache if fresh, otherwise sync
+        // SIGNED_IN: show cache instantly, always re-validate from DB
         const cached = readCache(userId);
         setBlockedIds(loadBlockedIdsFromStorage(userId));
 
         if (cached) {
           setUser(cached);
           setLoading(false);
-          // CHANGED: skip DB fetch if cache is < 5 minutes old
-          if (!isCacheFresh(cached)) {
-            syncProfile(userId, email, metadata);
-          }
+          syncProfile(userId, email, metadata);
         } else {
           setLoading(true);
           await syncProfile(userId, email, metadata);
