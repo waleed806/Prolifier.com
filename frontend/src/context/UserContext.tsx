@@ -280,6 +280,25 @@ export function UserProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    // Parse OAuth error from URL hash BEFORE getSession reads and clears it.
+    // When the DB trigger blocks a Google sign-in for an email account, Supabase
+    // redirects back with #error=server_error&error_description=email_provider_exists.
+    // We store the conflict in sessionStorage so Onboarding can show a toast.
+    (() => {
+      const hash = window.location.hash;
+      if (!hash.includes("error=")) return;
+      const params = new URLSearchParams(hash.replace(/^#/, ""));
+      const errCode = params.get("error") ?? "";
+      const errDesc = params.get("error_description") ?? "";
+      if (errCode && (errDesc.includes("email_provider_exists") || errCode.includes("server_error"))) {
+        try {
+          sessionStorage.setItem("prolifier_auth_conflict", JSON.stringify({ email: "" }));
+        } catch { /* ignore */ }
+      }
+      // Clear the hash so it doesn't re-trigger on refresh
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    })();
+
     supabase.auth.getSession().then(({ data: { session: s } }) => {
       const userId   = s?.user?.id;
       const email    = s?.user?.email ?? "";
@@ -289,6 +308,21 @@ export function UserProvider({ children }: { children: ReactNode }) {
       setAuthUser(s?.user ?? null);
 
       if (!userId) { setLoading(false); return; }
+
+      // Conflict check: if the session already has both Google + email providers
+      // (trigger not yet applied, or race before trigger fires), prevent loading
+      // from cache so the dashboard never renders — no flicker.
+      const sessionIdentities = s?.user?.identities ?? [];
+      const hasGoogle = sessionIdentities.some(i => i.provider === "google");
+      const hasEmail  = sessionIdentities.some(i => i.provider === "email");
+      if (hasGoogle && hasEmail) {
+        setLoading(true); // keep spinner — don't render dashboard
+        try {
+          sessionStorage.setItem("prolifier_auth_conflict", JSON.stringify({ email }));
+        } catch { /* ignore */ }
+        setTimeout(() => { supabase.auth.signOut(); }, 0);
+        return;
+      }
 
       // Track login once per browser session (sessionStorage clears on tab close)
       if (!sessionStorage.getItem("prolifier_login_tracked")) {
