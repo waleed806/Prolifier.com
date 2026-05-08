@@ -41,7 +41,6 @@ type Profile = {
   skills: string[];
   openToCollab: boolean;
   role?: string;
-  isRecommended?: boolean;
 };
 
 type Request = {
@@ -113,8 +112,6 @@ export default function Discover() {
 
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [blockedByMe, setBlockedByMe] = useState<Set<string>>(new Set());
-  // Skills extracted from user's collab posts — used to recommend profiles
-  const [collabSkills, setCollabSkills] = useState<string[]>([]);
 
   const [requests, setRequests] = useState<Request[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(false);
@@ -128,44 +125,9 @@ export default function Discover() {
     return () => clearTimeout(debounceRef.current);
   }, [search]);
 
-  // Fetch user's own collab posts to extract required skills for recommendations.
-  // We cache the result in localStorage so recommendations are applied on first paint
-  // (prevents profiles reordering after the initial render).
-  const SKILLS_CACHE_KEY = `prolifier:collab-skills:${user.id}`;
-  useEffect(() => {
-    if (!user.id) return;
-    // Load cached skills immediately so sort order is stable on first paint
-    try {
-      const raw = localStorage.getItem(SKILLS_CACHE_KEY);
-      if (raw) setCollabSkills(JSON.parse(raw));
-    } catch { /* ignore */ }
-
-    (supabase as any)
-      .from("collabs")
-      .select("skills")
-      .eq("user_id", user.id)
-      .limit(10)
-      .then(({ data }: any) => {
-        if (!data || data.length === 0) {
-          setCollabSkills([]);
-          try { localStorage.removeItem(SKILLS_CACHE_KEY); } catch { /* ignore */ }
-          return;
-        }
-        const all: string[] = [];
-        for (const c of data) {
-          for (const s of (c.skills || [])) {
-            const norm = s.toLowerCase().trim();
-            if (norm && !all.some(x => x.toLowerCase().trim() === norm)) all.push(s);
-          }
-        }
-        setCollabSkills(all);
-        try { localStorage.setItem(SKILLS_CACHE_KEY, JSON.stringify(all)); } catch { /* quota */ }
-      })
-      .catch(() => setCollabSkills([]));
-  }, [user.id]);
 
   const DISCOVER_CACHE_KEY = `prolifier:discover:${user.id}`;
-  const DISCOVER_CACHE_TTL = 30 * 1000; // 30 seconds — short so name changes reflect quickly
+  const DISCOVER_CACHE_TTL = 30 * 1000; // 30 seconds
 
   const mapProfiles = (data: any[]): Profile[] => data.map((p: any) => ({
     id: p.id,
@@ -185,19 +147,17 @@ export default function Discover() {
   const fetchProfiles = useCallback(async (cursor?: string) => {
     if (!user.id) return;
 
-    // Show stale cache immediately on initial load (no cursor = first page)
-    // WHY: Cache includes connected/pending/blocked so buttons render correctly
-    // on first paint — no flash of wrong state while API loads.
-    // Cache is keyed on collabSkills so a new collab post invalidates it.
-    const cacheKey = `${DISCOVER_CACHE_KEY}:${collabSkills.slice().sort().join(",")}`;
-    // Only use cache on plain initial load (no user-applied search/filters)
     const hasFilters = !!debouncedSearch || collabOnly;
+
+    // Show stale cache immediately on initial unfiltered load so buttons render
+    // correctly on first paint without waiting for the API round-trip.
+    // NEVER read/write cache when filters are active — avoids showing filtered
+    // results after the user toggles collabOnly off.
     if (!cursor && !hasFilters) {
       try {
-        const raw = localStorage.getItem(cacheKey);
+        const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
         if (raw) {
           const { ts, profiles: cp, connected: cc, pending: cp2, blocked: cb } = JSON.parse(raw);
-          // Filter out deleted accounts from cache before showing
           const alive = (cp as any[]).filter((p: any) => !p.deletedAt);
           setProfiles(alive);
           if (cc) setConnected(new Set(cc));
@@ -210,21 +170,16 @@ export default function Discover() {
     }
 
     if (cursor) setLoadingMore(true);
-    // Only show full skeleton on initial load with no existing profiles to display.
-    // For search/filter changes, show a subtle spinner in the search bar instead.
     else if (profiles.length === 0) setLoading(true);
     else setSearching(true);
+
     try {
       const params: Record<string, string> = {};
       if (cursor) params.cursor = cursor;
       if (debouncedSearch) params.search = debouncedSearch;
       if (collabOnly) params.collabOnly = "true";
-      // Only send rankSkills when there's no explicit text search — when searching,
-      // the server already finds skill-matched profiles via the overlaps query.
-      if (collabSkills.length > 0 && !cursor && !debouncedSearch) params.rankSkills = collabSkills.join(",");
 
       if (!cursor) {
-        // Fetch profiles first — show them immediately, don't wait for connections
         const data = await discoverProfiles(params);
         const mapped = mapProfiles(data);
         setProfiles(mapped);
@@ -233,7 +188,6 @@ export default function Discover() {
         setLoading(false);
         setSearching(false);
 
-        // Fetch connections + blocks in background — buttons update after profiles are visible
         Promise.all([
           getConnections().catch(() => []),
           (supabase as any).from("blocks").select("blocked_id").eq("blocker_id", user.id),
@@ -249,12 +203,15 @@ export default function Discover() {
           setConnected(acceptedIds);
           setPending(pendingIds);
           setBlockedByMe(blockedSet);
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify({
-              ts: Date.now(), profiles: mapped,
-              connected: [...acceptedIds], pending: [...pendingIds], blocked: [...blockedSet],
-            }));
-          } catch { /* quota */ }
+          // Only cache unfiltered results
+          if (!hasFilters) {
+            try {
+              localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({
+                ts: Date.now(), profiles: mapped,
+                connected: [...acceptedIds], pending: [...pendingIds], blocked: [...blockedSet],
+              }));
+            } catch { /* quota */ }
+          }
         }).catch(() => {});
       } else {
         const data = await discoverProfiles(params);
@@ -271,13 +228,13 @@ export default function Discover() {
       setLoadingMore(false);
       setSearching(false);
     }
-  }, [user.id, debouncedSearch, collabOnly, collabSkills]);
+  }, [user.id, debouncedSearch, collabOnly]);
 
   useEffect(() => {
     if (!user.id) return;
     cursorRef.current = null;
     fetchProfiles();
-  }, [user.id, debouncedSearch, collabOnly, collabSkills, fetchProfiles]);
+  }, [user.id, debouncedSearch, collabOnly, fetchProfiles]);
 
   // When current user's name changes, clear discover cache + re-fetch so their
   // updated name reflects immediately everywhere in the profiles list.
@@ -432,32 +389,8 @@ export default function Discover() {
     }
   };
 
-  // Skill match helper — case-insensitive, handles "React" / "react" / "React.js"
-  const skillMatches = (profileSkills: string[], needed: string[]): boolean => {
-    if (needed.length === 0) return false;
-    return needed.some(need => {
-      const n = need.toLowerCase().replace(/[.\s]/g, "");
-      return profileSkills.some(ps => {
-        const p = ps.toLowerCase().replace(/[.\s]/g, "");
-        return p === n || p.includes(n) || n.includes(p);
-      });
-    });
-  };
-
-  // Apply recommendations: mark profiles whose skills match the user's collab needs
-  const withRecommendations = profiles.map(p => ({
-    ...p,
-    isRecommended: collabSkills.length > 0 && skillMatches(p.skills, collabSkills),
-  }));
-
-  // Sort: recommended first → open to collab → rest (stable within each group)
-  const filtered = [...withRecommendations].sort((a, b) => {
-    if (a.isRecommended && !b.isRecommended) return -1;
-    if (!a.isRecommended && b.isRecommended) return 1;
-    if (a.openToCollab && !b.openToCollab) return -1;
-    if (!a.openToCollab && b.openToCollab) return 1;
-    return 0;
-  });
+  // Server already ranks by score; just use the order as-is
+  const filtered = profiles;
 
   return (
     <Layout>
@@ -486,7 +419,7 @@ export default function Discover() {
                   : <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 }
                 <Input
-                  placeholder="Search by name, @username, skill, bio, project..."
+                  placeholder="Search by name, @username, bio, project..."
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   className="pl-10 h-11"

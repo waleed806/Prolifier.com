@@ -102,105 +102,129 @@ export async function updateMyProfile(req: AuthRequest, res: Response): Promise<
 }
 
 export async function discoverProfiles(req: AuthRequest, res: Response): Promise<void> {
-  const userId = req.user.id;
-  const cursor      = req.query.cursor      as string | undefined;
-  const skills      = req.query.skills      as string | undefined; // hard filter
-  const rankSkills  = req.query.rankSkills  as string | undefined; // soft rank
-  const location    = req.query.location    as string | undefined;
-  const search      = req.query.search      as string | undefined;
-  const collabOnly  = req.query.collabOnly  === "true";
+  const userId    = req.user.id;
+  const cursor    = req.query.cursor    as string | undefined;
+  const search    = req.query.search    as string | undefined;
+  const collabOnly = req.query.collabOnly === "true";
 
-  const fetchLimit = rankSkills ? 200 : PAGE_SIZE;
+  const MS = { h24: 86_400_000, h72: 259_200_000, d7: 604_800_000 };
 
-  const applyCommon = (q: any) => {
+  const BASE_SELECT = "id, name, username, avatar, color, avatar_url, location, bio, project, skills, open_to_collab, created_at, updated_at, role";
+
+  const applyCommon = (q: any, limit: number) => {
     q = q
       .eq("profile_complete", true)
       .is("deleted_at", null)
       .neq("permanently_deleted", true)
       .order("created_at", { ascending: false })
-      .limit(fetchLimit);
+      .limit(limit);
     if (cursor)     q = q.lt("created_at", cursor);
     if (collabOnly) q = q.eq("open_to_collab", true);
-    if (location)   q = q.eq("location", location);
-    if (skills)     q = q.overlaps("skills", skills.split(","));
     return q;
   };
-
-  const BASE_SELECT = "id, name, username, avatar, color, avatar_url, location, bio, project, skills, open_to_collab, created_at, role";
-
-  let rawData: any[] = [];
 
   const blocksPromise = Promise.all([
     supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
     supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
   ]);
 
+  // ── Search path ────────────────────────────────────────────────────────────
   if (search) {
-    // WHY: Sanitize to prevent PostgREST filter injection.
     const safe = search.replace(/[%_,.()"']/g, "").slice(0, 100);
-    if (safe) {
-      const likeVal = `%${safe}%`;
-      const [textRes, skillRes, [blockedRes, blockerRes]] = await Promise.all([
-        applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT))
-          .or(`name.ilike.${likeVal},username.ilike.${likeVal},bio.ilike.${likeVal},location.ilike.${likeVal},project.ilike.${likeVal}`),
-        applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT))
-          .overlaps("skills", [safe]),
-        blocksPromise,
-      ]);
-      const merged = [...(textRes.data ?? [])];
-      const seen = new Set(merged.map((p: any) => p.id));
-      for (const p of (skillRes.data ?? [])) {
-        if (!seen.has(p.id)) { merged.push(p); seen.add(p.id); }
-      }
-      rawData = merged;
-
-      const hiddenIds = new Set([
-        userId,
-        ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
-        ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
-      ]);
-      let filtered = rawData.filter((p: any) => !hiddenIds.has(p.id));
-      // No rankSkills when search is active — return merged results ordered by created_at
-      return res.json({ success: true, data: filtered.slice(0, PAGE_SIZE) });
+    if (!safe) {
+      await blocksPromise;
+      return res.json({ success: true, data: [] });
     }
-    // safe was empty after sanitisation — fall through to return empty
-    await blocksPromise; // drain the promise
-    return res.json({ success: true, data: [] });
-  } else {
-    const [profileRes, [blockedRes, blockerRes]] = await Promise.all([
-      applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT)),
+    const likeVal = `%${safe}%`;
+    const [textRes, skillRes, [blockedRes, blockerRes]] = await Promise.all([
+      applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT), PAGE_SIZE)
+        .or(`name.ilike.${likeVal},username.ilike.${likeVal},bio.ilike.${likeVal},location.ilike.${likeVal},project.ilike.${likeVal}`),
+      applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT), PAGE_SIZE)
+        .overlaps("skills", [safe]),
       blocksPromise,
     ]);
-    if (profileRes.error) { res.status(500).json({ success: false, error: profileRes.error.message }); return; }
-    rawData = profileRes.data ?? [];
-
+    const merged = [...(textRes.data ?? [])];
+    const seen = new Set(merged.map((p: any) => p.id));
+    for (const p of (skillRes.data ?? [])) {
+      if (!seen.has(p.id)) { merged.push(p); seen.add(p.id); }
+    }
     const hiddenIds = new Set([
       userId,
       ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
       ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
     ]);
-    let filtered = rawData.filter((p: any) => !hiddenIds.has(p.id));
+    return res.json({ success: true, data: merged.filter((p: any) => !hiddenIds.has(p.id)).slice(0, PAGE_SIZE) });
+  }
 
-    // ── Skill-based ranking ─────────────────────────────────────────────────
-    if (rankSkills) {
-      const wantedRaw = rankSkills.split(",").map(s => s.toLowerCase().trim()).filter(Boolean).slice(0, 20);
-      const scored = filtered.map((p: any) => {
-        const profileSkills: string[] = (p.skills ?? []).map((s: string) => s.toLowerCase().trim());
-        let score = 0;
-        for (const want of wantedRaw) {
-          for (const have of profileSkills) {
-            if (have === want) { score += 2; break; }
-            if (have.includes(want) || want.includes(have)) { score += 1; break; }
-          }
-        }
-        return { profile: p, score };
-      });
-      scored.sort((a, b) => b.score - a.score);
-      filtered = scored.map(s => s.profile).slice(0, PAGE_SIZE);
+  // ── Scored ranking path ────────────────────────────────────────────────────
+  const [profileRes, userRes, [blockedRes, blockerRes]] = await Promise.all([
+    applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT), 300),
+    supabaseAdmin.from("profiles").select("location").eq("id", userId).single(),
+    blocksPromise,
+  ]);
+
+  if (profileRes.error) {
+    res.status(500).json({ success: false, error: profileRes.error.message });
+    return;
+  }
+
+  const userLocation = (userRes.data?.location || "").toLowerCase().trim();
+
+  const hiddenIds = new Set([
+    userId,
+    ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
+    ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
+  ]);
+  const candidates = (profileRes.data ?? []).filter((p: any) => !hiddenIds.has(p.id));
+
+  const now = Date.now();
+
+  const scored = candidates.map((p: any) => {
+    let score = 0;
+
+    // A) Profile completeness — highest priority
+    if (p.bio?.trim())     score += 3;
+    if (p.project?.trim()) score += 3;
+
+    // B) Recency / activity (updated_at as proxy)
+    if (p.updated_at) {
+      const ago = now - new Date(p.updated_at).getTime();
+      if (ago < MS.d7) score += 2;
     }
 
-    return res.json({ success: true, data: filtered });
+    // C) New user boost
+    if (p.created_at) {
+      const ago = now - new Date(p.created_at).getTime();
+      if      (ago < MS.h24) score += 4;
+      else if (ago < MS.h72) score += 3;
+      else if (ago < MS.d7)  score += 1;
+    }
+
+    // D) Location soft boost (very light — same country only)
+    if (userLocation && p.location && p.location.toLowerCase().trim() === userLocation) {
+      score += 1;
+    }
+
+    return { profile: p, score };
+  });
+
+  // Sort by score descending
+  scored.sort((a, b) => b.score - a.score);
+
+  // Shuffle within each score bucket so the order feels slightly fresh every refresh
+  let i = 0;
+  while (i < scored.length) {
+    let j = i + 1;
+    while (j < scored.length && scored[j].score === scored[i].score) j++;
+    // Fisher-Yates within [i, j)
+    for (let k = j - 1; k > i; k--) {
+      const r = i + Math.floor(Math.random() * (k - i + 1));
+      [scored[k], scored[r]] = [scored[r], scored[k]];
+    }
+    i = j;
   }
+
+  return res.json({ success: true, data: scored.slice(0, PAGE_SIZE).map(s => s.profile) });
 }
 
 export async function blockUser(req: AuthRequest, res: Response): Promise<void> {
