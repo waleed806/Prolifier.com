@@ -284,11 +284,11 @@ function ImageLightbox({ images, startIndex, onClose }: { images: string[]; star
       {images.length > 1 && (
         <>
           <button onClick={e => { e.stopPropagation(); prev(); }}
-            className="absolute left-4 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 transition-colors z-10">
+            className="absolute left-4 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-black/60 flex items-center justify-center text-white hover:bg-black/80 transition-colors z-10">
             <ChevronLeft className="h-6 w-6" />
           </button>
           <button onClick={e => { e.stopPropagation(); next(); }}
-            className="absolute right-16 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 transition-colors z-10">
+            className="absolute right-4 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-black/60 flex items-center justify-center text-white hover:bg-black/80 transition-colors z-10">
             <ChevronRight className="h-6 w-6" />
           </button>
           <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-1.5 z-10">
@@ -374,15 +374,32 @@ function FeedImage({ src, alt, onClick }: { src: string; alt: string; onClick?: 
   );
 }
 
-// ── Image Grid (LinkedIn-style stable collage) ─────────────────────────────
-// 1 image  → full-width single
-// 2 images → side-by-side 50/50
-// 3 images → 1 large left + 2 stacked right
-// 4+ images → 2×2 grid with "+N more" badge on the 4th cell
+// ── Adaptive Image Grid ────────────────────────────────────────────────────
+// Detects actual image aspect ratios and adapts the container shape +
+// column proportions so every image stays properly visible without aggressive
+// center-cropping. Inspired by LinkedIn's mosaic layout.
+//
+// 2 images → proportional side-by-side; container aspect = sum of aspects (capped)
+// 3 images → main left + 2 stacked right; column widths and container height adapt
+// 4+ images → 2×2 grid; container height driven by first row's aspects
 function ImageCarousel({ images, onClickIndex }: { images: string[]; onClickIndex: (i: number) => void }) {
+  // aspect = naturalWidth / naturalHeight for each image (keyed by index)
+  const [aspects, setAspects] = useState<Record<number, number>>({});
+  const imagesKey = images.slice(0, 4).join("|");
+
+  useEffect(() => {
+    images.slice(0, 4).forEach((src, i) => {
+      const img = new Image();
+      img.onload = () => setAspects(prev => ({ ...prev, [i]: img.naturalWidth / img.naturalHeight }));
+      img.src = src;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imagesKey]);
+
   if (images.length === 0) return null;
   if (images.length === 1) return <FeedImage src={images[0]} alt="post image" onClick={() => onClickIndex(0)} />;
 
+  const get = (i: number) => aspects[i] ?? 1; // default 1:1 while loading
   const shown = images.slice(0, 4);
   const extra = images.length - 4;
 
@@ -398,26 +415,46 @@ function ImageCarousel({ images, onClickIndex }: { images: string[]; onClickInde
   );
 
   if (images.length === 2) {
+    const a0 = get(0), a1 = get(1);
+    const total = a0 + a1;
+    // Container spans both images at their natural aspect — capped to avoid extreme widths
+    const containerAspect = Math.min(Math.max(total, 0.8), 2.5);
+    const col0 = ((a0 / total) * 100).toFixed(2);
+    const col1 = ((a1 / total) * 100).toFixed(2);
     return (
-      <div className="grid grid-cols-2 gap-0.5 rounded-xl overflow-hidden" style={{ aspectRatio: "16/9" }}>
-        {shown.map((src, i) => cell(src, i, ""))}
+      <div className="grid gap-0.5 rounded-xl overflow-hidden"
+           style={{ gridTemplateColumns: `${col0}% ${col1}%`, aspectRatio: containerAspect }}>
+        {cell(images[0], 0)}
+        {cell(images[1], 1)}
       </div>
     );
   }
 
   if (images.length === 3) {
+    const a0 = get(0);
+    // Right column has 2 stacked images; its effective aspect = wider of the two / 2
+    const rightEffective = Math.max(get(1), get(2)) / 2;
+    const total = a0 + rightEffective;
+    const containerAspect = Math.min(Math.max(total, 1.0), 2.2);
+    // Cap left column so neither side becomes a sliver
+    const rawLeftPct = (a0 / total) * 100;
+    const leftPct = Math.min(Math.max(rawLeftPct, 32), 68);
+    const rightPct = 100 - leftPct;
     return (
-      <div className="grid gap-0.5 rounded-xl overflow-hidden" style={{ gridTemplateColumns: "2fr 1fr", aspectRatio: "16/9" }}>
-        {cell(shown[0], 0, "row-span-2")}
-        {cell(shown[1], 1)}
-        {cell(shown[2], 2)}
+      <div className="grid gap-0.5 rounded-xl overflow-hidden"
+           style={{ gridTemplateColumns: `${leftPct.toFixed(2)}% ${rightPct.toFixed(2)}%`, aspectRatio: containerAspect }}>
+        {cell(images[0], 0, "row-span-2")}
+        {cell(images[1], 1)}
+        {cell(images[2], 2)}
       </div>
     );
   }
 
-  // 4+
+  // 4+ images: 2×2 grid; height based on first-row image aspects
+  const a0 = get(0), a1 = get(1);
+  const containerAspect = Math.min(Math.max(a0 + a1, 1.0), 2.2);
   return (
-    <div className="grid grid-cols-2 gap-0.5 rounded-xl overflow-hidden" style={{ aspectRatio: "1/1" }}>
+    <div className="grid grid-cols-2 gap-0.5 rounded-xl overflow-hidden" style={{ aspectRatio: containerAspect }}>
       {shown.map((src, i) => cell(src, i))}
     </div>
   );
