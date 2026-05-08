@@ -3719,18 +3719,18 @@ export default function Groups() {
           const src = urls ? urls[cur] : lightbox.url;
           const goLb = (d: number) => setLbIdx(i => Math.max(0, Math.min(urls!.length - 1, i + d)));
           return (
-            <div ref={lightboxRef} className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 backdrop-blur-sm"
+            <div ref={lightboxRef} className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black"
               onClick={() => setLightbox(null)}>
               <button onClick={() => setLightbox(null)}
-                className="absolute top-4 right-4 h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors z-20">
+                className="absolute top-4 right-4 h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors z-20">
                 <X className="h-5 w-5" />
               </button>
               <div className="flex flex-col items-center w-full h-full" onClick={e => e.stopPropagation()}>
                 {/* Counter */}
-                {urls && <p className="text-white/60 text-xs mb-2">{cur + 1} / {urls.length}</p>}
+                {urls && <p className="text-white/60 text-xs mb-2 mt-14">{cur + 1} / {urls.length}</p>}
                 {/* Main image + arrows */}
-                <div className="relative flex items-center justify-center flex-1 w-full px-12">
-                  <img key={src} src={src} alt="full size" className="max-w-full max-h-[75vh] object-contain rounded-xl shadow-2xl" />
+                <div className="relative flex items-center justify-center flex-1 w-full px-10">
+                  <img key={src} src={src} alt="" className="max-w-full max-h-[88vh] object-contain" />
                   {urls && cur > 0 && (
                     <button onClick={() => goLb(-1)} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", width: 40, height: 40, borderRadius: "50%", background: "rgba(255,255,255,0.15)", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
