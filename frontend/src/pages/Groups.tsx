@@ -1270,14 +1270,6 @@ export default function Groups() {
     el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
-  // Lightbox fullscreen
-  useEffect(() => {
-    if (lightbox && lightboxRef.current) {
-      lightboxRef.current.requestFullscreen?.().catch(() => {});
-    } else if (!lightbox && document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
-    }
-  }, [lightbox]);
 
   useEffect(() => {
     if (editingMsgId) setTimeout(() => editRef.current?.focus(), 30);
@@ -3729,8 +3721,11 @@ export default function Groups() {
                 {/* Counter */}
                 {urls && <p className="text-white/60 text-xs mb-2 mt-14">{cur + 1} / {urls.length}</p>}
                 {/* Main image + arrows */}
-                <div className="relative flex items-center justify-center flex-1 w-full px-10">
-                  <img key={src} src={src} alt="" className="max-w-full max-h-[88vh] object-contain" />
+                <div className="relative flex items-center justify-center flex-1 w-full px-4 overflow-hidden">
+                  {/* Blurred background — same URL already cached so appears instantly */}
+                  <img key={"bg-" + src} src={src} alt="" aria-hidden
+                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", filter: "blur(24px)", transform: "scale(1.1)", opacity: 0.35, pointerEvents: "none" }} />
+                  <img key={src} src={src} alt="" className="relative max-w-full max-h-[88vh] object-contain" />
                   {urls && cur > 0 && (
                     <button onClick={() => goLb(-1)} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", width: 40, height: 40, borderRadius: "50%", background: "rgba(255,255,255,0.15)", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
