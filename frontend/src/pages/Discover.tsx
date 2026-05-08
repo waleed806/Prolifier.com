@@ -57,7 +57,7 @@ type Request = {
 
 function DiscoverSkeleton() {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {[1,2,3,4].map(i => (
         <div key={i} className="p-5 rounded-xl border border-border bg-card animate-pulse flex flex-col">
           <div className="flex items-start gap-3 mb-3">
@@ -121,7 +121,7 @@ export default function Discover() {
 
   useEffect(() => {
     clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setDebouncedSearch(search), 300);
+    debounceRef.current = setTimeout(() => setDebouncedSearch(search), 450);
     return () => clearTimeout(debounceRef.current);
   }, [search]);
 
@@ -389,8 +389,9 @@ export default function Discover() {
     }
   };
 
-  // Server already ranks by score; just use the order as-is
-  const filtered = profiles;
+  // Server ranks by score. Apply collabOnly client-side too so the toggle
+  // feels instant without waiting for the background fetch to complete.
+  const filtered = collabOnly ? profiles.filter(p => p.openToCollab) : profiles;
 
   return (
     <Layout>
@@ -414,18 +415,21 @@ export default function Discover() {
           <TabsContent value="discover" className="space-y-4">
             <div className="flex gap-3 mb-4">
               <div className="relative flex-1">
-                {searching
-                  ? <div className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-                  : <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                }
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
                 <Input
                   placeholder="Search by name, @username, bio, project..."
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   className="pl-10 h-11"
                 />
+                {searching && (
+                  <div className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full overflow-hidden">
+                    <div className="h-full bg-primary animate-[shimmer_1s_ease-in-out_infinite]" style={{ width: "40%", animation: "slideRight 1s ease-in-out infinite" }} />
+                  </div>
+                )}
               </div>
             </div>
+            <style>{`@keyframes slideRight { 0%{transform:translateX(-100%)} 100%{transform:translateX(350%)} }`}</style>
 
             <div className="flex items-center justify-between mb-6">
               <div className="flex items-center gap-2">
@@ -457,7 +461,7 @@ export default function Discover() {
                 )}
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 transition-opacity duration-200 ${searching ? "opacity-50 pointer-events-none" : "opacity-100"}`}>
                 {filtered.map((p) => {
                   const isConnected = connected.has(p.id);
                   const isPending = pending.has(p.id);
