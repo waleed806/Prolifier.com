@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { useUser } from "@/context/UserContext";
 import { toast } from "@/hooks/use-toast";
 import { createNotification } from "@/api/notifications";
+import { getDefaultIntroMessage } from "@/lib/introPrefs";
 
 /*
   ══════════════════════════════════════════════════════════════════
@@ -427,10 +428,11 @@ export default function Match() {
     }
     setSendingSkippedIntroId(profile.id);
 
+    const introText = getDefaultIntroMessage();
     const { error } = await (supabase as any).from("messages").insert({
       sender_id:   user.id,
       receiver_id: profile.id,
-      text:        "Hey, I found your profile via Match and I think we could build something together.",
+      text:        introText,
       media_type:  "match_intro",
       read:        false,
     });
@@ -447,7 +449,14 @@ export default function Match() {
       .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
 
     setIntrosToday(c => c + 1);
-    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: `message:${user.id}`, actorId: user.id });
+    createNotification({
+      userId: profile.id,
+      type: "collab",
+      text: `${user.name} sent you a Match intro`,
+      subtext: introText,
+      action: `message:${user.id}`,
+      actorId: user.id,
+    });
 
     setSkippedProfiles(prev => prev.filter(p => p.id !== profile.id));
     toast({ title: "Intro sent! 🤝", description: `Message sent to ${profile.name}` });
@@ -463,10 +472,11 @@ export default function Match() {
     }
     setSendingIntro(true);
 
+    const introText = getDefaultIntroMessage();
     const { error } = await (supabase as any).from("messages").insert({
       sender_id:   user.id,
       receiver_id: profile.id,
-      text:        "Hey, I found your profile via Match and I think we could build something together.",
+      text:        introText,
       media_type:  "match_intro",
       read:        false,
     });
@@ -483,7 +493,14 @@ export default function Match() {
       .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
 
     setIntrosToday(c => c + 1);
-    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: `message:${user.id}`, actorId: user.id });
+    createNotification({
+      userId: profile.id,
+      type: "collab",
+      text: `${user.name} sent you a Match intro`,
+      subtext: introText,
+      action: `message:${user.id}`,
+      actorId: user.id,
+    });
 
     // Remove immediately from ranked + pool — profile exits discovery
     setRanked(prev => prev.filter(p => p.id !== profile.id));
