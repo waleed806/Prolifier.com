@@ -560,33 +560,50 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {/* ── Mobile bottom nav ── */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-background/95 backdrop-blur-md border-t border-border flex justify-around"
+        className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-background/95 backdrop-blur-md border-t border-border flex justify-around items-center"
         style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))", paddingTop: "0.5rem" }}
       >
-        {NAV_PATHS.map(({ to, icon: Icon, label }) => {
-          const active = pathname.startsWith(to);
-          const badge = getBadge(to);
+        {(() => {
+          const mobileNav = NAV_PATHS.filter(({ to }) => to !== "/notifications");
+          const half = Math.floor(mobileNav.length / 2);
+          const renderLink = ({ to, icon: Icon, label }: typeof mobileNav[0]) => {
+            const active = pathname.startsWith(to);
+            const badge = getBadge(to);
+            return (
+              <Link
+                key={to}
+                to={to}
+                onClick={() => clearBadge(to)}
+                className={`flex flex-col items-center gap-0.5 px-3 py-1 text-xs transition-colors min-w-0 ${
+                  active ? "text-primary" : "text-muted-foreground"
+                }`}
+              >
+                <div className="relative">
+                  <Icon className={`h-5 w-5 transition-transform duration-150 ${active ? "scale-110" : ""}`} />
+                  {badge > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                      {badge > 99 ? "99+" : badge}
+                    </span>
+                  )}
+                </div>
+                <span className={`${active ? "font-medium" : ""}`}>{label}</span>
+              </Link>
+            );
+          };
           return (
-            <Link
-              key={to}
-              to={to}
-              onClick={() => clearBadge(to)}
-              className={`flex flex-col items-center gap-0.5 px-3 py-1 text-xs transition-colors min-w-0 ${
-                active ? "text-primary" : "text-muted-foreground"
-              }`}
-            >
-              <div className="relative">
-                <Icon className={`h-5 w-5 transition-transform duration-150 ${active ? "scale-110" : ""}`} />
-                {badge > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
-                    {badge > 99 ? "99+" : badge}
-                  </span>
-                )}
-              </div>
-              <span className={`${active ? "font-medium" : ""}`}>{label}</span>
-            </Link>
+            <>
+              {mobileNav.slice(0, half).map(renderLink)}
+              <button
+                onClick={handleNewPost}
+                className="flex flex-col items-center justify-center -mt-4 h-12 w-12 rounded-full bg-primary text-primary-foreground shadow-lg active:scale-95 transition-transform shrink-0"
+                aria-label="New post"
+              >
+                <Plus className="h-6 w-6" />
+              </button>
+              {mobileNav.slice(half).map(renderLink)}
+            </>
           );
-        })}
+        })()}
       </nav>
     </div>
     </>
