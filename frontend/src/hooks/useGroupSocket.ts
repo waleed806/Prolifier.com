@@ -92,7 +92,20 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
     const socket = getSharedSocket(token);
     socketRef.current = socket;
 
-    const onConnect = () => { connectedRef.current = true; };
+    // If the socket singleton is already connected, the join effect may have already
+    // fired with a null socketRef and silently missed the group:join. Emit it now.
+    if (socket.connected && cbRef.current.activeGroupId) {
+      socket.emit("group:join", cbRef.current.activeGroupId);
+    }
+
+    const onConnect = () => {
+      connectedRef.current = true;
+      // Re-join the active group room after every (re)connect — server creates a new
+      // socket instance with empty rooms on each connection.
+      if (cbRef.current.activeGroupId) {
+        socket.emit("group:join", cbRef.current.activeGroupId);
+      }
+    };
     const onDisconnect = () => { connectedRef.current = false; };
     const onMessageNew = (msg: Parameters<typeof cbRef.current.onMessage>[0]) => cbRef.current.onMessage(msg);
     const onMessageAck = ({ clientId, message }: { clientId: string; message: Parameters<typeof cbRef.current.onAck>[1] }) => cbRef.current.onAck(clientId, message);

@@ -40,11 +40,15 @@ export const assignRole = (groupId: string, memberId: string, role: "admin" | "m
   apiPut(`/api/groups/${groupId}/members/${memberId}/role`, { role, ...(permissions ? { permissions } : {}) });
 
 export const sendGroupMessage = (groupId: string, body: {
-  text: string;
+  text?: string;
   media_url?: string | null;
   media_type?: string;
+  media_urls?: string[] | null;
+  media_width?: number | null;
+  media_height?: number | null;
   reply_to_id?: string | null;
-}) => apiPost<any>(`/api/groups/${groupId}/messages`, body);
+  client_id?: string;
+}) => apiPost<{ id: string; created_at: string; [key: string]: any }>(`/api/groups/${groupId}/messages`, body);
 
 export const deleteGroupMessage = (groupId: string, messageId: string) =>
   apiDelete(`/api/groups/${groupId}/messages/${messageId}`);

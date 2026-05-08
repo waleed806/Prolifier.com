@@ -45,6 +45,7 @@ import {
   toggleReaction as apiToggleReaction,
   getMessageReactions as apiGetMessageReactions,
   searchGroupMessages,
+  sendGroupMessage,
 } from "@/api/groups";
 import { uploadPostImage, uploadVideo, uploadFile } from "@/api/uploads";
 import { createReport } from "@/api/reports";
@@ -1640,11 +1641,24 @@ export default function Groups() {
         previewUrls.forEach(u => URL.revokeObjectURL(u));
         if (isSingle) {
           setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded[0], media_urls: null } : m));
-          socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded[0], mediaType: "image", mediaUrls: null, replyToId: null, mediaWidth: imgDims?.w, mediaHeight: imgDims?.h });
         } else {
           setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: null, media_urls: uploaded } : m));
-          socketSend({ clientId, groupId, text: caption || null, mediaUrl: null, mediaType: "image", mediaUrls: uploaded, replyToId: null });
         }
+        // Persist via REST API — guarantees DB insert regardless of socket state
+        const row = await sendGroupMessage(groupId, {
+          text: caption || undefined,
+          media_url: isSingle ? uploaded[0] : null,
+          media_type: "image",
+          media_urls: isSingle ? null : uploaded,
+          media_width: imgDims?.w ?? null,
+          media_height: imgDims?.h ?? null,
+          client_id: clientId,
+        });
+        // Replace temp clientId with real DB id so the message is recognised on reload.
+        // The REST handler already broadcasts via Socket.IO to all room members.
+        knownMsgIdsRef.current.delete(clientId);
+        knownMsgIdsRef.current.add(row.id);
+        setMessages(prev => prev.map(m => m.id === clientId ? { ...m, id: row.id, created_at: row.created_at } : m));
         uploadQueue.updateJob(jobId, { status: "done", progress: 100 });
       } catch (err: any) {
         previewUrls.forEach(u => URL.revokeObjectURL(u));
@@ -1689,12 +1703,26 @@ export default function Groups() {
         const uploaded = await uploadVideo(file, "chat", pct => uploadQueue.updateJob(jobId, { progress: pct }));
         URL.revokeObjectURL(previewUrl);
         setMessages(prev => prev.map(m => m.id === clientId ? { ...m, media_url: uploaded.fallbackUrl } : m));
-        socketSend({ clientId, groupId, text: caption || null, mediaUrl: uploaded.fallbackUrl, mediaType: "video", mediaUrls: null, replyToId: null, mediaWidth: dims?.w, mediaHeight: dims?.h });
+        // Persist via REST API — guarantees DB insert regardless of socket state
+        const row = await sendGroupMessage(groupId, {
+          text: caption || undefined,
+          media_url: uploaded.fallbackUrl,
+          media_type: "video",
+          media_width: dims?.w ?? null,
+          media_height: dims?.h ?? null,
+          client_id: clientId,
+        });
+        // Replace temp clientId with real DB id.
+        // The REST handler already broadcasts via Socket.IO to all room members.
+        knownMsgIdsRef.current.delete(clientId);
+        knownMsgIdsRef.current.add(row.id);
+        setMessages(prev => prev.map(m => m.id === clientId ? { ...m, id: row.id, created_at: row.created_at } : m));
         uploadQueue.updateJob(jobId, { status: "done", progress: 100 });
-      } catch {
+      } catch (err: any) {
         URL.revokeObjectURL(previewUrl);
         setMessages(prev => prev.filter(m => m.id !== clientId));
         uploadQueue.updateJob(jobId, { status: "failed" });
+        toast({ title: "Failed to send video", description: err?.message ?? "Please try again.", variant: "destructive" });
       }
     })();
   };

@@ -29,8 +29,12 @@ export const sendGroupMessageSchema = z.object({
   text: z.string().max(5000).optional().default(""),
   media_url: z.string().url().optional().nullable(),
   media_type: z.string().optional(),
+  media_urls: z.array(z.string().url()).optional().nullable(),
+  media_width: z.number().int().positive().optional().nullable(),
+  media_height: z.number().int().positive().optional().nullable(),
   reply_to_id: z.string().uuid().optional().nullable(),
-}).refine(d => (d.text?.trim() ?? "") || d.media_url, {
+  client_id: z.string().uuid().optional(),
+}).refine(d => (d.text?.trim() ?? "") || d.media_url || (d.media_urls && d.media_urls.length > 0), {
   message: "Message must have text or media",
   path: ["text"],
 });
@@ -401,11 +405,47 @@ export async function sendGroupMessage(req: AuthRequest, res: Response): Promise
       user_id: userId,
       text: body.text || null,
       media_url: body.media_url ?? null,
-      media_type: body.media_type ?? "text",
+      media_type: body.media_type ?? null,
+      media_urls: body.media_urls && body.media_urls.length > 0 ? body.media_urls : null,
+      media_width: body.media_width ?? null,
+      media_height: body.media_height ?? null,
       reply_to_id: body.reply_to_id ?? null,
+      is_system: false,
+      edited: false,
+      unsent: false,
+      removed_by_admin: false,
     }).select().single();
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  // Broadcast to online users in the Socket.IO room so they get it in real-time
+  // without waiting for Supabase Realtime CDC latency.
+  try {
+    const { data: profile } = await supabaseAdmin
+      .from("profiles").select("name, color, avatar_url, role").eq("id", userId).single();
+    broadcastFromDb(groupId, "message:new", {
+      id: data.id,
+      group_id: data.group_id,
+      user_id: data.user_id,
+      text: data.text ?? null,
+      media_url: data.media_url ?? null,
+      media_type: data.media_type ?? null,
+      media_urls: data.media_urls ?? null,
+      media_width: data.media_width ?? null,
+      media_height: data.media_height ?? null,
+      created_at: data.created_at,
+      edited: false,
+      unsent: false,
+      removed_by_admin: false,
+      is_system: false,
+      reply_to_id: data.reply_to_id ?? null,
+      author_name: (profile as any)?.name ?? "Unknown",
+      author_color: (profile as any)?.color ?? "bg-primary",
+      author_avatar_url: (profile as any)?.avatar_url ?? null,
+      author_role: (profile as any)?.role ?? null,
+    });
+  } catch { /* broadcast failure is non-fatal */ }
+
   res.status(201).json({ success: true, data });
 }
 
