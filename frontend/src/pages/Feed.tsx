@@ -171,7 +171,7 @@ function SmartVideo({ src, className }: { src: string; className?: string }) {
           />
           <button
             onClick={handleFullscreen}
-            className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
+            className="absolute bottom-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
           >
             <Maximize2 className="h-4 w-4" />
           </button>
@@ -199,7 +199,7 @@ function SmartVideo({ src, className }: { src: string; className?: string }) {
         />
         <button
           onClick={handleFullscreen}
-          className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
+          className="absolute bottom-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
         >
           <Maximize2 className="h-4 w-4" />
         </button>
@@ -374,85 +374,51 @@ function FeedImage({ src, alt, onClick }: { src: string; alt: string; onClick?: 
   );
 }
 
-// ── Image Carousel ─────────────────────────────────────────────────────────
-// Each slide uses its OWN detected ratio — landscape images show as landscape,
-// portrait as portrait. Container smoothly adjusts height between slides.
+// ── Image Grid (LinkedIn-style stable collage) ─────────────────────────────
+// 1 image  → full-width single
+// 2 images → side-by-side 50/50
+// 3 images → 1 large left + 2 stacked right
+// 4+ images → 2×2 grid with "+N more" badge on the 4th cell
 function ImageCarousel({ images, onClickIndex }: { images: string[]; onClickIndex: (i: number) => void }) {
-  const [current, setCurrent] = useState(0);
-  // Detect ratios lazily — only for the current slide and its neighbours
-  const [ratios, setRatios] = useState<Record<number, ImgRatio>>({});
-  const [slidesLoaded, setSlidesLoaded] = useState<Record<number, boolean>>({});
-  const ratiosRef = useRef<Record<number, ImgRatio>>({});
-
-  useEffect(() => {
-    if (images.length === 0) return;
-    // Preload current, next, and previous — not the whole array
-    const toLoad = [...new Set([
-      current,
-      (current + 1) % images.length,
-      (current - 1 + images.length) % images.length,
-    ])];
-    toLoad.forEach(i => {
-      if (ratiosRef.current[i] !== undefined) return; // already known
-      const img = new Image();
-      img.onload = () => {
-        ratiosRef.current[i] = classifyRatio(img.naturalWidth, img.naturalHeight);
-        setRatios({ ...ratiosRef.current });
-      };
-      img.src = images[i];
-    });
-  }, [current, images]);
-
-  const prev = (e: React.MouseEvent) => { e.stopPropagation(); setCurrent(i => (i - 1 + images.length) % images.length); };
-  const next = (e: React.MouseEvent) => { e.stopPropagation(); setCurrent(i => (i + 1) % images.length); };
-
   if (images.length === 0) return null;
   if (images.length === 1) return <FeedImage src={images[0]} alt="post image" onClick={() => onClickIndex(0)} />;
 
-  const currentRatio: ImgRatio = ratios[current] ?? "portrait";
-  const isLandscape = currentRatio === "landscape";
+  const shown = images.slice(0, 4);
+  const extra = images.length - 4;
 
-  return (
-    <div
-      className="relative rounded-xl overflow-hidden select-none bg-muted"
-      style={{ aspectRatio: RATIO_STYLE[currentRatio], transition: "aspect-ratio 0.2s ease" }}
-    >
-      {/* Blurred background for landscape */}
-      {isLandscape && slidesLoaded[current] && (
-        <img src={images[current]} aria-hidden
-          className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-50 pointer-events-none" />
+  const cell = (src: string, idx: number, cls = "") => (
+    <div key={idx} className={`relative overflow-hidden bg-muted cursor-pointer group ${cls}`} onClick={() => onClickIndex(idx)}>
+      <img src={src} alt={`photo ${idx + 1}`} className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" loading="lazy" />
+      {idx === 3 && extra > 0 && (
+        <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+          <span className="text-white text-xl font-bold">+{extra}</span>
+        </div>
       )}
-      {/* Skeleton until this slide's image loads */}
-      {!slidesLoaded[current] && <div className="absolute inset-0 bg-muted animate-pulse" />}
-      {/* Active slide */}
-      <img
-        src={images[current]}
-        alt={`photo ${current + 1} of ${images.length}`}
-        className={`relative w-full h-full object-cover cursor-pointer transition-opacity duration-200 ${slidesLoaded[current] ? "opacity-100" : "opacity-0"}`}
-        onClick={() => onClickIndex(current)}
-        loading="eager"
-        onLoad={() => setSlidesLoaded(prev => ({ ...prev, [current]: true }))}
-      />
-      {/* Navigation arrows */}
-      <button onClick={prev}
-        className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/40 flex items-center justify-center text-white hover:bg-black/60 transition-colors z-10">
-        <ChevronLeft className="h-4 w-4" />
-      </button>
-      <button onClick={next}
-        className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-black/40 flex items-center justify-center text-white hover:bg-black/60 transition-colors z-10">
-        <ChevronRight className="h-4 w-4" />
-      </button>
-      {/* Dot indicators */}
-      <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-1 z-10">
-        {images.map((_, i) => (
-          <button key={i} onClick={e => { e.stopPropagation(); setCurrent(i); }}
-            className={`rounded-full transition-all ${i === current ? "w-4 h-1.5 bg-white" : "w-1.5 h-1.5 bg-white/50"}`} />
-        ))}
+    </div>
+  );
+
+  if (images.length === 2) {
+    return (
+      <div className="grid grid-cols-2 gap-0.5 rounded-xl overflow-hidden" style={{ aspectRatio: "16/9" }}>
+        {shown.map((src, i) => cell(src, i, ""))}
       </div>
-      {/* Counter */}
-      <span className="absolute top-2 right-2 bg-black/50 text-white text-xs font-medium px-2 py-0.5 rounded-full z-10">
-        {current + 1}/{images.length}
-      </span>
+    );
+  }
+
+  if (images.length === 3) {
+    return (
+      <div className="grid gap-0.5 rounded-xl overflow-hidden" style={{ gridTemplateColumns: "2fr 1fr", aspectRatio: "16/9" }}>
+        {cell(shown[0], 0, "row-span-2")}
+        {cell(shown[1], 1)}
+        {cell(shown[2], 2)}
+      </div>
+    );
+  }
+
+  // 4+
+  return (
+    <div className="grid grid-cols-2 gap-0.5 rounded-xl overflow-hidden" style={{ aspectRatio: "1/1" }}>
+      {shown.map((src, i) => cell(src, i))}
     </div>
   );
 }

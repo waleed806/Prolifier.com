@@ -447,7 +447,7 @@ export default function Match() {
       .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
 
     setIntrosToday(c => c + 1);
-    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: "messages", actorId: user.id });
+    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: `message:${user.id}`, actorId: user.id });
 
     setSkippedProfiles(prev => prev.filter(p => p.id !== profile.id));
     toast({ title: "Intro sent! 🤝", description: `Message sent to ${profile.name}` });
@@ -483,7 +483,7 @@ export default function Match() {
       .upsert({ user_id: user.id, target_id: profile.id, action: "sent_intro" }, { onConflict: "user_id,target_id" });
 
     setIntrosToday(c => c + 1);
-    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: "messages", actorId: user.id });
+    createNotification({ userId: profile.id, type: "message", text: `${user.name} sent you a Match intro`, action: `message:${user.id}`, actorId: user.id });
 
     // Remove immediately from ranked + pool — profile exits discovery
     setRanked(prev => prev.filter(p => p.id !== profile.id));

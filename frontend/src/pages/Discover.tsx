@@ -336,7 +336,6 @@ export default function Discover() {
       .select("id", { count: "exact", head: true })
       .eq("receiver_id", user.id)
       .eq("status", "pending")
-      .eq("read", false)
       .then(({ count }: any) => setRequestCount(count ?? 0));
   }, [user.id]);
 

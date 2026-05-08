@@ -309,7 +309,18 @@ export default function Profile() {
   };
 
   const saveEdits = async () => {
-    if (!draftName.trim()) return;
+    if (!draftName.trim()) {
+      toast({ title: "Name is required", variant: "destructive" }); return;
+    }
+    if (!draftUsername.trim()) {
+      toast({ title: "Username is required", variant: "destructive" }); return;
+    }
+    if (!draftBio.trim()) {
+      toast({ title: "Bio is required", variant: "destructive" }); return;
+    }
+    if (!draftLocation.trim()) {
+      toast({ title: "Country is required", variant: "destructive" }); return;
+    }
     if (draftLocation.trim() && !LOCATIONS.includes(draftLocation.trim())) {
       toast({ title: "Please select a valid location from the list", variant: "destructive" }); return;
     }

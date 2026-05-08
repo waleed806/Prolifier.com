@@ -181,7 +181,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const syncProfile = async (userId: string, email: string, metadata?: Record<string, any>) => {
     const thisVersion = ++syncVersionRef.current;
-    console.log(`[UserContext] syncProfile start uid=${userId} v=${thisVersion}`);
+    // console.log(`[UserContext] syncProfile start uid=${userId} v=${thisVersion}`);
 
     // Guarantees user.id is always populated so "session && !user.id" never blocks the UI.
     // Called on any error path where we exit without processing a DB row.
