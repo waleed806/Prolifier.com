@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, Download } from "lucide-react";
 import { useMediaLoader } from "@/hooks/useMediaLoader";
 import { shouldAutoDownload } from "@/lib/mediaPrefs";
@@ -22,17 +22,35 @@ export function VideoMessage({
 }: VideoMessageProps) {
   const { state, objectUrl, progress, startDownload, cancelDownload } = useMediaLoader(url, url);
 
-  // Numeric ratio computed once — container NEVER changes size after this.
-  // Fallback: portrait 9/16 (most common phone video orientation).
-  const ratio = nativeWidth && nativeHeight ? nativeWidth / nativeHeight : 9 / 16;
+  // Start with stored dims if available; detect from actual video once objectUrl is ready.
+  const [ratio, setRatio] = useState<number>(
+    nativeWidth && nativeHeight ? nativeWidth / nativeHeight : 9 / 16
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const stateRef = useRef(state);
   const startRef = useRef(startDownload);
   const cancelRef = useRef(cancelDownload);
   useEffect(() => { stateRef.current = state; }, [state]);
   useEffect(() => { startRef.current = startDownload; }, [startDownload]);
   useEffect(() => { cancelRef.current = cancelDownload; }, [cancelDownload]);
+
+  // When objectUrl becomes available, probe the actual video dimensions.
+  // This corrects the aspect ratio for videos that had null stored dimensions.
+  useEffect(() => {
+    if (!objectUrl) return;
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => {
+      if (probe.videoWidth && probe.videoHeight) {
+        setRatio(probe.videoWidth / probe.videoHeight);
+      }
+      probe.src = "";
+    };
+    probe.src = objectUrl;
+    return () => { probe.src = ""; };
+  }, [objectUrl]);
 
   // Auto-download when scrolled into view; cancel if scrolled away.
   useEffect(() => {
@@ -57,8 +75,6 @@ export function VideoMessage({
     if (state === "idle" || state === "error") startDownload();
   };
 
-  // Single container — size is locked at mount and NEVER changes.
-  // Inner content swaps between overlay and video; container stays identical.
   return (
     <div
       ref={containerRef}
@@ -75,6 +91,7 @@ export function VideoMessage({
       {/* ── Loaded: video fills container exactly ── */}
       {state === "loaded" && objectUrl && (
         <video
+          ref={videoRef}
           src={objectUrl}
           controls
           controlsList={controlsList}

@@ -916,7 +916,7 @@ export default function Groups() {
       // then reverse to display oldest-first (bottom of chat).
       const { data: msgsDesc, error } = await (supabase as any)
         .from("group_messages")
-        .select("id, group_id, user_id, text, media_url, media_type, media_urls, created_at, edited, unsent, removed_by_admin, is_system, reply_to_id")
+        .select("id, group_id, user_id, text, media_url, media_type, media_urls, media_width, media_height, created_at, edited, unsent, removed_by_admin, is_system, reply_to_id")
         .eq("group_id", groupId)
         .order("created_at", { ascending: false })
         .limit(100);
@@ -945,6 +945,9 @@ export default function Groups() {
         text: row.text,
         media_url: row.media_url,
         media_type: row.media_type,
+        media_urls: row.media_urls ?? null,
+        media_width: row.media_width ?? null,
+        media_height: row.media_height ?? null,
         created_at: row.created_at,
         edited: row.edited ?? false,
         deleted: false,
@@ -1843,7 +1846,7 @@ export default function Groups() {
       // Fetch 50 messages up to and including the target timestamp
       const { data: msgsDesc, error } = await (supabase as any)
         .from("group_messages")
-        .select("id, group_id, user_id, text, media_url, media_type, media_urls, created_at, edited, unsent, removed_by_admin, is_system")
+        .select("id, group_id, user_id, text, media_url, media_type, media_urls, media_width, media_height, created_at, edited, unsent, removed_by_admin, is_system")
         .eq("group_id", activeGroup.id)
         .lte("created_at", createdAt)
         .order("created_at", { ascending: false })
@@ -1861,7 +1864,8 @@ export default function Groups() {
 
       const mapped: GroupMessage[] = msgs.map((row: any) => ({
         id: row.id, group_id: row.group_id, user_id: row.user_id,
-        text: row.text, media_url: row.media_url, media_type: row.media_type, media_urls: row.media_urls,
+        text: row.text, media_url: row.media_url, media_type: row.media_type, media_urls: row.media_urls ?? null,
+        media_width: row.media_width ?? null, media_height: row.media_height ?? null,
         created_at: row.created_at, edited: row.edited ?? false,
         deleted: false, unsent: row.unsent ?? false,
         removed_by_admin: row.removed_by_admin ?? false, is_system: row.is_system ?? false,
