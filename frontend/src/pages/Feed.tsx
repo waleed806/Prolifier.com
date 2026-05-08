@@ -450,12 +450,27 @@ function ImageCarousel({ images, onClickIndex }: { images: string[]; onClickInde
     );
   }
 
-  // 4+ images: 2×2 grid; height based on first-row image aspects
-  const a0 = get(0), a1 = get(1);
-  const containerAspect = Math.min(Math.max(a0 + a1, 1.0), 2.2);
+  // 4+ images: reuse the exact 3-image mosaic layout.
+  // Show images[0], [1], [2] — put "+N" overlay on the 3rd slot.
+  const hiddenCount = images.length - 3;
+  const a0 = get(0);
+  const rightEffective = Math.max(get(1), get(2)) / 2;
+  const total = a0 + rightEffective;
+  const containerAspect = Math.min(Math.max(total, 1.0), 2.2);
+  const rawLeftPct = (a0 / total) * 100;
+  const leftPct = Math.min(Math.max(rawLeftPct, 32), 68);
+  const rightPct = 100 - leftPct;
   return (
-    <div className="grid grid-cols-2 gap-0.5 rounded-xl overflow-hidden" style={{ aspectRatio: containerAspect }}>
-      {shown.map((src, i) => cell(src, i))}
+    <div className="grid gap-0.5 rounded-xl overflow-hidden"
+         style={{ gridTemplateColumns: `${leftPct.toFixed(2)}% ${rightPct.toFixed(2)}%`, aspectRatio: containerAspect }}>
+      {cell(images[0], 0, "row-span-2")}
+      {cell(images[1], 1)}
+      <div key={2} className="relative overflow-hidden bg-muted cursor-pointer group" onClick={() => onClickIndex(2)}>
+        <img src={images[2]} alt="photo 3" className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" loading="lazy" />
+        <div className="absolute inset-0 bg-black/50 flex items-center justify-center pointer-events-none">
+          <span className="text-white text-xl font-bold">+{hiddenCount}</span>
+        </div>
+      </div>
     </div>
   );
 }
