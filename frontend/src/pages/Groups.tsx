@@ -2189,7 +2189,7 @@ export default function Groups() {
 
     // Show all messages including unsent tombstones and system messages; skip truly empty ones
     const visible = messages.filter(m =>
-      m.is_system || m.unsent || m.text?.trim() || m.media_url
+      m.is_system || m.unsent || m.text?.trim() || m.media_url || (m.media_urls && m.media_urls.length > 0)
     );
 
     visible.forEach((m, idx) => {
