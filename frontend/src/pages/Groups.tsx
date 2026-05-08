@@ -3643,8 +3643,10 @@ export default function Groups() {
                         }
                         if (e.key === "Escape") { setMentionResults([]); setMentionQuery(""); return; }
                       }
-                      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(chatInput); }
-                      // Shift+Enter inserts newline naturally (default textarea behaviour)
+                      // Desktop only: Enter sends. On mobile Enter = newline (no Shift key available).
+                      const isMobile = window.matchMedia("(pointer: coarse)").matches;
+                      if (e.key === "Enter" && !e.shiftKey && !isMobile) { e.preventDefault(); sendMessage(chatInput); }
+                      // Shift+Enter (desktop) inserts newline naturally (default textarea behaviour)
                     }}
                     placeholder="Message here…"
                     className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none py-1 resize-none overflow-hidden leading-relaxed" />

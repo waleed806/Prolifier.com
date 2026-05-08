@@ -2095,11 +2095,13 @@ export default function Messages() {
                         }
                       }}
                       onKeyDown={e => {
-                        // Enter sends; Shift+Enter inserts a newline
-                        if (e.key === "Enter" && !e.shiftKey) {
+                        // Desktop only: Enter sends, Shift+Enter = newline.
+                        // On mobile (coarse pointer) Enter always inserts a newline
+                        // because there's no Shift key — user taps the Send button.
+                        const isMobile = window.matchMedia("(pointer: coarse)").matches;
+                        if (e.key === "Enter" && !e.shiftKey && !isMobile) {
                           e.preventDefault();
                           sendMessage(msg);
-                          // Reset height after send
                           e.currentTarget.style.height = "auto";
                         }
                       }}
