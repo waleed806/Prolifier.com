@@ -2282,7 +2282,7 @@ export default function Groups() {
         els.push(
           <div key={m.id} id={`msg-${m.id}`}
             onClick={selectable ? () => setReportSelectedMsgIds(prev => { const s = new Set(prev); isSelected ? s.delete(m.id) : s.add(m.id); return s; }) : undefined}
-            className={"flex items-end justify-end gap-2 group relative " + (isContinuation ? "mt-1" : "mt-5") + (isMentioned && !reportSelectionMode ? " -mx-1 px-1 rounded-xl bg-emerald-500/5" : "") + (selectable ? " cursor-pointer select-none -mx-2 px-2 rounded-xl transition-colors " + (isSelected ? "bg-primary/10" : "hover:bg-muted/60") : "") + (isCurrentSearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/10" : isAnySearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/5" : "")}>
+            className={"flex items-end justify-end gap-2 group relative select-none " + (isContinuation ? "mt-1" : "mt-5") + (isMentioned && !reportSelectionMode ? " -mx-1 px-1 rounded-xl bg-emerald-500/5" : "") + (selectable ? " cursor-pointer -mx-2 px-2 rounded-xl transition-colors " + (isSelected ? "bg-primary/10" : "hover:bg-muted/60") : "") + (isCurrentSearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/10" : isAnySearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/5" : "")}>
             {/* Selection checkbox — left side for own messages */}
             {selectable && (
               <div className={`h-5 w-5 rounded-full border-2 shrink-0 flex items-center justify-center transition-colors ${isSelected ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>
@@ -2333,7 +2333,7 @@ export default function Groups() {
                 <div className="relative group/bbl w-full flex flex-col items-end">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
                     <div className="rounded-2xl overflow-hidden bg-primary" style={{ width: 280 }}>
-                      <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: i < 0 ? 0 : i }); }} />
+                      <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); const idx = i < 0 ? 0 : i; setLbIdx(idx); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: idx }); }} />
                       {m.text && <p className="px-3 py-1.5 text-sm text-primary-foreground break-all">{m.text}</p>}
                     </div>
                   ) : m.media_type === "image" && (m.media_url || (m.media_urls && m.media_urls.length === 1)) ? (
@@ -2432,7 +2432,7 @@ export default function Groups() {
         els.push(
           <div key={m.id} id={`msg-${m.id}`}
             onClick={selectable ? () => setReportSelectedMsgIds(prev => { const s = new Set(prev); isSelected ? s.delete(m.id) : s.add(m.id); return s; }) : undefined}
-            className={"flex items-end gap-2 group relative " + (isContinuation ? "mt-1" : "mt-5") + (isMentioned && !reportSelectionMode ? " -mx-1 px-1 rounded-xl bg-emerald-500/5" : "") + (selectable ? " cursor-pointer select-none -mx-2 px-2 rounded-xl transition-colors " + (isSelected ? "bg-primary/10" : "hover:bg-muted/60") : "") + (isCurrentSearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/10" : isAnySearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/5" : "")}>
+            className={"flex items-end gap-2 group relative select-none " + (isContinuation ? "mt-1" : "mt-5") + (isMentioned && !reportSelectionMode ? " -mx-1 px-1 rounded-xl bg-emerald-500/5" : "") + (selectable ? " cursor-pointer -mx-2 px-2 rounded-xl transition-colors " + (isSelected ? "bg-primary/10" : "hover:bg-muted/60") : "") + (isCurrentSearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/10" : isAnySearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/5" : "")}>
             {/* Selection checkbox — before avatar for others' messages */}
             {selectable && (
               <div className={`h-5 w-5 rounded-full border-2 shrink-0 flex items-center justify-center mt-1.5 transition-colors ${isSelected ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>
@@ -2483,7 +2483,7 @@ export default function Groups() {
                 <div className="relative group/bbl">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
                     <div className="rounded-2xl overflow-hidden bg-muted border border-border/50" style={{ width: 280 }}>
-                      <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: i < 0 ? 0 : i }); }} />
+                      <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); const idx = i < 0 ? 0 : i; setLbIdx(idx); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: idx }); }} />
                       {m.text && <p className="px-3 py-1.5 text-sm text-foreground break-all">{m.text}</p>}
                     </div>
                   ) : m.media_type === "image" && (m.media_url || (m.media_urls && m.media_urls.length === 1)) ? (
@@ -3711,7 +3711,7 @@ export default function Groups() {
           const src = urls ? urls[cur] : lightbox.url;
           const goLb = (d: number) => setLbIdx(i => Math.max(0, Math.min(urls!.length - 1, i + d)));
           return (
-            <div ref={lightboxRef} className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black"
+            <div ref={lightboxRef} className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black select-none"
               onClick={() => setLightbox(null)}>
               <button onClick={() => setLightbox(null)}
                 className="absolute top-4 right-4 h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors z-20">
