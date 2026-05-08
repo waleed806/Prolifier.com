@@ -1562,13 +1562,13 @@ export default function Groups() {
   // ── File upload ──────────────────────────────────────────────────────────
   const uploadQueue = useUploadQueue();
 
-  // Resize image client-side before upload
-  const resizeImage = (file: File, maxW: number, maxH: number): Promise<File> =>
-    new Promise(resolve => {
+  // Resize image client-side before upload.
+  // Takes the already-created previewUrl (blob URL) so Safari/iOS File objects
+  // don't need to be re-read after the file input has been cleared.
+  const resizeImage = (existingBlobUrl: string, name: string, maxW: number, maxH: number): Promise<File> =>
+    new Promise((resolve, reject) => {
       const img = new window.Image();
-      const objUrl = URL.createObjectURL(file);
       img.onload = () => {
-        URL.revokeObjectURL(objUrl);
         let { width, height } = img;
         const ratio = Math.min(maxW / width, maxH / height, 1);
         width = Math.round(width * ratio);
@@ -1576,9 +1576,13 @@ export default function Groups() {
         const canvas = document.createElement("canvas");
         canvas.width = width; canvas.height = height;
         canvas.getContext("2d")!.drawImage(img, 0, 0, width, height);
-        canvas.toBlob(blob => resolve(new File([blob!], file.name, { type: "image/jpeg" })), "image/jpeg", 0.88);
+        canvas.toBlob(blob => {
+          if (!blob) { reject(new Error("Canvas toBlob failed")); return; }
+          resolve(new File([blob], name, { type: "image/jpeg" }));
+        }, "image/jpeg", 0.88);
       };
-      img.src = objUrl;
+      img.onerror = () => reject(new Error("Image failed to load for resize"));
+      img.src = existingBlobUrl;
     });
 
   // Called when user confirms send in the image modal
@@ -1603,7 +1607,13 @@ export default function Groups() {
     (async () => {
       try {
         // Get dims BEFORE adding optimistic message so container never shifts.
-        const imgDims = isSingle ? await getImageDimensions(items[0].file).catch(() => null) : null;
+        // Use the existing previewUrl (already created before input cleared) to read dims.
+        const imgDims = isSingle ? await new Promise<{ w: number; h: number } | null>(res => {
+          const img = new window.Image();
+          img.onload = () => res({ w: img.naturalWidth, h: img.naturalHeight });
+          img.onerror = () => res(null);
+          img.src = previewUrls[0];
+        }) : null;
         setMessages(prev => [...prev, {
           id: clientId, group_id: groupId, user_id: user.id,
           text: caption || null,
@@ -1618,10 +1628,10 @@ export default function Groups() {
           reply_to_id: null, reply_to_text: null, reply_to_author: null,
         }]);
         bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-        const uploaded = await Promise.all(items.map(async ({ file }, idx) => {
-          let fileToUpload = file;
-          if (quality === "480p") fileToUpload = await resizeImage(file, 854, 480);
-          if (quality === "720p") fileToUpload = await resizeImage(file, 1280, 720);
+        const uploaded = await Promise.all(items.map(async ({ file, previewUrl }, idx) => {
+          let fileToUpload: File = file;
+          if (quality === "480p") fileToUpload = await resizeImage(previewUrl, file.name, 854, 480);
+          if (quality === "720p") fileToUpload = await resizeImage(previewUrl, file.name, 1280, 720);
           const { url } = await uploadPostImage(fileToUpload, "chat", pct => {
             if (idx === 0) uploadQueue.updateJob(jobId, { progress: Math.round(pct / items.length) });
           });
@@ -1636,10 +1646,11 @@ export default function Groups() {
           socketSend({ clientId, groupId, text: caption || null, mediaUrl: null, mediaType: "image", mediaUrls: uploaded, replyToId: null });
         }
         uploadQueue.updateJob(jobId, { status: "done", progress: 100 });
-      } catch {
+      } catch (err: any) {
         previewUrls.forEach(u => URL.revokeObjectURL(u));
         setMessages(prev => prev.filter(m => m.id !== clientId));
         uploadQueue.updateJob(jobId, { status: "failed" });
+        toast({ title: "Failed to send image", description: err?.message ?? "Please try again.", variant: "destructive" });
       }
     })();
   };
