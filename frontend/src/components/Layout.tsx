@@ -426,9 +426,9 @@ export default function Layout({ children }: { children: ReactNode }) {
 
       {/* ── Desktop Sidebar ── */}
       <aside className="hidden md:flex flex-col w-64 border-r border-border bg-card fixed h-screen z-30">
-        <Link to="/feed" className="flex items-center gap-2 px-6 py-5 border-b border-border">
+        <Link to="/feed" className="flex items-center gap-1 px-6 py-5 border-b border-border">
           <img src="/Prolifier-Logo.png" className="h-9 w-9 object-contain shrink-0" alt="Prolifier" />
-          <span className="font-display text-xl font-bold text-foreground">Prolifier</span>
+          <span className="font-display text-xl font-bold text-foreground -ml-0.5">Prolifier</span>
         </Link>
 
         <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
@@ -522,9 +522,9 @@ export default function Layout({ children }: { children: ReactNode }) {
           className="md:hidden sticky top-0 z-20 bg-background/90 backdrop-blur-md border-b border-border px-4 flex items-center justify-between"
           style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))", paddingBottom: "0.75rem" }}
         >
-          <Link to="/feed" className="flex items-center gap-1.5">
+          <Link to="/feed" className="flex items-center gap-1">
             <img src="/Prolifier-Logo.png" className="h-8 w-8 object-contain shrink-0" alt="Prolifier" />
-            <span className="font-display text-lg font-bold">Prolifier</span>
+            <span className="font-display text-lg font-bold -ml-0.5">Prolifier</span>
           </Link>
 
           <div className="flex items-center gap-2">

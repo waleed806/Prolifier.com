@@ -2324,7 +2324,7 @@ export default function Groups() {
                         <div className="relative group/vid">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
-                            className="absolute bottom-2 right-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
+                            className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">
                             <Maximize2 className="h-3.5 w-3.5" />
                           </button>
@@ -2474,7 +2474,7 @@ export default function Groups() {
                         <div className="relative group/vid">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
-                            className="absolute bottom-2 right-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
+                            className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">
                             <Maximize2 className="h-3.5 w-3.5" />
                           </button>

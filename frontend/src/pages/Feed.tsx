@@ -171,7 +171,7 @@ function SmartVideo({ src, className }: { src: string; className?: string }) {
           />
           <button
             onClick={handleFullscreen}
-            className="absolute bottom-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
+            className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
           >
             <Maximize2 className="h-4 w-4" />
           </button>
@@ -199,7 +199,7 @@ function SmartVideo({ src, className }: { src: string; className?: string }) {
         />
         <button
           onClick={handleFullscreen}
-          className="absolute bottom-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
+          className="absolute top-2 right-2 h-8 w-8 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity z-10"
         >
           <Maximize2 className="h-4 w-4" />
         </button>
