@@ -574,19 +574,16 @@ export default function Layout({ children }: { children: ReactNode }) {
                 key={to}
                 to={to}
                 onClick={() => clearBadge(to)}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 text-xs transition-colors min-w-0 ${
+                className={`relative flex items-center justify-center px-4 py-2 transition-colors ${
                   active ? "text-primary" : "text-muted-foreground"
                 }`}
               >
-                <div className="relative">
-                  <Icon className={`h-5 w-5 transition-transform duration-150 ${active ? "scale-110" : ""}`} />
-                  {badge > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
-                      {badge > 99 ? "99+" : badge}
-                    </span>
-                  )}
-                </div>
-                <span className={`${active ? "font-medium" : ""}`}>{label}</span>
+                <Icon className={`h-6 w-6 transition-transform duration-150 ${active ? "scale-110" : ""}`} />
+                {badge > 0 && (
+                  <span className="absolute top-0.5 right-1.5 h-4 min-w-4 px-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                )}
               </Link>
             );
           };
