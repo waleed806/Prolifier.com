@@ -222,8 +222,13 @@ export default function Settings() {
       const [hist, devs] = await Promise.all([getLoginHistory(), getDevices()]);
       setLoginHistory(hist);
       setDevices(devs);
-      // Most recent login = current session's device hash
-      if (hist.length > 0) setCurrentDeviceHash(hist[0].device_hash);
+      // Use the hash stored by trackLogin() at session start — this is the only
+      // reliable way to identify the current device. hist[0] is the most recent
+      // login which may be from a DIFFERENT device (e.g. phone logged in last).
+      const storedHash = sessionStorage.getItem("prolifier_device_hash");
+      if (storedHash) {
+        setCurrentDeviceHash(storedHash);
+      }
     } catch { /* ignore */ } finally { setActivityLoading(false); }
   }, []);
 
@@ -261,8 +266,11 @@ export default function Settings() {
     } catch {
       toast({ title: "Failed to sign out other devices", variant: "destructive" });
     } finally {
-      sessionStorage.removeItem("prolifier_signing_out_others");
       setLoggingOutOthers(false);
+      // Delay guard removal — the socket event arrives via WebSocket AFTER the HTTP
+      // response resolves, so removing immediately in finally() creates a race where
+      // the guard is gone before force:logout is processed on this socket.
+      setTimeout(() => sessionStorage.removeItem("prolifier_signing_out_others"), 3000);
     }
   };
 
@@ -884,7 +892,7 @@ export default function Settings() {
                 </div>
               ) : (
                 loginHistory.map((entry, idx) => {
-                  const isCurrent = idx === 0 || entry.device_hash === currentDeviceHash;
+                  const isCurrent = !!currentDeviceHash && entry.device_hash === currentDeviceHash;
                   const isMobile  = entry.device_type === "mobile" || entry.device_type === "tablet";
                   const location  = [entry.city, entry.country].filter(Boolean).join(", ");
                   const when      = fmtLoginTime(entry.created_at);

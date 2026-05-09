@@ -149,7 +149,11 @@ export default function Onboarding() {
 
         setFailedAttempts(0);
         toast({ title: "Welcome back!" });
-        trackLogin().catch(() => {});
+        trackLogin().then(data => {
+          if (data?.deviceHash) {
+            try { sessionStorage.setItem("prolifier_device_hash", data.deviceHash); } catch { /* ignore */ }
+          }
+        }).catch(() => {});
         sessionStorage.setItem("prolifier_login_tracked", "1"); // prevent duplicate from UserContext
         navigate("/");
       }

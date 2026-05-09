@@ -48,9 +48,11 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   const ua     = req.headers["user-agent"] ?? "";
   // x-forwarded-for may be a comma-separated list; take the first (client) IP
   const rawIp  = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ?? req.ip ?? "unknown";
+  // Normalize IPv6-mapped IPv4 (e.g. ::ffff:1.2.3.4 → 1.2.3.4) so GeoIP works
+  const ip     = rawIp.replace(/^::ffff:/i, "");
 
   const { browser, os, deviceType } = parseUA(ua);
-  const deviceHash = deviceFingerprint(ua, os, browser, rawIp);
+  const deviceHash = deviceFingerprint(ua, os, browser, ip);
 
   // Upsert device — update last_seen on conflict
   const { data: existing } = await supabaseAdmin
@@ -78,7 +80,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
     deviceId = inserted?.id ?? null;
   }
 
-  const geo = await geoLookup(rawIp);
+  const geo = await geoLookup(ip);
 
   const { data: histRow } = await supabaseAdmin
     .from("login_history")
@@ -86,7 +88,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
       user_id:       userId,
       device_id:     deviceId,
       device_hash:   deviceHash,
-      ip_address:    rawIp,
+      ip_address:    ip,
       country:       geo.country,
       city:          geo.city,
       browser,
@@ -106,12 +108,13 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
     deviceHash,
     country:      geo.country,
     city:         geo.city,
-    ipAddress:    rawIp,
+    ipAddress:    ip,
     createdAt:    histRow?.created_at ?? new Date().toISOString(),
     isNewDevice,
   });
 
-  res.json({ success: true, data: null });
+  // Return deviceHash so the frontend can identify "This device" without heuristics
+  res.json({ success: true, data: { deviceHash } });
 }
 
 // ── GET /api/login-history/devices ────────────────────────────────────────────

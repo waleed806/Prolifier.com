@@ -339,10 +339,16 @@ export function UserProvider({ children }: { children: ReactNode }) {
       setSession(s);
       setAuthUser(s.user);
 
-      // Track login once per browser session (sessionStorage clears on tab close)
+      // Track login once per browser session (sessionStorage clears on tab close).
+      // Store the returned deviceHash so Settings can correctly identify "This device"
+      // without relying on the most-recent-login heuristic which breaks on multi-device use.
       if (!sessionStorage.getItem("prolifier_login_tracked")) {
         sessionStorage.setItem("prolifier_login_tracked", "1");
-        trackLogin().catch(() => {});
+        trackLogin().then(data => {
+          if (data?.deviceHash) {
+            try { sessionStorage.setItem("prolifier_device_hash", data.deviceHash); } catch { /* ignore */ }
+          }
+        }).catch(() => {});
       }
 
       // Load blocked IDs from storage (sync — no DB call)

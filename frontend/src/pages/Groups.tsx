@@ -606,6 +606,9 @@ export default function Groups() {
 
     // New message from another user via Socket.IO
     onMessage: useCallback((msg) => {
+      // Never count own messages — broadcastFromDb sends message:new to all room
+      // members including the sender, so we must explicitly filter them out.
+      if (msg.user_id === user.id) return;
       // O(1) dedup — skip if we already have this ID (own ack path, or CDC beat us)
       if (knownMsgIdsRef.current.has(msg.id)) return;
       knownMsgIdsRef.current.add(msg.id);
@@ -709,6 +712,14 @@ export default function Groups() {
           const userIds = [...existing, reactorId];
           return { ...prev, [messageId]: { ...msg, [emoji]: { count: userIds.length, userIds } } };
         }
+      });
+    }, []),
+
+    // Server-confirmed read receipt — zero out the badge for that group
+    onUnreadUpdate: useCallback((groupId: string, count: number) => {
+      setUnreadCounts(prev => {
+        if ((prev[groupId] ?? 0) === count) return prev;
+        return { ...prev, [groupId]: count };
       });
     }, []),
   });
@@ -3309,6 +3320,7 @@ export default function Groups() {
                 setReportType("");
                 return;
               }
+              if (activeGroup) { markRead(activeGroup.id); try { localStorage.setItem(`prf_read_${user.id}_${activeGroup.id}`, new Date().toISOString()); } catch { /* ignore */ } setUnreadCounts(prev => ({ ...prev, [activeGroup.id]: 0 })); }
               viewRef.current = "list"; activeGroupIdRef.current = undefined; setView("list"); setMsgMenuId(null); setEditingMsgId(null);
             }}
               className="text-muted-foreground hover:text-foreground transition-colors">

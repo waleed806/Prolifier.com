@@ -48,6 +48,8 @@ export interface UseGroupSocketOptions {
   onTypingStop: (groupId: string, userId: string) => void;
   /** Called when a reaction is added/removed by another user */
   onReaction?: (payload: { messageId: string; groupId: string; emoji: string; userId: string; action: "added" | "removed" }) => void;
+  /** Called when server confirms unread count for a group (e.g. after group:read) */
+  onUnreadUpdate?: (groupId: string, count: number) => void;
 }
 
 export interface UseGroupSocketReturn {
@@ -116,6 +118,7 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
     const onTypingStart = ({ groupId, userId, userName }: { groupId: string; userId: string; userName: string }) => cbRef.current.onTypingStart(groupId, userId, userName);
     const onTypingStop = ({ groupId, userId }: { groupId: string; userId: string }) => cbRef.current.onTypingStop(groupId, userId);
     const onMessageReaction = (payload: Parameters<NonNullable<typeof cbRef.current.onReaction>>[0]) => cbRef.current.onReaction?.(payload);
+    const onUnreadUpdate = ({ groupId, count }: { groupId: string; count: number }) => cbRef.current.onUnreadUpdate?.(groupId, count);
 
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
@@ -128,6 +131,7 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
     socket.on("typing:start", onTypingStart);
     socket.on("typing:stop", onTypingStop);
     socket.on("message:reaction", onMessageReaction);
+    socket.on("unread:update", onUnreadUpdate);
 
     if (!socket.connected) socket.connect();
 
@@ -143,6 +147,7 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
       socket.off("typing:start", onTypingStart);
       socket.off("typing:stop", onTypingStop);
       socket.off("message:reaction", onMessageReaction);
+      socket.off("unread:update", onUnreadUpdate);
     };
   }, [token]);
 

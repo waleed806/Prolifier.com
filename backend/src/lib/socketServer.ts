@@ -277,6 +277,8 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         .from("group_last_read")
         .upsert({ user_id: userId, group_id: groupId, last_read_at: now }, { onConflict: "user_id,group_id" })
         .then(() => {});
+      // Confirm to the client that this group's unread count is now 0
+      socket.emit("unread:update", { groupId, count: 0 });
     });
 
     // ── typing:start / typing:stop ─────────────────────────────────────────
