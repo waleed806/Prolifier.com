@@ -7,7 +7,10 @@ import { apiGet, apiPost, apiPatch, apiDelete } from "./client";
 // ── Feed ─────────────────────────────────────────────────────────────────────
 
 export const getFeed = (cursor?: string) =>
-  apiGet<{ posts: any[]; collabs: any[]; hasMore?: boolean }>(`/api/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+  apiGet<{ posts: any[]; collabs: any[]; hasMore?: boolean; nextCursor?: string | null }>(`/api/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+
+export const recordImpressions = (postIds: string[]) =>
+  apiPost("/api/feed/impressions", { postIds }).catch(() => {});
 
 // ── Posts ─────────────────────────────────────────────────────────────────────
 
