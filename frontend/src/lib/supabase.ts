@@ -28,12 +28,15 @@ function fetchWithTimeout(
 ): Promise<Response> {
   const controller = new AbortController();
 
-  // Don't apply timeout to realtime WebSocket upgrades
+  // Don't apply timeout to realtime WebSocket upgrades or auth token requests.
+  // Auth requests (/auth/v1/token, /auth/v1/user) must not be aborted early —
+  // a 10-second timeout on a slow network kills the autoRefreshToken background
+  // call, which causes Supabase to emit SIGNED_OUT and log the user out randomly.
   const urlStr = url.toString();
-  const isRealtime =
-    urlStr.includes("/realtime/") || urlStr.includes("websocket");
+  const isRealtime = urlStr.includes("/realtime/") || urlStr.includes("websocket");
+  const isAuth = urlStr.includes("/auth/v1/");
 
-  if (isRealtime) {
+  if (isRealtime || isAuth) {
     return fetch(url, options);
   }
 
@@ -51,7 +54,12 @@ function fetchWithTimeout(
 
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
-    autoRefreshToken: true,
+    // autoRefreshToken disabled: client.ts getToken() proactively refreshes at T-300s
+    // (5 min before expiry), which is earlier than Supabase's internal T-60s timer.
+    // Having both fire concurrently risks two simultaneous refreshSession() calls with
+    // the same refresh token, triggering Supabase's reuse-detection and revoking all
+    // sessions. Our deduped forceRefreshToken() handles everything.
+    autoRefreshToken: false,
     persistSession: true,
     detectSessionInUrl: true,
     flowType: "implicit",

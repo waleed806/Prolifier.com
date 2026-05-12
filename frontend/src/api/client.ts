@@ -73,6 +73,21 @@ async function forceRefreshToken(): Promise<string | null> {
   return _refreshPromise;
 }
 
+// Background token keepalive — safety net for idle users who aren't making API
+// calls (e.g. reading realtime messages). autoRefreshToken is disabled on the
+// Supabase client to prevent concurrent refresh races, so we poll here instead.
+// Runs every 4 minutes; refreshes if the token expires within the next 5 minutes.
+if (typeof window !== "undefined") {
+  setInterval(async () => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;
+    const secsLeft = (data.session.expires_at ?? 0) - Math.floor(Date.now() / 1000);
+    if (secsLeft < 300) {
+      forceRefreshToken().catch(() => {});
+    }
+  }, 4 * 60 * 1000); // every 4 minutes
+}
+
 /**
  * Returns true for AbortErrors — either from our timeout or from navigation-away.
  * Use this in catch blocks to avoid showing a toast for benign cancellations.
