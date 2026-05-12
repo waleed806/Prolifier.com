@@ -9,6 +9,8 @@ export interface DeviceEntry {
   device_name: string | null;
   last_ip_address: string | null;
   is_trusted: boolean;
+  signed_out: boolean;
+  last_logout_at: string | null;
   first_seen: string;
   last_seen: string;
 }
@@ -41,4 +43,4 @@ export const trackLogin      = (deviceId: string): Promise<{ deviceHash: string 
 export const getDevices      = (): Promise<DeviceEntry[]>  => apiGet("/api/login-history/devices");
 export const getLoginHistory = (): Promise<LoginEntry[]>   => apiGet("/api/login-history/history");
 export const signOutDevice   = (targetDeviceId: string, socketId: string): Promise<void> => apiPost("/api/login-history/sign-out-device", { targetDeviceId, socketId });
-export const signOutOthers   = (socketId: string): Promise<void> => apiPost("/api/login-history/sign-out-others", { socketId });
+export const signOutOthers   = (socketId: string, deviceId: string): Promise<void> => apiPost("/api/login-history/sign-out-others", { socketId, deviceId });

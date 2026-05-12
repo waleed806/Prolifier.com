@@ -53,20 +53,22 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
 
   if (exact) {
     deviceDbId = exact.id;
+    // Core: always update last_seen; also reset signed_out if they're logging back in
     await supabaseAdmin
       .from("user_devices")
       .update({ last_seen: now, browser, os, device_type: deviceType })
       .eq("id", exact.id);
+    // Extended: device_name, last_ip_address, reset signed_out status — fire-and-forget
     supabaseAdmin
       .from("user_devices")
-      .update({ device_name: primaryLabel, last_ip_address: ip })
+      .update({ device_name: primaryLabel, last_ip_address: ip, signed_out: false, last_logout_at: null })
       .eq("id", exact.id)
       .then(() => {}, () => {});
 
   } else {
-    // ── Step 2: Genuinely new device — always insert, never steal another row ──
-    // Soft-matching removed: it overwrote other users' device entries when two
-    // people shared the same account on similar devices.
+    // ── Step 2: New device — always insert a fresh row ────────────────────────
+    // No soft-matching: it caused cross-user contamination when two people shared
+    // the same account on similar browser/OS combinations.
     isNewDevice = true;
     const { data: inserted } = await supabaseAdmin
       .from("user_devices")
@@ -77,7 +79,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
     if (deviceDbId) {
       supabaseAdmin
         .from("user_devices")
-        .update({ device_name: primaryLabel, last_ip_address: ip, is_trusted: false })
+        .update({ device_name: primaryLabel, last_ip_address: ip, is_trusted: false, signed_out: false })
         .eq("id", deviceDbId)
         .then(() => {}, () => {});
     }
@@ -109,12 +111,18 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   const createdAt = histRow?.created_at ?? now;
 
   // ── Notification panel entry ───────────────────────────────────────────────
-  // Insert a persistent notification so the user can review it in the notifications panel.
   const notifText    = isNewDevice ? `New device: ${primaryLabel}` : `Sign-in on ${primaryLabel}`;
   const notifSubtext = ip && ip !== "unknown" ? `${browser} · ${ip}` : browser;
   supabaseAdmin
     .from("notifications")
-    .insert({ user_id: userId, type: "login", text: notifText, subtext: notifSubtext, read: false })
+    .insert({
+      user_id: userId,
+      type:    "login",
+      text:    notifText,
+      subtext: notifSubtext,
+      action:  "settings:login-activity",
+      read:    false,
+    })
     .select("*")
     .single()
     .then(({ data: notif }) => {
@@ -134,10 +142,12 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
     isNewDevice,
   });
 
-  // Security alert — fires on every login to all open sessions.
-  // The signing-in tab suppresses it via sessionStorage guard.
+  // Security alert — fired to ALL open sessions for this user.
+  // Includes deviceHash so each receiving session can suppress it if it's their own device.
+  // The signing-in tab also suppresses via prolifier_login_tracked_new_device sessionStorage guard.
   emitToUser(userId, "security:login", {
-    deviceName: primaryLabel,
+    deviceHash:  deviceId,
+    deviceName:  primaryLabel,
     ip,
     isNewDevice,
     createdAt,
@@ -150,15 +160,26 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
 export async function getDevices(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user.id;
 
+  // Try with all extended columns including migration-054 and migration-055 additions
   let data: any[] | null;
   let error: any;
   ({ data, error } = await supabaseAdmin
     .from("user_devices")
-    .select("id, device_hash, browser, os, device_type, device_name, last_ip_address, is_trusted, first_seen, last_seen")
+    .select("id, device_hash, browser, os, device_type, device_name, last_ip_address, is_trusted, signed_out, last_logout_at, first_seen, last_seen")
     .eq("user_id", userId)
     .order("last_seen", { ascending: false }));
 
   if (error) {
+    // Try without migration-055 columns (signed_out, last_logout_at)
+    ({ data, error } = await supabaseAdmin
+      .from("user_devices")
+      .select("id, device_hash, browser, os, device_type, device_name, last_ip_address, is_trusted, first_seen, last_seen")
+      .eq("user_id", userId)
+      .order("last_seen", { ascending: false }));
+  }
+
+  if (error) {
+    // Final fallback: base columns only (migration-054 not applied)
     ({ data, error } = await supabaseAdmin
       .from("user_devices")
       .select("id, device_hash, browser, os, device_type, first_seen, last_seen")
@@ -209,6 +230,19 @@ export async function signOutDevice(req: AuthRequest, res: Response): Promise<vo
     return;
   }
 
+  // Mark the device as signed out in the DB — fire-and-forget (migration-055 columns)
+  const logoutAt = new Date().toISOString();
+  supabaseAdmin
+    .from("user_devices")
+    .update({ signed_out: true, last_logout_at: logoutAt })
+    .eq("user_id", userId)
+    .eq("device_hash", targetDeviceId)
+    .then(() => {}, () => {});
+
+  // Notify all open sessions so the device list refreshes in realtime
+  emitToUser(userId, "device:signed_out", { deviceHash: targetDeviceId });
+
+  // Tell the target device to actually log out
   const payload = { targetDeviceId };
   if (socketId) {
     emitToUserExcept(userId, socketId, "force:logout", payload);
@@ -222,12 +256,21 @@ export async function signOutDevice(req: AuthRequest, res: Response): Promise<vo
 // ── POST /api/login-history/sign-out-others ───────────────────────────────────
 export async function signOutOthers(req: AuthRequest, res: Response): Promise<void> {
   const userId    = req.user.id;
-  const socketId: string = (req.body as any)?.socketId ?? "";
+  const socketId: string  = (req.body as any)?.socketId  ?? "";
+  const myDeviceId: string = (req.body as any)?.deviceId ?? "";
   const jwt = (req.headers.authorization as string)?.replace(/^Bearer\s+/i, "") ?? "";
 
   if (jwt) {
     try { await supabaseAdmin.auth.admin.signOut(jwt, "others"); } catch { /* best-effort */ }
   }
+
+  // Mark all other devices as signed out in the DB
+  supabaseAdmin
+    .from("user_devices")
+    .update({ signed_out: true, last_logout_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .neq("device_hash", myDeviceId || "___none___")
+    .then(() => {}, () => {});
 
   if (socketId) {
     emitToUserExcept(userId, socketId, "force:logout", undefined);

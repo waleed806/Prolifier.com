@@ -515,10 +515,11 @@ export function UserProvider({ children }: { children: ReactNode }) {
     const handler = (payload?: { targetDeviceId?: string }) => {
       // Ignore if this tab initiated the sign-out (sign-out-others path)
       if (sessionStorage.getItem("prolifier_signing_out_others")) return;
-      // Targeted per-device logout — only act if we are the intended device
+      // Targeted per-device logout — only act if this is the intended device.
+      // If myDeviceId is missing from localStorage, skip to prevent accidental self-logout.
       if (payload?.targetDeviceId) {
         const myDeviceId = localStorage.getItem("prolifier_device_id");
-        if (payload.targetDeviceId !== myDeviceId) return;
+        if (!myDeviceId || payload.targetDeviceId !== myDeviceId) return;
       }
       supabase.auth.signOut().then(() => {
         setUser(DEFAULT_USER);
@@ -533,18 +534,33 @@ export function UserProvider({ children }: { children: ReactNode }) {
     return () => { socket.off("force:logout" as any, handler); };
   }, [session?.access_token]);
 
-  // Security alert — show toast when a new device signs into this account
+  // Security alert — show toast when another device signs into this account.
+  // Suppressed if the login came from THIS device (same localStorage UUID).
   useEffect(() => {
     if (!session?.access_token) return;
     const socket = getSharedSocket(session.access_token);
-    const handler = (event: { deviceName: string; ip: string; isNewDevice: boolean }) => {
-      // Suppress the toast on the tab that just performed this login
+    const handler = (event: { deviceHash: string; deviceName: string; ip: string; isNewDevice: boolean }) => {
+      // Suppress on the signing-in tab itself
       if (sessionStorage.getItem("prolifier_login_tracked_new_device")) return;
-      toast({
-        title: event.isNewDevice ? `New device signed in: ${event.deviceName}` : `Sign-in: ${event.deviceName}`,
-        description: event.ip && event.ip !== "unknown" ? `IP: ${event.ip}` : undefined,
-        duration: 8000,
-      });
+      // Suppress on all other tabs on the SAME physical device
+      const myDeviceId = localStorage.getItem("prolifier_device_id");
+      if (myDeviceId && event.deviceHash === myDeviceId) return;
+      // Show appropriate toast based on whether it's a genuinely new device
+      const ipDesc = event.ip && event.ip !== "unknown" ? `IP: ${event.ip}` : undefined;
+      if (event.isNewDevice) {
+        toast({
+          title: `New device signed in: ${event.deviceName}`,
+          description: ipDesc,
+          duration: 10000,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: `Sign-in detected: ${event.deviceName}`,
+          description: ipDesc,
+          duration: 6000,
+        });
+      }
     };
     socket.on("security:login" as any, handler);
     return () => { socket.off("security:login" as any, handler); };

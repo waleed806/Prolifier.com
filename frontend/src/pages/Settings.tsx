@@ -233,19 +233,41 @@ export default function Settings() {
     loadActivity();
   }, [showLoginActivity, loadActivity]);
 
-  // Realtime: new login pushed via Socket.IO — refresh device list so last_seen updates live
+  // Allow external navigation (e.g. from Notifications page) to open the login activity panel
+  useEffect(() => {
+    const handler = () => setShowLoginActivity(true);
+    window.addEventListener("prolifier:open-login-activity", handler);
+    return () => window.removeEventListener("prolifier:open-login-activity", handler);
+  }, []);
+
+  // Realtime: update device list on login or sign-out events
   useEffect(() => {
     if (!showLoginActivity || !user.id) return;
     let cleanup = () => {};
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) return;
       const socket = getSharedSocket(session.access_token);
-      const handler = () => {
-        // Re-fetch devices so last_seen and any new device rows reflect immediately
+
+      // New login: refresh list so last_seen and new device rows appear
+      const onLogin = () => {
         getDevices().then(devs => setDevices(devs)).catch(() => {});
       };
-      socket.on("login:new" as any, handler);
-      cleanup = () => socket.off("login:new" as any, handler);
+
+      // Device signed out: mark it as signed_out in local state immediately (no refetch)
+      const onSignedOut = (payload: { deviceHash: string }) => {
+        setDevices(prev => prev.map(d =>
+          d.device_hash === payload.deviceHash
+            ? { ...d, signed_out: true, last_logout_at: new Date().toISOString() }
+            : d
+        ));
+      };
+
+      socket.on("login:new" as any, onLogin);
+      socket.on("device:signed_out" as any, onSignedOut);
+      cleanup = () => {
+        socket.off("login:new" as any, onLogin);
+        socket.off("device:signed_out" as any, onSignedOut);
+      };
     });
     return () => cleanup();
   }, [showLoginActivity, user.id]);
@@ -257,7 +279,8 @@ export default function Settings() {
     try {
       const { data: { session: s } } = await supabase.auth.getSession();
       const socketId = s ? (getSharedSocket(s.access_token).id ?? "") : "";
-      await signOutOthers(socketId);
+      const myDeviceId = getOrCreateDeviceId();
+      await signOutOthers(socketId, myDeviceId);
       toast({ title: "Signed out from all other devices" });
       setShowLoginActivity(false);
     } catch {
@@ -891,7 +914,7 @@ export default function Settings() {
               </div>
             </div>
 
-            {/* Body — one row per device, no duplicates */}
+            {/* Body — one row per device */}
             <div className="overflow-y-auto flex-1 px-4 py-3 space-y-2">
               {activityLoading ? (
                 <div className="flex items-center justify-center py-10">
@@ -903,39 +926,44 @@ export default function Settings() {
                   <p className="text-sm">No devices yet.</p>
                   <p className="text-xs mt-1">Sign-in activity will appear here.</p>
                 </div>
-              ) : (
-                devices.map((device) => {
+              ) : (() => {
+                const activeDevices   = devices.filter(d => !d.signed_out);
+                const signedOutDevices = devices.filter(d => d.signed_out);
+                const renderDevice = (device: typeof devices[0]) => {
                   const isCurrent    = !!currentDeviceHash && device.device_hash === currentDeviceHash;
+                  const isSignedOut  = !!device.signed_out;
                   const isMobile     = device.device_type === "mobile" || device.device_type === "tablet";
-                  const isNew        = !isCurrent && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
-                  const when         = fmtLoginTime(device.last_seen);
+                  const isNew        = !isCurrent && !isSignedOut && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
+                  const when         = isSignedOut && device.last_logout_at
+                    ? `Signed out ${fmtLoginTime(device.last_logout_at)}`
+                    : `Last active ${fmtLoginTime(device.last_seen)}`;
                   const isLoggingOut = loggingOutDevice === device.device_hash;
-                  // Primary: OS or device model (e.g. "Windows", "macOS", "iPhone")
-                  // Secondary: browser name (e.g. "Chrome", "Safari")
                   const osLabel      = device.os || "Unknown";
                   const browserLabel = device.browser || "";
                   const ip           = device.last_ip_address && device.last_ip_address !== "unknown" ? device.last_ip_address : "";
                   return (
                     <div key={device.id}
                       className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
-                        isCurrent
-                          ? "border-primary/30 bg-primary/5"
-                          : isNew
-                            ? "border-amber-500/30 bg-amber-500/5"
-                            : "border-border bg-card"
+                        isSignedOut
+                          ? "border-border/50 bg-muted/30 opacity-60"
+                          : isCurrent
+                            ? "border-primary/30 bg-primary/5"
+                            : isNew
+                              ? "border-amber-500/30 bg-amber-500/5"
+                              : "border-border bg-card"
                       }`}>
                       <div className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 ${
-                        isCurrent ? "bg-primary/10" : "bg-muted"
+                        isSignedOut ? "bg-muted" : isCurrent ? "bg-primary/10" : "bg-muted"
                       }`}>
                         {isMobile
-                          ? <Smartphone className={`h-4 w-4 ${isCurrent ? "text-primary" : "text-muted-foreground"}`} />
-                          : <Monitor    className={`h-4 w-4 ${isCurrent ? "text-primary" : "text-muted-foreground"}`} />
+                          ? <Smartphone className={`h-4 w-4 ${isCurrent && !isSignedOut ? "text-primary" : "text-muted-foreground"}`} />
+                          : <Monitor    className={`h-4 w-4 ${isCurrent && !isSignedOut ? "text-primary" : "text-muted-foreground"}`} />
                         }
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-medium text-foreground truncate">{osLabel}</p>
-                          {isCurrent && (
+                          <p className={`text-sm font-medium truncate ${isSignedOut ? "text-muted-foreground" : "text-foreground"}`}>{osLabel}</p>
+                          {isCurrent && !isSignedOut && (
                             <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0">
                               This device
                             </span>
@@ -945,12 +973,17 @@ export default function Settings() {
                               New device
                             </span>
                           )}
+                          {isSignedOut && (
+                            <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full shrink-0">
+                              Signed out
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          {browserLabel && <>{browserLabel} · </>}Last active {when}{ip ? <> · <span className="font-mono">{ip}</span></> : null}
+                          {browserLabel && <>{browserLabel} · </>}{when}{ip ? <> · <span className="font-mono">{ip}</span></> : null}
                         </p>
                       </div>
-                      {!isCurrent && (
+                      {!isCurrent && !isSignedOut && (
                         <button
                           onClick={() => handleSignOutDevice(device.device_hash)}
                           disabled={isLoggingOut}
@@ -961,8 +994,21 @@ export default function Settings() {
                       )}
                     </div>
                   );
-                })
-              )}
+                };
+                return (
+                  <>
+                    {activeDevices.map(renderDevice)}
+                    {signedOutDevices.length > 0 && (
+                      <>
+                        <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide px-1 pt-2">
+                          Previously signed in
+                        </p>
+                        {signedOutDevices.map(renderDevice)}
+                      </>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             {/* Footer */}

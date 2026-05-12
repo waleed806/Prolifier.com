@@ -121,6 +121,9 @@ export interface ServerToClientEvents {
 
   /** A new notification was created for this user */
   "notification:new": (notif: WsNotification) => void;
+
+  /** A device was signed out — all open sessions should refresh the device list */
+  "device:signed_out": (payload: { deviceHash: string }) => void;
 }
 
 // ── Shared data shapes ────────────────────────────────────────────────────────
@@ -195,6 +198,7 @@ export interface LoginEvent {
 }
 
 export interface SecurityLoginEvent {
+  deviceHash: string;
   deviceName: string;
   ip: string;
   isNewDevice: boolean;

@@ -197,6 +197,10 @@ export default function Notifications() {
       navigate("/messages");
     } else if (n.action === "groups") {
       navigate("/groups");
+    } else if (n.action === "settings:login-activity") {
+      navigate("/settings");
+      // Small delay so Settings page mounts before we ask it to open the panel
+      setTimeout(() => window.dispatchEvent(new Event("prolifier:open-login-activity")), 150);
     }
   };
 
@@ -206,6 +210,7 @@ export default function Notifications() {
     if (action.startsWith("profile:")) return "View";
     if (action.startsWith("group:") || action === "groups") return "Open";
     if (action.startsWith("post:") || action.startsWith("collab:") || action === "feed") return "View";
+    if (action === "settings:login-activity") return "View Activity";
     return "Open";
   };
 
