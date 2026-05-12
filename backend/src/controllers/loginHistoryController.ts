@@ -19,21 +19,13 @@ function extractIp(req: AuthRequest): string {
   const raw = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim()
     ?? req.ip
     ?? "unknown";
-  // Strip IPv6-mapped IPv4 prefix (e.g. ::ffff:1.2.3.4 → 1.2.3.4)
   return raw.replace(/^::ffff:/i, "");
 }
 
-/**
- * Mask middle two octets of an IPv4 address.
- * 49.204.17.21  → 49.xxx.xxx.21
- * 192.168.1.5   → 192.xxx.xxx.5
- * Unknown / IPv6 → returned as-is (no masking attempted)
- */
 function maskIp(ip: string): string {
   if (!ip || ip === "unknown") return "";
   const parts = ip.split(".");
   if (parts.length === 4) return `${parts[0]}.xxx.xxx.${parts[3]}`;
-  // IPv6 — show first segment only
   const seg = ip.split(":")[0];
   return seg ? `${seg}:…` : ip;
 }
@@ -59,10 +51,10 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   const masked     = maskIp(ip);
   const now        = new Date().toISOString();
 
-  // ── Step 1: Try exact match by stable localStorage UUID ────────────────────
+  // ── Step 1: Exact match by stable localStorage UUID ────────────────────────
   const { data: exact } = await supabaseAdmin
     .from("user_devices")
-    .select("id, device_hash")
+    .select("id")
     .eq("user_id", userId)
     .eq("device_hash", deviceId)
     .maybeSingle();
@@ -71,18 +63,27 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   let isNewDevice = false;
 
   if (exact) {
-    // Known device — just update activity metadata
+    deviceDbId = exact.id;
+    // Core update — ALWAYS works (no columns from migration 054).
+    // Keep this separate so last_seen is reliable even before migration runs.
     await supabaseAdmin
       .from("user_devices")
-      .update({ last_seen: now, browser, os, device_type: deviceType, device_name: deviceName, last_ip_address: ip })
+      .update({ last_seen: now, browser, os, device_type: deviceType })
       .eq("id", exact.id);
-    deviceDbId = exact.id;
+    // Extended update — requires migration 054 (device_name, last_ip_address).
+    // Fire-and-forget: silent fail before migration is applied.
+    supabaseAdmin
+      .from("user_devices")
+      .update({ device_name: deviceName, last_ip_address: ip })
+      .eq("id", exact.id)
+      .then(() => {}).catch(() => {});
+
   } else {
-    // ── Step 2: Soft match — same user/browser/OS, active within 7 days ──────
-    // Handles localStorage cleared, incognito, different browser profile on the
-    // same physical machine. Prevents "Chrome on Windows × 5" duplicate rows.
+    // ── Step 2: Soft match — same browser+OS, active within 7 days ───────────
+    // Recovers from localStorage cleared, incognito, or different browser profile
+    // on the same physical device. Prevents duplicate rows.
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: softMatch } = await supabaseAdmin
+    const { data: soft } = await supabaseAdmin
       .from("user_devices")
       .select("id")
       .eq("user_id", userId)
@@ -93,37 +94,42 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
       .limit(1)
       .maybeSingle();
 
-    if (softMatch) {
-      // Adopt the new localStorage UUID as the canonical hash for this device
-      // so future logins with the same UUID skip the soft-match entirely.
+    if (soft) {
+      deviceDbId = soft.id;
+      // Core update — adopt new UUID, update last_seen
       await supabaseAdmin
         .from("user_devices")
-        .update({ device_hash: deviceId, last_seen: now, browser, os, device_type: deviceType, device_name: deviceName, last_ip_address: ip })
-        .eq("id", softMatch.id);
-      deviceDbId = softMatch.id;
-      // Treat as known device — user hasn't actually changed machines
+        .update({ device_hash: deviceId, last_seen: now, browser, os, device_type: deviceType })
+        .eq("id", soft.id);
+      // Extended — fire-and-forget
+      supabaseAdmin
+        .from("user_devices")
+        .update({ device_name: deviceName, last_ip_address: ip })
+        .eq("id", soft.id)
+        .then(() => {}).catch(() => {});
+
     } else {
-      // ── Step 3: Genuinely new device ─────────────────────────────────────
+      // ── Step 3: Genuinely new device ───────────────────────────────────────
       isNewDevice = true;
+      // Core insert — no new columns
       const { data: inserted } = await supabaseAdmin
         .from("user_devices")
-        .insert({
-          user_id:          userId,
-          device_hash:      deviceId,
-          browser,
-          os,
-          device_type:      deviceType,
-          device_name:      deviceName,
-          last_ip_address:  ip,
-          is_trusted:       false,
-        })
+        .insert({ user_id: userId, device_hash: deviceId, browser, os, device_type: deviceType })
         .select("id")
         .single();
       deviceDbId = inserted?.id ?? null;
+      // Extended fields — fire-and-forget
+      if (deviceDbId) {
+        supabaseAdmin
+          .from("user_devices")
+          .update({ device_name: deviceName, last_ip_address: ip, is_trusted: false })
+          .eq("id", deviceDbId)
+          .then(() => {}).catch(() => {});
+      }
     }
   }
 
-  // ── Persist login event ────────────────────────────────────────────────────
+  // ── Core login_history insert — no new columns ─────────────────────────────
   const { data: histRow } = await supabaseAdmin
     .from("login_history")
     .insert({
@@ -133,15 +139,23 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
       browser,
       os,
       device_type:   deviceType,
-      ip_address:    ip,
       is_new_device: isNewDevice,
     })
     .select("id, created_at")
     .single();
 
+  // Extended: store ip_address on the history row — fire-and-forget
+  if (histRow?.id) {
+    supabaseAdmin
+      .from("login_history")
+      .update({ ip_address: ip })
+      .eq("id", histRow.id)
+      .then(() => {}).catch(() => {});
+  }
+
   const createdAt = histRow?.created_at ?? now;
 
-  // ── Realtime: notify all sessions about this login ─────────────────────────
+  // ── Realtime events ────────────────────────────────────────────────────────
   emitToUser(userId, "login:new", {
     id:          histRow?.id ?? "",
     browser,
@@ -154,8 +168,8 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
     isNewDevice,
   });
 
-  // Security alert — only for genuinely new devices, pushed to all OTHER sessions
-  // so existing devices show a toast: "New sign-in from Chrome on Windows"
+  // Security alert — only for genuinely new devices, fires to all open sessions.
+  // Each session checks if the deviceHash is its own and suppresses if so.
   if (isNewDevice) {
     emitToUser(userId, "security:login", {
       deviceName,
@@ -171,11 +185,22 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
 // ── GET /api/login-history/devices ────────────────────────────────────────────
 export async function getDevices(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user.id;
-  const { data, error } = await supabaseAdmin
+
+  // Try full select with migration-054 columns first
+  let { data, error } = await supabaseAdmin
     .from("user_devices")
     .select("id, device_hash, browser, os, device_type, device_name, last_ip_address, is_trusted, first_seen, last_seen")
     .eq("user_id", userId)
     .order("last_seen", { ascending: false });
+
+  if (error) {
+    // Migration 054 not applied yet — fall back to base columns only
+    ({ data, error } = await supabaseAdmin
+      .from("user_devices")
+      .select("id, device_hash, browser, os, device_type, first_seen, last_seen")
+      .eq("user_id", userId)
+      .order("last_seen", { ascending: false }));
+  }
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: data ?? [] });
@@ -187,12 +212,22 @@ export async function getLoginHistory(req: AuthRequest, res: Response): Promise<
   const limit  = Math.min(Number(req.query.limit ?? 50), 50);
   const offset = Number(req.query.offset ?? 0);
 
-  const { data, error } = await supabaseAdmin
+  let { data, error } = await supabaseAdmin
     .from("login_history")
     .select("id, device_hash, browser, os, device_type, ip_address, is_new_device, created_at")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
+
+  if (error) {
+    // Fallback without ip_address (migration 054 not yet applied)
+    ({ data, error } = await supabaseAdmin
+      .from("login_history")
+      .select("id, device_hash, browser, os, device_type, is_new_device, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + limit - 1));
+  }
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: data ?? [] });
