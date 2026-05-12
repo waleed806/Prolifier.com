@@ -17,7 +17,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
 import { supabase } from "@/lib/supabase";
 import { getSharedSocket } from "@/lib/socket";
-import { getDevices, signOutDevice, signOutOthers } from "@/api/loginHistory";
+import { getDevices, maskIp, signOutDevice, signOutOthers } from "@/api/loginHistory";
 import type { DeviceEntry } from "@/api/loginHistory";
 import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { deleteMyAccount, unblockUser } from "@/api/users";
@@ -905,12 +905,13 @@ export default function Settings() {
                 </div>
               ) : (
                 devices.map((device) => {
-                  const isCurrent = !!currentDeviceHash && device.device_hash === currentDeviceHash;
-                  const isMobile  = device.device_type === "mobile" || device.device_type === "tablet";
-                  // "New device" = first seen within the last 24 hours
-                  const isNew     = !isCurrent && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
-                  const when      = fmtLoginTime(device.last_seen);
+                  const isCurrent    = !!currentDeviceHash && device.device_hash === currentDeviceHash;
+                  const isMobile     = device.device_type === "mobile" || device.device_type === "tablet";
+                  const isNew        = !isCurrent && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
+                  const when         = fmtLoginTime(device.last_seen);
                   const isLoggingOut = loggingOutDevice === device.device_hash;
+                  const label        = device.device_name || `${device.browser} on ${device.os}`;
+                  const ip           = maskIp(device.last_ip_address);
                   return (
                     <div key={device.id}
                       className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
@@ -930,9 +931,7 @@ export default function Settings() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-medium text-foreground truncate">
-                            {device.browser} on {device.os}
-                          </p>
+                          <p className="text-sm font-medium text-foreground truncate">{label}</p>
                           {isCurrent && (
                             <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0">
                               This device
@@ -944,7 +943,9 @@ export default function Settings() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">Last active {when}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Last active {when}{ip ? <> · <span className="font-mono">{ip}</span></> : null}
+                        </p>
                       </div>
                       {!isCurrent && (
                         <button

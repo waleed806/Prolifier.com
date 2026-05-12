@@ -11,6 +11,7 @@ import { logger } from "@/lib/logger";
 import { setOnSuspended } from "@/api/client";
 import { trackLogin } from "@/api/loginHistory";
 import { getOrCreateDeviceId } from "@/lib/deviceId";
+import { toast } from "@/hooks/use-toast";
 import { removeGoogleIdentity } from "@/api/auth";
 import { getSharedSocket } from "@/lib/socket";
 
@@ -347,6 +348,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
         sessionStorage.setItem("prolifier_login_tracked", "1");
         const deviceId = getOrCreateDeviceId();
         try { sessionStorage.setItem("prolifier_device_hash", deviceId); } catch { /* ignore */ }
+        // Mark that this tab just performed the login so the security:login toast
+        // handler ignores the event on this tab (the user doesn't need to alert themselves).
+        sessionStorage.setItem("prolifier_login_tracked_new_device", "1");
+        setTimeout(() => { try { sessionStorage.removeItem("prolifier_login_tracked_new_device"); } catch { /* ignore */ } }, 10000);
         trackLogin(deviceId).catch(() => {});
       }
 
@@ -526,6 +531,31 @@ export function UserProvider({ children }: { children: ReactNode }) {
     };
     socket.on("force:logout" as any, handler);
     return () => { socket.off("force:logout" as any, handler); };
+  }, [session?.access_token]);
+
+  // Security alert — show toast when a new device signs into this account
+  useEffect(() => {
+    if (!session?.access_token) return;
+    const socket = getSharedSocket(session.access_token);
+    const handler = (event: { deviceName: string; maskedIp: string; isNewDevice: boolean }) => {
+      // Don't alert the device that just signed in — it already knows
+      // (security:login is emitted to ALL sessions; filter by own device)
+      // We can't exclude by socketId here since this is a passive listener,
+      // so we rely on the fact that this device's trackLogin just ran and
+      // sessionStorage still has prolifier_login_tracked = "1".
+      // A brand-new tab that JUST logged in has prolifier_login_tracked set
+      // within this same browser session — we skip the alert for that tab.
+      // Other already-open tabs don't have that marker from this same login event.
+      // Note: this is a best-effort UX guard, not a security control.
+      if (sessionStorage.getItem("prolifier_login_tracked_new_device")) return;
+      toast({
+        title: `New sign-in: ${event.deviceName}`,
+        description: event.maskedIp ? `IP: ${event.maskedIp}` : undefined,
+        duration: 8000,
+      });
+    };
+    socket.on("security:login" as any, handler);
+    return () => { socket.off("security:login" as any, handler); };
   }, [session?.access_token]);
 
   const updateUser = useCallback(async (patch: Partial<CurrentUser>) => {

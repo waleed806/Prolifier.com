@@ -106,6 +106,13 @@ export interface ServerToClientEvents {
   "login:new": (event: LoginEvent) => void;
 
   /**
+   * A new device just signed in — pushed to all OTHER already-open sessions as a
+   * security alert. Only fired when isNewDevice = true. Each receiver should show
+   * an in-app toast so the user knows about the new sign-in immediately.
+   */
+  "security:login": (event: SecurityLoginEvent) => void;
+
+  /**
    * Another session requested sign-out.
    * If `targetDeviceId` is present, only the device whose localStorage id matches
    * should log out. If absent, all other devices log out (sign-out-all path).
@@ -181,8 +188,17 @@ export interface LoginEvent {
   os: string;
   deviceType: string;
   deviceHash: string;
+  deviceName: string;
+  maskedIp: string;
   createdAt: string;
   isNewDevice: boolean;
+}
+
+export interface SecurityLoginEvent {
+  deviceName: string;
+  maskedIp: string;
+  isNewDevice: boolean;
+  createdAt: string;
 }
 
 export interface WsNotification {

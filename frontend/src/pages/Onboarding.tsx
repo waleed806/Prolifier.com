@@ -152,6 +152,8 @@ export default function Onboarding() {
         toast({ title: "Welcome back!" });
         const deviceId = getOrCreateDeviceId();
         try { sessionStorage.setItem("prolifier_device_hash", deviceId); } catch { /* ignore */ }
+        sessionStorage.setItem("prolifier_login_tracked_new_device", "1");
+        setTimeout(() => { try { sessionStorage.removeItem("prolifier_login_tracked_new_device"); } catch { /* ignore */ } }, 10000);
         trackLogin(deviceId).catch(() => {});
         sessionStorage.setItem("prolifier_login_tracked", "1"); // prevent duplicate from UserContext
         navigate("/");

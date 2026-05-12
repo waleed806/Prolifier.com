@@ -4,6 +4,8 @@ import { supabaseAdmin } from "../lib/supabase";
 import { emitToUser, emitToUserExcept } from "../lib/socketServer";
 import type { AuthRequest } from "../middleware/requireAuth";
 
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
 function parseUA(uaString: string) {
   const parser = new UAParser(uaString);
   const browser    = parser.getBrowser().name ?? "Unknown";
@@ -13,15 +15,39 @@ function parseUA(uaString: string) {
   return { browser, os, deviceType };
 }
 
+function extractIp(req: AuthRequest): string {
+  const raw = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim()
+    ?? req.ip
+    ?? "unknown";
+  // Strip IPv6-mapped IPv4 prefix (e.g. ::ffff:1.2.3.4 → 1.2.3.4)
+  return raw.replace(/^::ffff:/i, "");
+}
+
+/**
+ * Mask middle two octets of an IPv4 address.
+ * 49.204.17.21  → 49.xxx.xxx.21
+ * 192.168.1.5   → 192.xxx.xxx.5
+ * Unknown / IPv6 → returned as-is (no masking attempted)
+ */
+function maskIp(ip: string): string {
+  if (!ip || ip === "unknown") return "";
+  const parts = ip.split(".");
+  if (parts.length === 4) return `${parts[0]}.xxx.xxx.${parts[3]}`;
+  // IPv6 — show first segment only
+  const seg = ip.split(":")[0];
+  return seg ? `${seg}:…` : ip;
+}
+
+function deviceLabel(browser: string, os: string): string {
+  return `${browser} on ${os}`;
+}
+
 // ── POST /api/login-history/track ─────────────────────────────────────────────
-// Called by frontend immediately after a successful Supabase sign-in.
-// `deviceId` is a stable UUID generated once in localStorage on the client.
-// Using a client-generated ID eliminates false "new device" events caused by
-// IP/UA instability (DHCP reassignment, mobile networks, UA updates).
 export async function trackLogin(req: AuthRequest, res: Response): Promise<void> {
   const userId   = req.user.id;
   const ua       = req.headers["user-agent"] ?? "";
   const deviceId: string = (req.body as any)?.deviceId ?? "";
+  const ip       = extractIp(req);
 
   if (!deviceId) {
     res.status(400).json({ success: false, error: "deviceId required" });
@@ -29,33 +55,75 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   }
 
   const { browser, os, deviceType } = parseUA(ua);
+  const deviceName = deviceLabel(browser, os);
+  const masked     = maskIp(ip);
+  const now        = new Date().toISOString();
 
-  // Upsert device — one row per (user, deviceId) — update last_seen on revisit
-  const { data: existing } = await supabaseAdmin
+  // ── Step 1: Try exact match by stable localStorage UUID ────────────────────
+  const { data: exact } = await supabaseAdmin
     .from("user_devices")
-    .select("id")
+    .select("id, device_hash")
     .eq("user_id", userId)
     .eq("device_hash", deviceId)
     .maybeSingle();
 
-  const isNewDevice = !existing;
-
   let deviceDbId: string | null = null;
-  if (existing) {
+  let isNewDevice = false;
+
+  if (exact) {
+    // Known device — just update activity metadata
     await supabaseAdmin
       .from("user_devices")
-      .update({ last_seen: new Date().toISOString(), browser, os, device_type: deviceType })
-      .eq("id", existing.id);
-    deviceDbId = existing.id;
+      .update({ last_seen: now, browser, os, device_type: deviceType, device_name: deviceName, last_ip_address: ip })
+      .eq("id", exact.id);
+    deviceDbId = exact.id;
   } else {
-    const { data: inserted } = await supabaseAdmin
+    // ── Step 2: Soft match — same user/browser/OS, active within 7 days ──────
+    // Handles localStorage cleared, incognito, different browser profile on the
+    // same physical machine. Prevents "Chrome on Windows × 5" duplicate rows.
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: softMatch } = await supabaseAdmin
       .from("user_devices")
-      .insert({ user_id: userId, device_hash: deviceId, browser, os, device_type: deviceType })
       .select("id")
-      .single();
-    deviceDbId = inserted?.id ?? null;
+      .eq("user_id", userId)
+      .eq("browser", browser)
+      .eq("os", os)
+      .gte("last_seen", sevenDaysAgo)
+      .order("last_seen", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (softMatch) {
+      // Adopt the new localStorage UUID as the canonical hash for this device
+      // so future logins with the same UUID skip the soft-match entirely.
+      await supabaseAdmin
+        .from("user_devices")
+        .update({ device_hash: deviceId, last_seen: now, browser, os, device_type: deviceType, device_name: deviceName, last_ip_address: ip })
+        .eq("id", softMatch.id);
+      deviceDbId = softMatch.id;
+      // Treat as known device — user hasn't actually changed machines
+    } else {
+      // ── Step 3: Genuinely new device ─────────────────────────────────────
+      isNewDevice = true;
+      const { data: inserted } = await supabaseAdmin
+        .from("user_devices")
+        .insert({
+          user_id:          userId,
+          device_hash:      deviceId,
+          browser,
+          os,
+          device_type:      deviceType,
+          device_name:      deviceName,
+          last_ip_address:  ip,
+          is_trusted:       false,
+        })
+        .select("id")
+        .single();
+      deviceDbId = inserted?.id ?? null;
+    }
   }
 
+  // ── Persist login event ────────────────────────────────────────────────────
   const { data: histRow } = await supabaseAdmin
     .from("login_history")
     .insert({
@@ -65,21 +133,37 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
       browser,
       os,
       device_type:   deviceType,
+      ip_address:    ip,
       is_new_device: isNewDevice,
     })
     .select("id, created_at")
     .single();
 
-  // Push realtime event to every open session for this user
+  const createdAt = histRow?.created_at ?? now;
+
+  // ── Realtime: notify all sessions about this login ─────────────────────────
   emitToUser(userId, "login:new", {
     id:          histRow?.id ?? "",
     browser,
     os,
     deviceType,
     deviceHash:  deviceId,
-    createdAt:   histRow?.created_at ?? new Date().toISOString(),
+    deviceName,
+    maskedIp:    masked,
+    createdAt,
     isNewDevice,
   });
+
+  // Security alert — only for genuinely new devices, pushed to all OTHER sessions
+  // so existing devices show a toast: "New sign-in from Chrome on Windows"
+  if (isNewDevice) {
+    emitToUser(userId, "security:login", {
+      deviceName,
+      maskedIp: masked,
+      isNewDevice: true,
+      createdAt,
+    });
+  }
 
   res.json({ success: true, data: { deviceHash: deviceId } });
 }
@@ -89,7 +173,7 @@ export async function getDevices(req: AuthRequest, res: Response): Promise<void>
   const userId = req.user.id;
   const { data, error } = await supabaseAdmin
     .from("user_devices")
-    .select("id, device_hash, browser, os, device_type, first_seen, last_seen")
+    .select("id, device_hash, browser, os, device_type, device_name, last_ip_address, is_trusted, first_seen, last_seen")
     .eq("user_id", userId)
     .order("last_seen", { ascending: false });
 
@@ -105,7 +189,7 @@ export async function getLoginHistory(req: AuthRequest, res: Response): Promise<
 
   const { data, error } = await supabaseAdmin
     .from("login_history")
-    .select("id, device_hash, browser, os, device_type, is_new_device, created_at")
+    .select("id, device_hash, browser, os, device_type, ip_address, is_new_device, created_at")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
@@ -115,11 +199,6 @@ export async function getLoginHistory(req: AuthRequest, res: Response): Promise<
 }
 
 // ── POST /api/login-history/sign-out-device ───────────────────────────────────
-// Signs out ONE specific device by emitting force:logout with its deviceId.
-// The target device's handler checks its own localStorage deviceId and exits.
-// Note: Supabase does not expose per-session JWT revocation, so this relies
-// entirely on the real-time socket path. Offline devices cannot be force-logged
-// out server-side (the session token remains valid until expiry).
 export async function signOutDevice(req: AuthRequest, res: Response): Promise<void> {
   const userId         = req.user.id;
   const targetDeviceId: string = (req.body as any)?.targetDeviceId ?? "";
@@ -141,19 +220,15 @@ export async function signOutDevice(req: AuthRequest, res: Response): Promise<vo
 }
 
 // ── POST /api/login-history/sign-out-others ───────────────────────────────────
-// Invalidates all other Supabase sessions then pushes force:logout (no targetDeviceId)
-// so every other open tab/device signs out immediately.
 export async function signOutOthers(req: AuthRequest, res: Response): Promise<void> {
   const userId    = req.user.id;
   const socketId: string = (req.body as any)?.socketId ?? "";
   const jwt = (req.headers.authorization as string)?.replace(/^Bearer\s+/i, "") ?? "";
 
-  // Revoke all other Supabase sessions server-side
   if (jwt) {
     try { await supabaseAdmin.auth.admin.signOut(jwt, "others"); } catch { /* best-effort */ }
   }
 
-  // No targetDeviceId → all devices (except caller) sign out
   if (socketId) {
     emitToUserExcept(userId, socketId, "force:logout", undefined);
   } else {
