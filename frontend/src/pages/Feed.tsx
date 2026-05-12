@@ -27,7 +27,7 @@ import { createNotification } from "@/api/notifications";
 import { logger } from "@/lib/logger";
 import VideoPlayer from "@/components/VideoPlayer";
 import {
-  getFeed, recordImpressions,
+  getFeed,
   createPost, updatePost, deletePost,
   likePost, unlikePost,
   savePost, unsavePost,
@@ -1550,8 +1550,6 @@ export default function Feed() {
         try {
           localStorage.setItem(FEED_CACHE_KEY, JSON.stringify({ ts: Date.now(), posts: rawPosts }));
         } catch {}
-        // Fire-and-forget: record shown post IDs so the backend can apply seen-penalty on next load
-        recordImpressions(rawPosts.map((p: any) => p.id));
       }
 
       setLoading(false);

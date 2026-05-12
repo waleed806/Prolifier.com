@@ -38,84 +38,21 @@ export const createCommentSchema = z.object({
   parentId: z.string().uuid().optional().nullable(),
 });
 
-// ── Feed scoring helpers ──────────────────────────────────────────────────────
-
-function scorePost(
-  p: any,
-  connectedIds: Set<string>,
-  likedPostIds: Set<string>,
-  authorLikeCounts: Map<string, number>,
-  seenPostIds: Set<string>,
-): number {
-  const hoursOld = (Date.now() - new Date(p.created_at).getTime()) / 3_600_000;
-
-  // 70% — freshness: exponential decay, half-life ~12.5h, fully stale ~72h
-  const freshnessScore = Math.exp(-hoursOld / 18) * 100;
-
-  // 15% — relationship: normalized interaction count (likes on this author's posts, capped at 10)
-  const interactionCount = Math.min(authorLikeCounts.get(p.user_id) ?? 0, 10);
-  const relationshipScore = interactionCount * 10; // 0–100
-
-  // 10% — engagement: likes + comments weighted, hard-capped so viral posts can't dominate
-  const engagementScore = Math.min((p.likes ?? 0) * 1 + (p.comment_count ?? 0) * 3, 50);
-
-  // 5% — behavior: connected users get a slight boost
-  const behaviorScore = connectedIds.has(p.user_id) ? 100 : 0;
-
-  let score =
-    freshnessScore  * 0.70 +
-    relationshipScore * 0.15 +
-    engagementScore * 0.10 +
-    behaviorScore   * 0.05;
-
-  // Seen penalty: reduce score for recently-viewed posts without hiding them
-  if (seenPostIds.has(p.id)) score *= 0.7;
-
-  return score;
-}
-
-// Enforce: no more than 2 consecutive posts from the same creator.
-// Bumped posts are appended at the end so nothing is permanently hidden.
-function applyDiversity(posts: any[]): any[] {
-  const result: any[] = [];
-  const deferred: any[] = [];
-
-  for (const p of posts) {
-    const last2 = result.slice(-2).map((x: any) => x.user_id);
-    if (last2.length === 2 && last2[0] === p.user_id && last2[1] === p.user_id) {
-      deferred.push(p);
-    } else {
-      result.push(p);
-    }
-  }
-
-  // Re-insert deferred posts at the first valid position
-  for (const p of deferred) {
-    let placed = false;
-    for (let i = 2; i <= result.length; i++) {
-      const prev2 = result.slice(i - 2, i).map((x: any) => x.user_id);
-      if (!(prev2[0] === p.user_id && prev2[1] === p.user_id)) {
-        result.splice(i, 0, p);
-        placed = true;
-        break;
-      }
-    }
-    if (!placed) result.push(p);
-  }
-
-  return result;
-}
-
 // ── Feed ─────────────────────────────────────────────────────────────────────
 
 export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user.id;
   const cursor = req.query.cursor as string | undefined;
 
-  // Candidate pool: fetch 4× the page size so scoring has meaningful candidates to rank.
-  // For initial load (no cursor): limit to the last 72 hours so stale content is excluded.
-  // For load-more (cursor present): fetch posts older than cursor (no time cap).
-  const CANDIDATE_POOL = PAGE_SIZE * 4;
+  const [blockedRes, blockerRes] = await Promise.all([
+    supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
+    supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
+  ]);
+
+  const blockedIds = new Set([
+    ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
+    ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
+  ]);
 
   let postsQuery = supabaseAdmin
     .from("posts")
@@ -125,89 +62,29 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
       profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
     `)
     .order("created_at", { ascending: false })
-    .limit(CANDIDATE_POOL);
+    .limit(PAGE_SIZE + 1);
 
   if (cursor) {
     postsQuery = postsQuery.lt("created_at", cursor);
-  } else {
-    // Initial load: last 72 hours only — keeps feed fresh, no old viral content
-    const cutoff = new Date(Date.now() - 72 * 3_600_000).toISOString();
-    postsQuery = postsQuery.gte("created_at", cutoff);
   }
 
-  const [
-    blockedRes, blockerRes,
-    postsRes,
-    likesRes, savedPostsRes,
-    seenRes,
-    connectionsRes,
-  ] = await Promise.all([
-    supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
-    supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
+  const [postsRes, likesRes, savedPostsRes] = await Promise.all([
     postsQuery,
-    // All post IDs this user has liked — used for isLiked enrichment + relationship signal
-    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId).limit(500),
-    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId).limit(500),
-    // Posts seen in the last 7 days — used for the seen-post penalty
-    supabaseAdmin
-      .from("feed_impressions")
-      .select("post_id")
-      .eq("user_id", userId)
-      .gte("shown_at", new Date(Date.now() - 7 * 24 * 3_600_000).toISOString())
-      .limit(300),
-    // Accepted connections — used for relationship + behavior boost
-    supabaseAdmin
-      .from("connections")
-      .select("requester_id, receiver_id")
-      .eq("status", "accepted")
-      .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
-      .limit(500),
+    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
+    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
   ]);
 
   if (postsRes.error) { res.status(500).json({ success: false, error: postsRes.error.message }); return; }
 
-  // Build filter sets
-  const blockedIds = new Set([
-    ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
-    ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
-  ]);
+  const posts = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
+  const hasMore = posts.length > PAGE_SIZE;
+  const page = posts.slice(0, PAGE_SIZE);
 
-  const candidates = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
-
-  // Relationship signal: count how many candidate posts from each author this user has liked.
-  // Approximation — only covers the current candidate window, but good enough for a 15% weight.
-  const allLikedPostIds = new Set((likesRes.data ?? []).map((r: any) => r.post_id));
-  const authorLikeCounts = new Map<string, number>();
-  for (const p of candidates) {
-    if (allLikedPostIds.has(p.id)) {
-      authorLikeCounts.set(p.user_id, (authorLikeCounts.get(p.user_id) ?? 0) + 1);
-    }
-  }
-
-  // Seen post IDs for penalty
-  const seenPostIds = new Set<string>((seenRes.data ?? []).map((r: any) => r.post_id));
-
-  // Connected user IDs for behavior boost
-  const connectedIds = new Set<string>(
-    (connectionsRes.data ?? []).map((r: any) =>
-      r.requester_id === userId ? r.receiver_id : r.requester_id,
-    ),
-  );
-
-  // Score, sort, diversify, take page
-  const scored = candidates
-    .map((p: any) => ({ ...p, _score: scorePost(p, connectedIds, allLikedPostIds, authorLikeCounts, seenPostIds) }))
-    .sort((a: any, b: any) => b._score - a._score);
-
-  const diversified = applyDiversity(scored);
-  const page = diversified.slice(0, PAGE_SIZE);
-
-  // Enrich with per-user like/save state
   const pageIds = new Set(page.map((p: any) => p.id));
-  const likedSet   = new Set((likesRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
-  const savedSet   = new Set((savedPostsRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+  const likedSet = new Set((likesRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+  const savedSet = new Set((savedPostsRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
 
-  const enrichedPosts = page.map(({ _score, ...p }: any) => ({
+  const enrichedPosts = page.map((p: any) => ({
     ...p,
     isLiked: likedSet.has(p.id),
     isSaved: savedSet.has(p.id),
@@ -215,33 +92,7 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
   }));
 
   res.setHeader("Cache-Control", "no-store");
-  res.json({ success: true, data: { posts: enrichedPosts, collabs: [], hasMore: diversified.length > PAGE_SIZE } });
-}
-
-// ── Record feed impressions ───────────────────────────────────────────────────
-
-export async function recordImpressions(req: AuthRequest, res: Response): Promise<void> {
-  const userId = req.user.id;
-  const { postIds } = req.body as { postIds?: string[] };
-
-  if (!Array.isArray(postIds) || postIds.length === 0) {
-    res.json({ success: true, data: null });
-    return;
-  }
-
-  // Upsert: update shown_at if already exists so the 7-day window stays fresh
-  const rows = postIds.slice(0, 60).map(post_id => ({
-    user_id: userId,
-    post_id,
-    shown_at: new Date().toISOString(),
-  }));
-
-  supabaseAdmin
-    .from("feed_impressions")
-    .upsert(rows, { onConflict: "user_id,post_id" })
-    .then(() => {}, () => {});
-
-  res.json({ success: true, data: null });
+  res.json({ success: true, data: { posts: enrichedPosts, collabs: [], hasMore } });
 }
 
 // ── Discover ─────────────────────────────────────────────────────────────────
@@ -252,16 +103,9 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
   const POOL = PAGE_SIZE * 3;
   const OFFSET = page * PAGE_SIZE;
 
-  // Fetch user's skills and connections to allow soft-relevance and network diversity
-  const [blockedRes, blockerRes, profileRes, connectionsRes] = await Promise.all([
+  const [blockedRes, blockerRes] = await Promise.all([
     supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
     supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
-    supabaseAdmin.from("profiles").select("skills").eq("id", userId).single(),
-    supabaseAdmin
-      .from("connections")
-      .select("requester_id, receiver_id")
-      .eq("status", "accepted")
-      .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`),
   ]);
 
   const blockedIds = new Set([
@@ -269,15 +113,6 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
     ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
   ]);
 
-  const connectedIds = new Set(
-    (connectionsRes.data ?? []).map((r: any) =>
-      r.requester_id === userId ? r.receiver_id : r.requester_id,
-    ),
-  );
-
-  const userSkills: string[] = (profileRes.data as any)?.skills ?? [];
-
-  // Fetch a large pool sorted by engagement (trending)
   const [postsRes, collabsRes, likesRes, savedPostsRes, savedCollabsRes, collabInterestsRes] = await Promise.all([
     supabaseAdmin
       .from("posts")
@@ -286,8 +121,6 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
         created_at, likes, comment_count,
         profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
       `)
-      .order("likes", { ascending: false })
-      .order("comment_count", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(POOL),
     supabaseAdmin
@@ -310,64 +143,7 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
   const allPosts = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
   const allCollabs = (collabsRes.data ?? []).filter((c: any) => !blockedIds.has(c.user_id));
 
-  // Bucket posts: trending (high engagement) | relevant (skill match) | fresh (new creators)
-  const seenAuthors = new Set<string>();
-
-  type BucketedPost = { item: any; bucket: "trending" | "relevant" | "fresh" };
-
-  const bucketPost = (p: any): BucketedPost => {
-    const isTrending = (p.likes ?? 0) + (p.comment_count ?? 0) * 2 >= 5;
-    const isRelevant = userSkills.some(us =>
-      (p.tag ?? "").toLowerCase().includes(us.toLowerCase()),
-    );
-    if (isTrending) return { item: p, bucket: "trending" };
-    if (isRelevant) return { item: p, bucket: "relevant" };
-    return { item: p, bucket: "fresh" };
-  };
-
-  const bucketed = allPosts.map(bucketPost);
-  const trending = bucketed.filter(b => b.bucket === "trending").map(b => b.item);
-  const relevant = bucketed.filter(b => b.bucket === "relevant" && b.item.likes + (b.item.comment_count ?? 0) < 5).map(b => b.item);
-  const fresh = bucketed.filter(b => b.bucket === "fresh").map(b => b.item);
-
-  // Interleave buckets: 2 trending, 1 relevant, 1 fresh (repeating pattern)
-  // then fill remainder from trending
-  const interleaved: any[] = [];
-  let ti = 0, ri = 0, fi = 0;
-  while (interleaved.length < POOL) {
-    if (ti < trending.length) interleaved.push(trending[ti++]);
-    if (ti < trending.length) interleaved.push(trending[ti++]);
-    if (ri < relevant.length) interleaved.push(relevant[ri++]);
-    if (fi < fresh.length) interleaved.push(fresh[fi++]);
-    if (ti >= trending.length && ri >= relevant.length && fi >= fresh.length) break;
-  }
-
-  // Inject light randomness: shuffle within windows of 8 to prevent strict determinism
-  const shuffled: any[] = [];
-  for (let i = 0; i < interleaved.length; i += 8) {
-    const window = interleaved.slice(i, i + 8);
-    // Fisher-Yates on the window
-    for (let j = window.length - 1; j > 0; j--) {
-      const k = Math.floor(Math.random() * (j + 1));
-      [window[j], window[k]] = [window[k], window[j]];
-    }
-    shuffled.push(...window);
-  }
-
-  // Enforce author diversity: max 2 per author in the final page, prioritizing new creators
-  const authorCount: Record<string, number> = {};
-  const diversePosts = shuffled.filter((p: any) => {
-    const isNew = !connectedIds.has(p.user_id) && !seenAuthors.has(p.user_id);
-    const count = authorCount[p.user_id] ?? 0;
-    const maxPerAuthor = isNew ? 1 : 2;
-    if (count >= maxPerAuthor) return false;
-    authorCount[p.user_id] = count + 1;
-    seenAuthors.add(p.user_id);
-    return true;
-  });
-
-  // Paginate
-  const pagedPosts = diversePosts.slice(OFFSET, OFFSET + PAGE_SIZE);
+  const pagedPosts = allPosts.slice(OFFSET, OFFSET + PAGE_SIZE);
   const pagedCollabs = allCollabs
     .sort((a: any, b: any) => (b.created_at > a.created_at ? 1 : b.created_at < a.created_at ? -1 : 0))
     .slice(OFFSET, OFFSET + PAGE_SIZE);
@@ -395,7 +171,7 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
   }));
 
   res.setHeader("Cache-Control", "private, max-age=60, stale-while-revalidate=120");
-  res.json({ success: true, data: { posts: enrichedPosts, collabs: enrichedCollabs, page, hasMore: diversePosts.length > OFFSET + PAGE_SIZE } });
+  res.json({ success: true, data: { posts: enrichedPosts, collabs: enrichedCollabs, page, hasMore: allPosts.length > OFFSET + PAGE_SIZE } });
 }
 
 // ── Posts CRUD ───────────────────────────────────────────────────────────────

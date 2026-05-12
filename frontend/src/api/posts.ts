@@ -9,9 +9,6 @@ import { apiGet, apiPost, apiPatch, apiDelete } from "./client";
 export const getFeed = (cursor?: string) =>
   apiGet<{ posts: any[]; collabs: any[]; hasMore?: boolean }>(`/api/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
 
-export const recordImpressions = (postIds: string[]) =>
-  apiPost("/api/feed/impressions", { postIds }).catch(() => {});
-
 // ── Posts ─────────────────────────────────────────────────────────────────────
 
 export const createPost = (body: {
