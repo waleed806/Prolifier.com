@@ -8,7 +8,6 @@ import {
   getComments, addComment, deleteComment,
   createCollab, updateCollab, deleteCollab,
   expressInterest, removeInterest, saveCollab, unsaveCollab,
-  recordImpressions,
   createPostSchema, updatePostSchema, createCollabSchema, updateCollabSchema, createCommentSchema,
 } from "../controllers/postsController";
 
@@ -20,7 +19,6 @@ router.use(requireAuth as any);
 // Feed
 router.get("/", getFeed as any);
 router.get("/discover", getDiscover as any);
-router.post("/impressions", recordImpressions as any);
 
 // Posts
 router.post("/posts", validate(createPostSchema), createPost as any);
