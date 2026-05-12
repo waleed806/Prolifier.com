@@ -272,10 +272,14 @@ export async function signOutOthers(req: AuthRequest, res: Response): Promise<vo
     .neq("device_hash", myDeviceId || "___none___")
     .then(() => {}, () => {});
 
+  // excludeDeviceId tells every receiving tab: "skip if your device ID matches mine"
+  // This prevents other open tabs on the SAME physical device from being signed out
+  // (sessionStorage guards are tab-scoped and won't protect sibling tabs)
+  const logoutPayload = myDeviceId ? { excludeDeviceId: myDeviceId } : undefined;
   if (socketId) {
-    emitToUserExcept(userId, socketId, "force:logout", undefined);
+    emitToUserExcept(userId, socketId, "force:logout", logoutPayload);
   } else {
-    emitToUser(userId, "force:logout", undefined);
+    emitToUser(userId, "force:logout", logoutPayload);
   }
 
   res.json({ success: true, data: null });

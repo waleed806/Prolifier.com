@@ -512,13 +512,18 @@ export function UserProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session?.access_token) return;
     const socket = getSharedSocket(session.access_token);
-    const handler = (payload?: { targetDeviceId?: string }) => {
-      // Ignore if this tab initiated the sign-out (sign-out-others path)
+    const handler = (payload?: { targetDeviceId?: string; excludeDeviceId?: string }) => {
+      const myDeviceId = localStorage.getItem("prolifier_device_id");
+      // Ignore if this tab initiated the sign-out (sign-out-others path, sessionStorage guard)
       if (sessionStorage.getItem("prolifier_signing_out_others")) return;
-      // Targeted per-device logout — only act if this is the intended device.
-      // If myDeviceId is missing from localStorage, skip to prevent accidental self-logout.
+      // "sign-out-others" path: skip if our device was explicitly excluded.
+      // This protects sibling tabs on the same physical device (different sessionStorage, same localStorage).
+      if (payload?.excludeDeviceId) {
+        if (myDeviceId && payload.excludeDeviceId === myDeviceId) return;
+      }
+      // "sign-out-device" path: only act on the specific target device.
+      // If myDeviceId is missing we skip to prevent accidental self-logout.
       if (payload?.targetDeviceId) {
-        const myDeviceId = localStorage.getItem("prolifier_device_id");
         if (!myDeviceId || payload.targetDeviceId !== myDeviceId) return;
       }
       supabase.auth.signOut().then(() => {

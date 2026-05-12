@@ -117,7 +117,7 @@ export interface ServerToClientEvents {
    * If `targetDeviceId` is present, only the device whose localStorage id matches
    * should log out. If absent, all other devices log out (sign-out-all path).
    */
-  "force:logout": (payload?: { targetDeviceId?: string }) => void;
+  "force:logout": (payload?: { targetDeviceId?: string; excludeDeviceId?: string }) => void;
 
   /** A new notification was created for this user */
   "notification:new": (notif: WsNotification) => void;
