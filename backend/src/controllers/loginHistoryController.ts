@@ -2,7 +2,7 @@ import { Response } from "express";
 import { UAParser } from "ua-parser-js";
 import { supabaseAdmin } from "../lib/supabase";
 import { emitToUser, emitToUserExcept } from "../lib/socketServer";
-import type { AuthRequest } from "../middleware/requireAuth";
+import type { AuthRequest } from "../lib/types";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -20,14 +20,6 @@ function extractIp(req: AuthRequest): string {
     ?? req.ip
     ?? "unknown";
   return raw.replace(/^::ffff:/i, "");
-}
-
-function maskIp(ip: string): string {
-  if (!ip || ip === "unknown") return "";
-  const parts = ip.split(".");
-  if (parts.length === 4) return `${parts[0]}.xxx.xxx.${parts[3]}`;
-  const seg = ip.split(":")[0];
-  return seg ? `${seg}:…` : ip;
 }
 
 function deviceLabel(browser: string, os: string): string {
@@ -48,7 +40,6 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
 
   const { browser, os, deviceType } = parseUA(ua);
   const deviceName = deviceLabel(browser, os);
-  const masked     = maskIp(ip);
   const now        = new Date().toISOString();
 
   // ── Step 1: Exact match by stable localStorage UUID ────────────────────────
@@ -76,7 +67,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
       .from("user_devices")
       .update({ device_name: deviceName, last_ip_address: ip })
       .eq("id", exact.id)
-      .then(() => {}).catch(() => {});
+      .then(() => {}, () => {});
 
   } else {
     // ── Step 2: Soft match — same browser+OS, active within 7 days ───────────
@@ -106,7 +97,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
         .from("user_devices")
         .update({ device_name: deviceName, last_ip_address: ip })
         .eq("id", soft.id)
-        .then(() => {}).catch(() => {});
+        .then(() => {}, () => {});
 
     } else {
       // ── Step 3: Genuinely new device ───────────────────────────────────────
@@ -124,7 +115,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
           .from("user_devices")
           .update({ device_name: deviceName, last_ip_address: ip, is_trusted: false })
           .eq("id", deviceDbId)
-          .then(() => {}).catch(() => {});
+          .then(() => {}, () => {});
       }
     }
   }
@@ -150,7 +141,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
       .from("login_history")
       .update({ ip_address: ip })
       .eq("id", histRow.id)
-      .then(() => {}).catch(() => {});
+      .then(() => {}, () => {});
   }
 
   const createdAt = histRow?.created_at ?? now;
@@ -163,21 +154,19 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
     deviceType,
     deviceHash:  deviceId,
     deviceName,
-    maskedIp:    masked,
+    ip,
     createdAt,
     isNewDevice,
   });
 
-  // Security alert — only for genuinely new devices, fires to all open sessions.
-  // Each session checks if the deviceHash is its own and suppresses if so.
-  if (isNewDevice) {
-    emitToUser(userId, "security:login", {
-      deviceName,
-      maskedIp: masked,
-      isNewDevice: true,
-      createdAt,
-    });
-  }
+  // Security alert — fires on every login to all open sessions.
+  // The signing-in tab suppresses it via sessionStorage guard (prolifier_login_tracked_new_device).
+  emitToUser(userId, "security:login", {
+    deviceName,
+    ip,
+    isNewDevice,
+    createdAt,
+  });
 
   res.json({ success: true, data: { deviceHash: deviceId } });
 }
@@ -187,11 +176,13 @@ export async function getDevices(req: AuthRequest, res: Response): Promise<void>
   const userId = req.user.id;
 
   // Try full select with migration-054 columns first
-  let { data, error } = await supabaseAdmin
+  let data: any[] | null;
+  let error: any;
+  ({ data, error } = await supabaseAdmin
     .from("user_devices")
     .select("id, device_hash, browser, os, device_type, device_name, last_ip_address, is_trusted, first_seen, last_seen")
     .eq("user_id", userId)
-    .order("last_seen", { ascending: false });
+    .order("last_seen", { ascending: false }));
 
   if (error) {
     // Migration 054 not applied yet — fall back to base columns only
@@ -212,12 +203,14 @@ export async function getLoginHistory(req: AuthRequest, res: Response): Promise<
   const limit  = Math.min(Number(req.query.limit ?? 50), 50);
   const offset = Number(req.query.offset ?? 0);
 
-  let { data, error } = await supabaseAdmin
+  let data: any[] | null;
+  let error: any;
+  ({ data, error } = await supabaseAdmin
     .from("login_history")
     .select("id, device_hash, browser, os, device_type, ip_address, is_new_device, created_at")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
+    .range(offset, offset + limit - 1));
 
   if (error) {
     // Fallback without ip_address (migration 054 not yet applied)

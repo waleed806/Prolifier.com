@@ -183,7 +183,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
           return;
         }
 
-        for (const row of rows || []) {
+        for (const row of ((rows as any[]) || [])) {
           const text  = row.content ?? row.body ?? row.title ?? "";
           const images: string[] = [];
           if (Array.isArray(row.image_urls) && row.image_urls.length) {

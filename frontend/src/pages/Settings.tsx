@@ -17,7 +17,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
 import { supabase } from "@/lib/supabase";
 import { getSharedSocket } from "@/lib/socket";
-import { getDevices, maskIp, signOutDevice, signOutOthers } from "@/api/loginHistory";
+import { getDevices, signOutDevice, signOutOthers } from "@/api/loginHistory";
 import type { DeviceEntry } from "@/api/loginHistory";
 import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { deleteMyAccount, unblockUser } from "@/api/users";
@@ -911,7 +911,7 @@ export default function Settings() {
                   const when         = fmtLoginTime(device.last_seen);
                   const isLoggingOut = loggingOutDevice === device.device_hash;
                   const label        = device.device_name || `${device.browser} on ${device.os}`;
-                  const ip           = maskIp(device.last_ip_address);
+                  const ip           = device.last_ip_address && device.last_ip_address !== "unknown" ? device.last_ip_address : "";
                   return (
                     <div key={device.id}
                       className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${

@@ -189,14 +189,14 @@ export interface LoginEvent {
   deviceType: string;
   deviceHash: string;
   deviceName: string;
-  maskedIp: string;
+  ip: string;
   createdAt: string;
   isNewDevice: boolean;
 }
 
 export interface SecurityLoginEvent {
   deviceName: string;
-  maskedIp: string;
+  ip: string;
   isNewDevice: boolean;
   createdAt: string;
 }

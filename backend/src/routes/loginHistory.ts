@@ -4,10 +4,10 @@ import { trackLogin, getDevices, getLoginHistory, signOutDevice, signOutOthers }
 
 const router = Router();
 
-router.post(  "/track",             requireAuth, trackLogin);
-router.get(   "/devices",           requireAuth, getDevices);
-router.get(   "/history",           requireAuth, getLoginHistory);
-router.post(  "/sign-out-device",   requireAuth, signOutDevice);
-router.post(  "/sign-out-others",   requireAuth, signOutOthers);
+router.post(  "/track",             requireAuth as any, trackLogin as any);
+router.get(   "/devices",           requireAuth as any, getDevices as any);
+router.get(   "/history",           requireAuth as any, getLoginHistory as any);
+router.post(  "/sign-out-device",   requireAuth as any, signOutDevice as any);
+router.post(  "/sign-out-others",   requireAuth as any, signOutOthers as any);
 
 export default router;

@@ -133,7 +133,7 @@ export async function discoverProfiles(req: AuthRequest, res: Response): Promise
     const safe = search.replace(/[%_,.()"']/g, "").slice(0, 100);
     if (!safe) {
       await blocksPromise;
-      return res.json({ success: true, data: [] });
+      res.json({ success: true, data: [] }); return;
     }
     const likeVal = `%${safe}%`;
     const [textRes, skillRes, [blockedRes, blockerRes]] = await Promise.all([
@@ -153,7 +153,7 @@ export async function discoverProfiles(req: AuthRequest, res: Response): Promise
       ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
       ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
     ]);
-    return res.json({ success: true, data: merged.filter((p: any) => !hiddenIds.has(p.id)).slice(0, PAGE_SIZE) });
+    res.json({ success: true, data: merged.filter((p: any) => !hiddenIds.has(p.id)).slice(0, PAGE_SIZE) }); return;
   }
 
   // ── Scored ranking path ────────────────────────────────────────────────────
@@ -209,7 +209,7 @@ export async function discoverProfiles(req: AuthRequest, res: Response): Promise
   });
 
   // Sort by score descending
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a: any, b: any) => b.score - a.score);
 
   // Shuffle within each score bucket so the order feels slightly fresh every refresh
   let i = 0;
@@ -224,7 +224,7 @@ export async function discoverProfiles(req: AuthRequest, res: Response): Promise
     i = j;
   }
 
-  return res.json({ success: true, data: scored.slice(0, PAGE_SIZE).map(s => s.profile) });
+  res.json({ success: true, data: scored.slice(0, PAGE_SIZE).map((s: any) => s.profile) });
 }
 
 export async function blockUser(req: AuthRequest, res: Response): Promise<void> {

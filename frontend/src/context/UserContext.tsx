@@ -537,20 +537,12 @@ export function UserProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session?.access_token) return;
     const socket = getSharedSocket(session.access_token);
-    const handler = (event: { deviceName: string; maskedIp: string; isNewDevice: boolean }) => {
-      // Don't alert the device that just signed in — it already knows
-      // (security:login is emitted to ALL sessions; filter by own device)
-      // We can't exclude by socketId here since this is a passive listener,
-      // so we rely on the fact that this device's trackLogin just ran and
-      // sessionStorage still has prolifier_login_tracked = "1".
-      // A brand-new tab that JUST logged in has prolifier_login_tracked set
-      // within this same browser session — we skip the alert for that tab.
-      // Other already-open tabs don't have that marker from this same login event.
-      // Note: this is a best-effort UX guard, not a security control.
+    const handler = (event: { deviceName: string; ip: string; isNewDevice: boolean }) => {
+      // Suppress the toast on the tab that just performed this login
       if (sessionStorage.getItem("prolifier_login_tracked_new_device")) return;
       toast({
-        title: `New sign-in: ${event.deviceName}`,
-        description: event.maskedIp ? `IP: ${event.maskedIp}` : undefined,
+        title: event.isNewDevice ? `New device signed in: ${event.deviceName}` : `Sign-in: ${event.deviceName}`,
+        description: event.ip && event.ip !== "unknown" ? `IP: ${event.ip}` : undefined,
         duration: 8000,
       });
     };

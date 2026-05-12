@@ -244,7 +244,7 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
   // Paginate
   const pagedPosts = diversePosts.slice(OFFSET, OFFSET + PAGE_SIZE);
   const pagedCollabs = allCollabs
-    .sort((a: any, b: any) => withinTierSort(a, b))
+    .sort((a: any, b: any) => (b.created_at > a.created_at ? 1 : b.created_at < a.created_at ? -1 : 0))
     .slice(OFFSET, OFFSET + PAGE_SIZE);
 
   const postIds = new Set(pagedPosts.map((p: any) => p.id));
