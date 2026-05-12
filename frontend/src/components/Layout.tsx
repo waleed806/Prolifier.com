@@ -363,17 +363,40 @@ export default function Layout({ children }: { children: ReactNode }) {
 
         if (groupIds.length === 0) { setGroupsCount(0); return; }
 
-        // Step 2: fetch recent messages for those groups (last 30 days)
-        const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+        // Step 2: fetch last-read timestamps from DB — source of truth after logout/login or new device.
+        // Seed localStorage so subsequent in-session reads (Groups.tsx) stay consistent.
+        const { data: lrRows } = await (supabase as any)
+          .from("group_last_read")
+          .select("group_id, last_read_at")
+          .eq("user_id", user.id)
+          .in("group_id", groupIds);
+        const dbLastRead: Record<string, string> = {};
+        for (const row of (lrRows || [])) {
+          dbLastRead[row.group_id] = row.last_read_at;
+          try { localStorage.setItem(`prf_read_${user.id}_${row.group_id}`, row.last_read_at); } catch { /* ignore */ }
+        }
+        // DB wins; localStorage as fallback; no epoch default — groups with no history are skipped.
+        const getLastRead = (gid: string) =>
+          dbLastRead[gid] ?? localStorage.getItem(`prf_read_${user.id}_${gid}`);
+
+        // Find oldest last-read to use as a lower bound so the messages query stays narrow
+        const oldestLastRead = groupIds.reduce((oldest: string, gid: string) => {
+          const ts = getLastRead(gid);
+          if (!ts) return oldest;
+          return !oldest || ts < oldest ? ts : oldest;
+        }, "");
+        if (!oldestLastRead) { setGroupsCount(0); return; }
+
+        // Step 3: fetch messages since oldest last-read
         const { data: msgs } = await (supabase as any)
           .from("group_messages")
           .select("id, group_id, created_at")
           .in("group_id", groupIds)
           .neq("user_id", user.id)
           .eq("is_system", false)
-          .gt("created_at", since);
+          .gt("created_at", oldestLastRead);
 
-        // Step 3: group messages into a Map (O(n)) then count per group (O(m)) — not O(n×m)
+        // Step 4: count per group (O(n) build + O(m) count)
         const msgsByGroup = new Map<string, string[]>();
         for (const m of (msgs || [])) {
           const arr = msgsByGroup.get(m.group_id) ?? [];
@@ -382,7 +405,8 @@ export default function Layout({ children }: { children: ReactNode }) {
         }
         let total = 0;
         for (const gid of groupIds) {
-          const lastRead = localStorage.getItem(`prf_read_${user.id}_${gid}`) ?? new Date(0).toISOString();
+          const lastRead = getLastRead(gid);
+          if (!lastRead) continue; // no read history → skip, don't inflate badge
           total += (msgsByGroup.get(gid) ?? []).filter(t => t > lastRead).length;
         }
         setGroupsCount(total);

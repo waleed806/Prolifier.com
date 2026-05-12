@@ -834,6 +834,21 @@ export default function Groups() {
         // Load unread counts — ONE batched query for all joined groups, not N sequential queries
         const initialUnread: Record<string, number> = {};
         const joinedArr = Array.from(joined);
+
+        // Restore last-read timestamps from DB so unread is accurate after logout → login
+        // or on a new device where localStorage is empty. DB is the authoritative source;
+        // we seed localStorage here so the rest of the function (and intra-session code) works unchanged.
+        try {
+          const { data: lrRows } = await (supabase as any)
+            .from("group_last_read")
+            .select("group_id, last_read_at")
+            .eq("user_id", user.id)
+            .in("group_id", joinedArr);
+          for (const row of (lrRows || [])) {
+            try { localStorage.setItem(`prf_read_${user.id}_${row.group_id}`, row.last_read_at); } catch { /* ignore */ }
+          }
+        } catch { /* non-fatal — fall back to existing localStorage values */ }
+
         // Find the oldest last-read timestamp to use as a single lower bound
         const oldestLastRead = joinedArr.reduce((oldest, gid) => {
           const ts = localStorage.getItem(`prf_read_${user.id}_${gid}`);
