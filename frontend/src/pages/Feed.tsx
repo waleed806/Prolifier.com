@@ -27,7 +27,7 @@ import { createNotification } from "@/api/notifications";
 import { logger } from "@/lib/logger";
 import VideoPlayer from "@/components/VideoPlayer";
 import {
-  getFeed,
+  getFeed, markPostsSeen, recordAffinity,
   createPost, updatePost, deletePost,
   likePost, unlikePost,
   savePost, unsavePost,
@@ -1253,6 +1253,7 @@ const PostCard = memo(function PostCard({ post, likedPosts, savedPosts, onLike, 
   const goToProfile = () => {
     if (post.authorDeleted) return;
     if (post.isOwn) { navigate("/profile"); return; }
+    recordAffinity(post.user_id, "view_profile").catch(() => {});
     navigate(`/profile/${post.user_id}`);
   };
 
@@ -1403,7 +1404,12 @@ export default function Feed() {
   // Pagination
   const [postsHasMore, setPostsHasMore] = useState(false);
   const [loadingMorePosts, setLoadingMorePosts] = useState(false);
-  const postsCursorRef = useRef<string | null>(null);
+  const feedPageRef   = useRef(0);           // next page to load in load-more
+  const lastFetchRef  = useRef(0);           // epoch ms of last fetchFeed call
+
+  // Seen-tracking: posts visible ≥2s are batched and sent to the backend
+  const pendingSeenRef  = useRef<Set<string>>(new Set());
+  const seenTimersRef   = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const deepLinkHandledRef = useRef<string | null>(null);
   const feedRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1512,111 +1518,44 @@ export default function Feed() {
     } catch {}
     setLikedPosts(apiLiked);
     setSavedPosts(new Set((rawPosts || []).filter((p: any) => p.isSaved).map((p: any) => p.id)));
-    setPostsHasMore((rawPosts || []).length >= 15);
-    if ((rawPosts || []).length > 0) postsCursorRef.current = rawPosts[rawPosts.length - 1].created_at;
+    // hasMore is set by callers from the API response; see fetchFeed / fetchMorePosts
   }, [user.id]);
 
-  // ── Fetch directly from Supabase — no EC2 round trip ──────────────────────────
-  // WHY: Going browser → EC2 → Supabase → EC2 → browser adds 200-400ms of extra
-  // network hops. Querying Supabase directly (same as comments) cuts the feed
-  // load time in half. RLS policies on posts/collabs/blocks are `using (true)`
-  // or scoped to auth.uid(), so the anon+JWT client works correctly.
   const fetchFeed = useCallback(async (isRetry = false) => {
     if (!user.id) return;
 
-    // Show cached data immediately — always, regardless of age.
-    // Skip cache if the array is empty (would have been poisoned by a previous failed load).
-    let hadCache = false;
+    // Show cached data immediately while the API call is in-flight
     try {
       const raw = localStorage.getItem(FEED_CACHE_KEY);
       if (raw) {
         const { posts: cp } = JSON.parse(raw);
-        if (cp && cp.length > 0) {
-          applyFeedData(cp);
-          setLoading(false);
-          hadCache = true;
-        } else {
-          // Empty cache entry — remove it so it doesn't poison future loads
-          localStorage.removeItem(FEED_CACHE_KEY);
-        }
+        if (cp && cp.length > 0) { applyFeedData(cp); setLoading(false); }
+        else localStorage.removeItem(FEED_CACHE_KEY);
       }
     } catch {}
 
+    // quick refresh = tab focused again recently (< 30s since last fetch)
+    const now = Date.now();
+    const refresh = (now - lastFetchRef.current) < 30_000 ? "quick" : "normal";
+    lastFetchRef.current = now;
+
     logger.info("feed.load.start", { userId: user.id });
     try {
-      const PAGE_SIZE = 15;
+      const data = await getFeed(0, refresh);
+      const rawPosts = data.posts ?? [];
 
-      // Round 1: posts + blocks in parallel (all public-readable via RLS)
-      const [postsRes, blockedRes, blockerRes] = await Promise.all([
-        (supabase as any).from("posts")
-          .select("id, user_id, content, tag, image_urls, video_url, created_at, likes, comment_count, profiles:user_id(id, name, avatar, color, avatar_url, location, skills, role, deleted_at)")
-          .order("created_at", { ascending: false })
-          .limit(PAGE_SIZE),
-        (supabase as any).from("blocks").select("blocked_id").eq("blocker_id", user.id),
-        (supabase as any).from("blocks").select("blocker_id").eq("blocked_id", user.id),
-      ]);
-
-      // Surface Supabase query errors explicitly instead of silently treating
-      // null data as an empty array (which looks identical to "no posts exist")
-      if (postsRes.error) {
-        const errMsg = postsRes.error?.message ?? "Query failed";
-        if (!isRetry) {
-          if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
-          feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-        } else {
-          setLoading(false);
-        }
-        logger.error("feed.query.error", { error: errMsg });
-        return;
-      }
-
-      const blockedIds = new Set<string>([
-        ...(blockedRes.data || []).map((r: any) => r.blocked_id),
-        ...(blockerRes.data || []).map((r: any) => r.blocker_id),
-      ]);
-
-      const posts = (postsRes.data || []).filter((p: any) => !blockedIds.has(p.user_id));
-      const postIds = posts.map((p: any) => p.id);
-
-      // Round 2: enrichment only for current page IDs (not full history)
-      const [likesRes, savedPostsRes] = await Promise.all([
-        postIds.length > 0
-          ? (supabase as any).from("post_likes").select("post_id").eq("user_id", user.id).in("post_id", postIds)
-          : { data: [] },
-        postIds.length > 0
-          ? (supabase as any).from("saved_posts").select("post_id").eq("user_id", user.id).in("post_id", postIds)
-          : { data: [] },
-      ]);
-
-      const likedIds = new Set((likesRes.data || []).map((r: any) => r.post_id));
-      const savedPostIds = new Set((savedPostsRes.data || []).map((r: any) => r.post_id));
-
-      const rawPosts = posts.map((p: any) => ({
-        ...p,
-        isLiked: likedIds.has(p.id),
-        isSaved: savedPostIds.has(p.id),
-        isOwn: p.user_id === user.id,
-      }));
-
-      // If the first query returned 0 posts, the Supabase auth session
-      // may not have been ready (JWT not yet attached on hard refresh) or there was
-      // a transient issue. Don't overwrite existing cached posts with empty — retry
-      // silently instead. On the retry we trust whatever comes back.
       if (!isRetry && rawPosts.length === 0) {
         if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
         feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-        // Don't setLoading(false) here — keep skeleton (no cache) or cached posts
-        // visible until the retry completes. The retry always calls setLoading(false).
         return;
       }
 
       applyFeedData(rawPosts);
+      setPostsHasMore(data.hasMore ?? rawPosts.length >= 15);
+      feedPageRef.current = 1; // next load-more will request page 1
 
-      // Only persist non-empty results — never poison the cache with empty arrays
       if (rawPosts.length > 0) {
-        try {
-          localStorage.setItem(FEED_CACHE_KEY, JSON.stringify({ ts: Date.now(), posts: rawPosts }));
-        } catch {}
+        try { localStorage.setItem(FEED_CACHE_KEY, JSON.stringify({ ts: Date.now(), posts: rawPosts })); } catch {}
       }
 
       setLoading(false);
@@ -1626,17 +1565,13 @@ export default function Feed() {
         if (!isRetry) {
           if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
           feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-          // Keep skeleton/cache visible until retry completes
-        } else {
-          setLoading(false);
-        }
+        } else { setLoading(false); }
         return;
       }
       logger.error("feed.load.error", { error: err.message });
       if (!isRetry) {
         if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
         feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-        // Keep skeleton/cache visible until retry completes
       } else {
         toast({ title: "Failed to load feed", description: err.message, variant: "destructive" });
         setLoading(false);
@@ -1684,10 +1619,12 @@ export default function Feed() {
   }, [fetchFeed]);
 
   const fetchMorePosts = useCallback(async () => {
-    if (!postsCursorRef.current || loadingMorePosts) return;
+    if (!postsHasMore || loadingMorePosts) return;
     setLoadingMorePosts(true);
     try {
-      const { posts: rawPosts } = await getFeed(postsCursorRef.current);
+      const page = feedPageRef.current;
+      const data = await getFeed(page, "normal");
+      const rawPosts = data.posts ?? [];
       const more: Post[] = (rawPosts || []).map((p: any) => ({
         id: p.id, user_id: p.user_id,
         author: p.profiles?.deleted_at ? "Deleted Account" : (p.profiles?.name || p.author || "Unknown"),
@@ -1714,11 +1651,52 @@ export default function Feed() {
         return n;
       });
       setPosts(prev => [...prev, ...more.filter(p => !blockedUserIds.has(p.user_id))]);
-      setPostsHasMore((rawPosts || []).length >= 15);
-      if ((rawPosts || []).length > 0) postsCursorRef.current = rawPosts[rawPosts.length - 1].created_at;
+      setPostsHasMore(data.hasMore ?? rawPosts.length >= 15);
+      if (rawPosts.length > 0) feedPageRef.current = page + 1;
     } catch (e) { console.error("[fetchMorePosts]", e); }
     setLoadingMorePosts(false);
-  }, [loadingMorePosts, user.id]);
+  }, [postsHasMore, loadingMorePosts, user.id]);
+
+  // ── Seen tracking — observe post cards, mark seen after ≥2s visibility ────────
+  useEffect(() => {
+    if (!user.id || posts.length === 0) return;
+
+    const flush = () => {
+      const ids = Array.from(pendingSeenRef.current);
+      if (ids.length === 0) return;
+      pendingSeenRef.current.clear();
+      markPostsSeen(ids).catch(() => {});
+    };
+
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const postId = (entry.target as HTMLElement).dataset.postId;
+        if (!postId) continue;
+        if (entry.isIntersecting) {
+          if (!seenTimersRef.current.has(postId)) {
+            seenTimersRef.current.set(postId, setTimeout(() => {
+              pendingSeenRef.current.add(postId);
+              seenTimersRef.current.delete(postId);
+            }, 2000));
+          }
+        } else {
+          const t = seenTimersRef.current.get(postId);
+          if (t) { clearTimeout(t); seenTimersRef.current.delete(postId); }
+        }
+      }
+    }, { threshold: 0.5 });
+
+    document.querySelectorAll("[data-post-id]").forEach(el => observer.observe(el));
+    const interval = setInterval(flush, 10_000);
+
+    return () => {
+      observer.disconnect();
+      clearInterval(interval);
+      flush();
+      seenTimersRef.current.forEach(t => clearTimeout(t));
+      seenTimersRef.current.clear();
+    };
+  }, [posts, user.id]);
 
   // ── Infinite scroll — auto-load more when sentinel div enters viewport ───────
   const postsHasMoreRef = useRef(postsHasMore);
@@ -1901,6 +1879,8 @@ export default function Feed() {
         action: `post:${postId}`,
         actorId: user.id,
       });
+      // Affinity signal — commenting on someone's post is a strong interaction
+      recordAffinity(post.user_id, "comment").catch(() => {});
     }
     // When this is a reply, notify the parent comment's author
     if (parentId) {
