@@ -3,7 +3,7 @@ import { useRealtimeChannel } from "@/hooks/useRealtimeChannel";
 import { useNavigate } from "react-router-dom";
 import {
   Heart, MessageCircle, UserPlus, Users,
-  X, Bell, Handshake, Star, TrendingUp, RefreshCw,
+  X, Bell, Handshake, Star, TrendingUp, RefreshCw, Shield,
 } from "lucide-react";
 import Layout from "@/components/Layout";
 import { toast } from "@/hooks/use-toast";
@@ -40,6 +40,7 @@ const TYPE_META: Record<string, { icon: any; color: string }> = {
   endorse:  { icon: Star,          color: "bg-amber-500 text-white" },
   group:    { icon: Users,         color: "bg-emerald-600 text-white" },
   trending: { icon: TrendingUp,    color: "bg-violet-600 text-white" },
+  login:    { icon: Shield,        color: "bg-blue-600 text-white" },
   default:  { icon: Bell,          color: "bg-muted text-muted-foreground" },
 };
 

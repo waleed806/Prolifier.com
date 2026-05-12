@@ -910,7 +910,10 @@ export default function Settings() {
                   const isNew        = !isCurrent && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
                   const when         = fmtLoginTime(device.last_seen);
                   const isLoggingOut = loggingOutDevice === device.device_hash;
-                  const label        = device.device_name || `${device.browser} on ${device.os}`;
+                  // Primary: OS or device model (e.g. "Windows", "macOS", "iPhone")
+                  // Secondary: browser name (e.g. "Chrome", "Safari")
+                  const osLabel      = device.os || "Unknown";
+                  const browserLabel = device.browser || "";
                   const ip           = device.last_ip_address && device.last_ip_address !== "unknown" ? device.last_ip_address : "";
                   return (
                     <div key={device.id}
@@ -931,7 +934,7 @@ export default function Settings() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-medium text-foreground truncate">{label}</p>
+                          <p className="text-sm font-medium text-foreground truncate">{osLabel}</p>
                           {isCurrent && (
                             <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0">
                               This device
@@ -944,7 +947,7 @@ export default function Settings() {
                           )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          Last active {when}{ip ? <> · <span className="font-mono">{ip}</span></> : null}
+                          {browserLabel && <>{browserLabel} · </>}Last active {when}{ip ? <> · <span className="font-mono">{ip}</span></> : null}
                         </p>
                       </div>
                       {!isCurrent && (
