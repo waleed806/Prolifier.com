@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import {
   Sun, Moon, Shield, Lock, UserX, ChevronRight, ArrowLeft,
   Eye, EyeOff, X, Mail, Monitor, LogOut, HelpCircle, FileText, Smartphone,
-  MapPin, RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive, Trash2,
+  RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive, Trash2,
 } from "lucide-react";
 import { getAutoDownloadPrefs, setAutoDownloadPrefs, PREFS_EVENT, type AutoDownloadPrefs } from "@/lib/mediaPrefs";
 import { DEFAULT_INTRO_MESSAGES, getSelectedIntroIdx, setSelectedIntroIdx } from "@/lib/introPrefs";
@@ -17,8 +17,9 @@ import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
 import { supabase } from "@/lib/supabase";
 import { getSharedSocket } from "@/lib/socket";
-import { getDevices, getLoginHistory, signOutOthers } from "@/api/loginHistory";
-import type { DeviceEntry, LoginEntry } from "@/api/loginHistory";
+import { getDevices, signOutDevice, signOutOthers } from "@/api/loginHistory";
+import type { DeviceEntry } from "@/api/loginHistory";
+import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { deleteMyAccount, unblockUser } from "@/api/users";
 import { isAbortError } from "@/api/client";
 
@@ -210,25 +211,20 @@ export default function Settings() {
 
   // Login activity
   const [showLoginActivity, setShowLoginActivity] = useState(false);
-  const [loginHistory, setLoginHistory] = useState<LoginEntry[]>([]);
   const [devices, setDevices] = useState<DeviceEntry[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [loggingOutOthers, setLoggingOutOthers] = useState(false);
+  const [loggingOutDevice, setLoggingOutDevice] = useState<string | null>(null);
   const [currentDeviceHash, setCurrentDeviceHash] = useState<string | null>(null);
 
   const loadActivity = useCallback(async () => {
     setActivityLoading(true);
     try {
-      const [hist, devs] = await Promise.all([getLoginHistory(), getDevices()]);
-      setLoginHistory(hist);
+      const devs = await getDevices();
       setDevices(devs);
-      // Use the hash stored by trackLogin() at session start — this is the only
-      // reliable way to identify the current device. hist[0] is the most recent
-      // login which may be from a DIFFERENT device (e.g. phone logged in last).
-      const storedHash = sessionStorage.getItem("prolifier_device_hash");
-      if (storedHash) {
-        setCurrentDeviceHash(storedHash);
-      }
+      // The device ID is the stable localStorage UUID written by getOrCreateDeviceId().
+      // Reading it here ensures we compare the same value used during tracking.
+      setCurrentDeviceHash(getOrCreateDeviceId());
     } catch { /* ignore */ } finally { setActivityLoading(false); }
   }, []);
 
@@ -237,15 +233,16 @@ export default function Settings() {
     loadActivity();
   }, [showLoginActivity, loadActivity]);
 
-  // Realtime: new login pushed via Socket.IO
+  // Realtime: new login pushed via Socket.IO — refresh device list so last_seen updates live
   useEffect(() => {
     if (!showLoginActivity || !user.id) return;
     let cleanup = () => {};
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) return;
       const socket = getSharedSocket(session.access_token);
-      const handler = (event: LoginEntry) => {
-        setLoginHistory(prev => [event as any, ...prev].slice(0, 50));
+      const handler = () => {
+        // Re-fetch devices so last_seen and any new device rows reflect immediately
+        getDevices().then(devs => setDevices(devs)).catch(() => {});
       };
       socket.on("login:new" as any, handler);
       cleanup = () => socket.off("login:new" as any, handler);
@@ -271,6 +268,22 @@ export default function Settings() {
       // response resolves, so removing immediately in finally() creates a race where
       // the guard is gone before force:logout is processed on this socket.
       setTimeout(() => sessionStorage.removeItem("prolifier_signing_out_others"), 3000);
+    }
+  };
+
+  const handleSignOutDevice = async (targetDeviceHash: string) => {
+    setLoggingOutDevice(targetDeviceHash);
+    try {
+      const { data: { session: s } } = await supabase.auth.getSession();
+      const socketId = s ? (getSharedSocket(s.access_token).id ?? "") : "";
+      await signOutDevice(targetDeviceHash, socketId);
+      // Remove that device from the local list immediately so the UI feels instant
+      setDevices(prev => prev.filter(d => d.device_hash !== targetDeviceHash));
+      toast({ title: "Device signed out" });
+    } catch {
+      toast({ title: "Failed to sign out device", variant: "destructive" });
+    } finally {
+      setLoggingOutDevice(null);
     }
   };
 
@@ -878,30 +891,32 @@ export default function Settings() {
               </div>
             </div>
 
-            {/* Body */}
+            {/* Body — one row per device, no duplicates */}
             <div className="overflow-y-auto flex-1 px-4 py-3 space-y-2">
               {activityLoading ? (
                 <div className="flex items-center justify-center py-10">
                   <div className="h-6 w-6 rounded-full border-2 border-primary border-t-transparent animate-spin" />
                 </div>
-              ) : loginHistory.length === 0 ? (
+              ) : devices.length === 0 ? (
                 <div className="text-center py-10 text-muted-foreground">
                   <Monitor className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                  <p className="text-sm">No login history yet.</p>
-                  <p className="text-xs mt-1">Sign in activity will appear here.</p>
+                  <p className="text-sm">No devices yet.</p>
+                  <p className="text-xs mt-1">Sign-in activity will appear here.</p>
                 </div>
               ) : (
-                loginHistory.map((entry, idx) => {
-                  const isCurrent = !!currentDeviceHash && entry.device_hash === currentDeviceHash;
-                  const isMobile  = entry.device_type === "mobile" || entry.device_type === "tablet";
-                  const location  = [entry.city, entry.country].filter(Boolean).join(", ");
-                  const when      = fmtLoginTime(entry.created_at);
+                devices.map((device) => {
+                  const isCurrent = !!currentDeviceHash && device.device_hash === currentDeviceHash;
+                  const isMobile  = device.device_type === "mobile" || device.device_type === "tablet";
+                  // "New device" = first seen within the last 24 hours
+                  const isNew     = !isCurrent && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
+                  const when      = fmtLoginTime(device.last_seen);
+                  const isLoggingOut = loggingOutDevice === device.device_hash;
                   return (
-                    <div key={entry.id}
-                      className={`flex items-start gap-3 px-3 py-3 rounded-xl border transition-colors ${
+                    <div key={device.id}
+                      className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
                         isCurrent
                           ? "border-primary/30 bg-primary/5"
-                          : entry.is_new_device
+                          : isNew
                             ? "border-amber-500/30 bg-amber-500/5"
                             : "border-border bg-card"
                       }`}>
@@ -915,32 +930,31 @@ export default function Settings() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-medium text-foreground">
-                            {entry.browser} on {entry.os}
+                          <p className="text-sm font-medium text-foreground truncate">
+                            {device.browser} on {device.os}
                           </p>
                           {isCurrent && (
-                            <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                            <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0">
                               This device
                             </span>
                           )}
-                          {entry.is_new_device && !isCurrent && (
-                            <span className="text-[10px] font-semibold text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                          {isNew && (
+                            <span className="text-[10px] font-semibold text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-full shrink-0">
                               New device
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 mt-0.5 flex-wrap">
-                          {location && (
-                            <span className="text-xs text-muted-foreground flex items-center gap-0.5">
-                              <MapPin className="h-3 w-3" />{location}
-                            </span>
-                          )}
-                          <span className="text-xs text-muted-foreground">{when}</span>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground/60 mt-0.5 font-mono">
-                          {entry.ip_address !== "unknown" ? entry.ip_address : ""}
-                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Last active {when}</p>
                       </div>
+                      {!isCurrent && (
+                        <button
+                          onClick={() => handleSignOutDevice(device.device_hash)}
+                          disabled={isLoggingOut}
+                          className="shrink-0 text-xs text-destructive hover:text-destructive/80 disabled:opacity-50 transition-colors px-2 py-1 rounded-lg hover:bg-destructive/10"
+                        >
+                          {isLoggingOut ? "…" : "Sign out"}
+                        </button>
+                      )}
                     </div>
                   );
                 })

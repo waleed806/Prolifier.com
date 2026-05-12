@@ -8,6 +8,7 @@ import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import { TERMS_AND_PRIVACY } from "@/pages/Profile";
 import { trackLogin } from "@/api/loginHistory";
+import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { checkSignupProvider } from "@/api/auth";
 import onboarding1 from "@/assets/onboarding-1.png";
 import onboarding2 from "@/assets/onboarding-2.png";
@@ -149,11 +150,9 @@ export default function Onboarding() {
 
         setFailedAttempts(0);
         toast({ title: "Welcome back!" });
-        trackLogin().then(data => {
-          if (data?.deviceHash) {
-            try { sessionStorage.setItem("prolifier_device_hash", data.deviceHash); } catch { /* ignore */ }
-          }
-        }).catch(() => {});
+        const deviceId = getOrCreateDeviceId();
+        try { sessionStorage.setItem("prolifier_device_hash", deviceId); } catch { /* ignore */ }
+        trackLogin(deviceId).catch(() => {});
         sessionStorage.setItem("prolifier_login_tracked", "1"); // prevent duplicate from UserContext
         navigate("/");
       }

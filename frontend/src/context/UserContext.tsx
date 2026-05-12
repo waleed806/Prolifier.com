@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
 import { setOnSuspended } from "@/api/client";
 import { trackLogin } from "@/api/loginHistory";
+import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { removeGoogleIdentity } from "@/api/auth";
 import { getSharedSocket } from "@/lib/socket";
 
@@ -340,15 +341,13 @@ export function UserProvider({ children }: { children: ReactNode }) {
       setAuthUser(s.user);
 
       // Track login once per browser session (sessionStorage clears on tab close).
-      // Store the returned deviceHash so Settings can correctly identify "This device"
-      // without relying on the most-recent-login heuristic which breaks on multi-device use.
+      // getOrCreateDeviceId() returns the stable localStorage UUID for this device,
+      // shared across all tabs — so multiple tabs never create duplicate device rows.
       if (!sessionStorage.getItem("prolifier_login_tracked")) {
         sessionStorage.setItem("prolifier_login_tracked", "1");
-        trackLogin().then(data => {
-          if (data?.deviceHash) {
-            try { sessionStorage.setItem("prolifier_device_hash", data.deviceHash); } catch { /* ignore */ }
-          }
-        }).catch(() => {});
+        const deviceId = getOrCreateDeviceId();
+        try { sessionStorage.setItem("prolifier_device_hash", deviceId); } catch { /* ignore */ }
+        trackLogin(deviceId).catch(() => {});
       }
 
       // Load blocked IDs from storage (sync — no DB call)
@@ -508,9 +507,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!session?.access_token) return;
     const socket = getSharedSocket(session.access_token);
-    const handler = () => {
-      // Ignore if this device was the one that initiated the sign-out
+    const handler = (payload?: { targetDeviceId?: string }) => {
+      // Ignore if this tab initiated the sign-out (sign-out-others path)
       if (sessionStorage.getItem("prolifier_signing_out_others")) return;
+      // Targeted per-device logout — only act if we are the intended device
+      if (payload?.targetDeviceId) {
+        const myDeviceId = localStorage.getItem("prolifier_device_id");
+        if (payload.targetDeviceId !== myDeviceId) return;
+      }
       supabase.auth.signOut().then(() => {
         setUser(DEFAULT_USER);
         setSession(null);

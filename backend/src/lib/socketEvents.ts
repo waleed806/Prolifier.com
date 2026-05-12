@@ -105,8 +105,12 @@ export interface ServerToClientEvents {
   /** A new login was detected for this user (pushed to all their open sessions) */
   "login:new": (event: LoginEvent) => void;
 
-  /** Another session requested sign-out — this device must log out immediately */
-  "force:logout": () => void;
+  /**
+   * Another session requested sign-out.
+   * If `targetDeviceId` is present, only the device whose localStorage id matches
+   * should log out. If absent, all other devices log out (sign-out-all path).
+   */
+  "force:logout": (payload?: { targetDeviceId?: string }) => void;
 
   /** A new notification was created for this user */
   "notification:new": (notif: WsNotification) => void;
@@ -177,9 +181,6 @@ export interface LoginEvent {
   os: string;
   deviceType: string;
   deviceHash: string;
-  country: string | null;
-  city: string | null;
-  ipAddress: string;
   createdAt: string;
   isNewDevice: boolean;
 }

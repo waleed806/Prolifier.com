@@ -1,96 +1,67 @@
-import { Request, Response } from "express";
-import crypto from "crypto";
+import { Response } from "express";
 import { UAParser } from "ua-parser-js";
 import { supabaseAdmin } from "../lib/supabase";
 import { emitToUser, emitToUserExcept } from "../lib/socketServer";
 import type { AuthRequest } from "../middleware/requireAuth";
 
-// Private IPs — skip GeoIP lookup for these
-const PRIVATE_IP_RE = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|localhost)/;
-
-async function geoLookup(ip: string): Promise<{ country: string | null; city: string | null }> {
-  if (!ip || PRIVATE_IP_RE.test(ip)) return { country: null, city: null };
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3000);
-    const res = await fetch(`http://ip-api.com/json/${ip}?fields=status,country,city`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    const json = await res.json() as any;
-    if (json.status === "success") return { country: json.country ?? null, city: json.city ?? null };
-  } catch { /* timeout or network error — best-effort only */ }
-  return { country: null, city: null };
-}
-
 function parseUA(uaString: string) {
   const parser = new UAParser(uaString);
-  const browser    = parser.getBrowser().name   ?? "Unknown";
-  const os         = parser.getOS().name        ?? "Unknown";
+  const browser    = parser.getBrowser().name ?? "Unknown";
+  const os         = parser.getOS().name      ?? "Unknown";
   const rawDevice  = parser.getDevice().type;
   const deviceType = rawDevice === "mobile" ? "mobile" : rawDevice === "tablet" ? "tablet" : "desktop";
   return { browser, os, deviceType };
 }
 
-function deviceFingerprint(uaString: string, os: string, browser: string, ip: string): string {
-  // Partial IP (first 3 octets) so a DHCP reassignment on the same subnet still matches
-  const partialIp = ip.split(".").slice(0, 3).join(".");
-  return crypto.createHash("sha256")
-    .update(`${uaString}|${os}|${browser}|${partialIp}`)
-    .digest("hex")
-    .slice(0, 32);
-}
-
 // ── POST /api/login-history/track ─────────────────────────────────────────────
 // Called by frontend immediately after a successful Supabase sign-in.
+// `deviceId` is a stable UUID generated once in localStorage on the client.
+// Using a client-generated ID eliminates false "new device" events caused by
+// IP/UA instability (DHCP reassignment, mobile networks, UA updates).
 export async function trackLogin(req: AuthRequest, res: Response): Promise<void> {
-  const userId = req.user.id;
-  const ua     = req.headers["user-agent"] ?? "";
-  // x-forwarded-for may be a comma-separated list; take the first (client) IP
-  const rawIp  = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ?? req.ip ?? "unknown";
-  // Normalize IPv6-mapped IPv4 (e.g. ::ffff:1.2.3.4 → 1.2.3.4) so GeoIP works
-  const ip     = rawIp.replace(/^::ffff:/i, "");
+  const userId   = req.user.id;
+  const ua       = req.headers["user-agent"] ?? "";
+  const deviceId: string = (req.body as any)?.deviceId ?? "";
+
+  if (!deviceId) {
+    res.status(400).json({ success: false, error: "deviceId required" });
+    return;
+  }
 
   const { browser, os, deviceType } = parseUA(ua);
-  const deviceHash = deviceFingerprint(ua, os, browser, ip);
 
-  // Upsert device — update last_seen on conflict
+  // Upsert device — one row per (user, deviceId) — update last_seen on revisit
   const { data: existing } = await supabaseAdmin
     .from("user_devices")
     .select("id")
     .eq("user_id", userId)
-    .eq("device_hash", deviceHash)
+    .eq("device_hash", deviceId)
     .maybeSingle();
 
   const isNewDevice = !existing;
 
-  let deviceId: string | null = null;
+  let deviceDbId: string | null = null;
   if (existing) {
     await supabaseAdmin
       .from("user_devices")
-      .update({ last_seen: new Date().toISOString() })
+      .update({ last_seen: new Date().toISOString(), browser, os, device_type: deviceType })
       .eq("id", existing.id);
-    deviceId = existing.id;
+    deviceDbId = existing.id;
   } else {
     const { data: inserted } = await supabaseAdmin
       .from("user_devices")
-      .insert({ user_id: userId, device_hash: deviceHash, browser, os, device_type: deviceType })
+      .insert({ user_id: userId, device_hash: deviceId, browser, os, device_type: deviceType })
       .select("id")
       .single();
-    deviceId = inserted?.id ?? null;
+    deviceDbId = inserted?.id ?? null;
   }
-
-  const geo = await geoLookup(ip);
 
   const { data: histRow } = await supabaseAdmin
     .from("login_history")
     .insert({
       user_id:       userId,
-      device_id:     deviceId,
-      device_hash:   deviceHash,
-      ip_address:    ip,
-      country:       geo.country,
-      city:          geo.city,
+      device_id:     deviceDbId,
+      device_hash:   deviceId,
       browser,
       os,
       device_type:   deviceType,
@@ -101,20 +72,16 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
 
   // Push realtime event to every open session for this user
   emitToUser(userId, "login:new", {
-    id:           histRow?.id ?? "",
+    id:          histRow?.id ?? "",
     browser,
     os,
     deviceType,
-    deviceHash,
-    country:      geo.country,
-    city:         geo.city,
-    ipAddress:    ip,
-    createdAt:    histRow?.created_at ?? new Date().toISOString(),
+    deviceHash:  deviceId,
+    createdAt:   histRow?.created_at ?? new Date().toISOString(),
     isNewDevice,
   });
 
-  // Return deviceHash so the frontend can identify "This device" without heuristics
-  res.json({ success: true, data: { deviceHash } });
+  res.json({ success: true, data: { deviceHash: deviceId } });
 }
 
 // ── GET /api/login-history/devices ────────────────────────────────────────────
@@ -138,7 +105,7 @@ export async function getLoginHistory(req: AuthRequest, res: Response): Promise<
 
   const { data, error } = await supabaseAdmin
     .from("login_history")
-    .select("id, device_hash, browser, os, device_type, ip_address, country, city, is_new_device, created_at")
+    .select("id, device_hash, browser, os, device_type, is_new_device, created_at")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
@@ -147,21 +114,46 @@ export async function getLoginHistory(req: AuthRequest, res: Response): Promise<
   res.json({ success: true, data: data ?? [] });
 }
 
+// ── POST /api/login-history/sign-out-device ───────────────────────────────────
+// Signs out ONE specific device by emitting force:logout with its deviceId.
+// The target device's handler checks its own localStorage deviceId and exits.
+// Note: Supabase does not expose per-session JWT revocation, so this relies
+// entirely on the real-time socket path. Offline devices cannot be force-logged
+// out server-side (the session token remains valid until expiry).
+export async function signOutDevice(req: AuthRequest, res: Response): Promise<void> {
+  const userId         = req.user.id;
+  const targetDeviceId: string = (req.body as any)?.targetDeviceId ?? "";
+  const socketId: string       = (req.body as any)?.socketId       ?? "";
+
+  if (!targetDeviceId) {
+    res.status(400).json({ success: false, error: "targetDeviceId required" });
+    return;
+  }
+
+  const payload = { targetDeviceId };
+  if (socketId) {
+    emitToUserExcept(userId, socketId, "force:logout", payload);
+  } else {
+    emitToUser(userId, "force:logout", payload);
+  }
+
+  res.json({ success: true, data: null });
+}
+
 // ── POST /api/login-history/sign-out-others ───────────────────────────────────
-// Invalidates all other Supabase sessions then pushes force:logout via Socket.IO
-// so other open tabs/devices sign out immediately without waiting for token expiry.
+// Invalidates all other Supabase sessions then pushes force:logout (no targetDeviceId)
+// so every other open tab/device signs out immediately.
 export async function signOutOthers(req: AuthRequest, res: Response): Promise<void> {
-  const userId   = req.user.id;
+  const userId    = req.user.id;
   const socketId: string = (req.body as any)?.socketId ?? "";
-  // admin.signOut takes the user's JWT, not their user ID
   const jwt = (req.headers.authorization as string)?.replace(/^Bearer\s+/i, "") ?? "";
 
-  // Revoke other Supabase sessions server-side (scope "others" keeps the current token alive)
+  // Revoke all other Supabase sessions server-side
   if (jwt) {
     try { await supabaseAdmin.auth.admin.signOut(jwt, "others"); } catch { /* best-effort */ }
   }
 
-  // Push real-time logout to every other open socket for this user, excluding the caller
+  // No targetDeviceId → all devices (except caller) sign out
   if (socketId) {
     emitToUserExcept(userId, socketId, "force:logout", undefined);
   } else {
