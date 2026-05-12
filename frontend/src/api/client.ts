@@ -42,12 +42,19 @@ async function getToken(): Promise<string | null> {
   const session = data.session;
   if (!session) return null;
 
-  // Proactively refresh if token expires within 5 minutes
+  // Proactively refresh if token expires within 5 minutes.
+  // CRITICAL: use the deduped forceRefreshToken() — NOT supabase.auth.refreshSession() directly.
+  // If multiple API calls fire simultaneously (Feed + Notifications + Groups on page load),
+  // they all land here at the same time. Calling refreshSession() concurrently sends the
+  // same refresh token to Supabase multiple times. Supabase's reuse-detection revokes ALL
+  // sessions for the user the moment it sees a refresh token used twice, causing an
+  // automatic sign-out across every device. forceRefreshToken() serialises all callers
+  // behind one in-flight promise so only one refresh request ever leaves the browser.
   const expiresAt = session.expires_at ?? 0; // unix seconds
   const secsUntilExpiry = expiresAt - Math.floor(Date.now() / 1000);
   if (secsUntilExpiry < 300) {
-    const { data: refreshed, error } = await supabase.auth.refreshSession();
-    if (!error && refreshed.session) return refreshed.session.access_token;
+    const fresh = await forceRefreshToken();
+    return fresh ?? session.access_token; // fall back to current token if refresh failed
   }
 
   return session.access_token;

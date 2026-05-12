@@ -926,17 +926,12 @@ export default function Settings() {
                   <p className="text-sm">No devices yet.</p>
                   <p className="text-xs mt-1">Sign-in activity will appear here.</p>
                 </div>
-              ) : (() => {
-                const activeDevices   = devices.filter(d => !d.signed_out);
-                const signedOutDevices = devices.filter(d => d.signed_out);
-                const renderDevice = (device: typeof devices[0]) => {
+              ) : (
+                devices.map((device) => {
                   const isCurrent    = !!currentDeviceHash && device.device_hash === currentDeviceHash;
-                  const isSignedOut  = !!device.signed_out;
                   const isMobile     = device.device_type === "mobile" || device.device_type === "tablet";
-                  const isNew        = !isCurrent && !isSignedOut && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
-                  const when         = isSignedOut && device.last_logout_at
-                    ? `Signed out ${fmtLoginTime(device.last_logout_at)}`
-                    : `Last active ${fmtLoginTime(device.last_seen)}`;
+                  const isNew        = !isCurrent && (Date.now() - new Date(device.first_seen).getTime() < 24 * 60 * 60 * 1000);
+                  const when         = fmtLoginTime(device.last_seen);
                   const isLoggingOut = loggingOutDevice === device.device_hash;
                   const osLabel      = device.os || "Unknown";
                   const browserLabel = device.browser || "";
@@ -944,26 +939,24 @@ export default function Settings() {
                   return (
                     <div key={device.id}
                       className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
-                        isSignedOut
-                          ? "border-border/50 bg-muted/30 opacity-60"
-                          : isCurrent
-                            ? "border-primary/30 bg-primary/5"
-                            : isNew
-                              ? "border-amber-500/30 bg-amber-500/5"
-                              : "border-border bg-card"
+                        isCurrent
+                          ? "border-primary/30 bg-primary/5"
+                          : isNew
+                            ? "border-amber-500/30 bg-amber-500/5"
+                            : "border-border bg-card"
                       }`}>
                       <div className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 ${
-                        isSignedOut ? "bg-muted" : isCurrent ? "bg-primary/10" : "bg-muted"
+                        isCurrent ? "bg-primary/10" : "bg-muted"
                       }`}>
                         {isMobile
-                          ? <Smartphone className={`h-4 w-4 ${isCurrent && !isSignedOut ? "text-primary" : "text-muted-foreground"}`} />
-                          : <Monitor    className={`h-4 w-4 ${isCurrent && !isSignedOut ? "text-primary" : "text-muted-foreground"}`} />
+                          ? <Smartphone className={`h-4 w-4 ${isCurrent ? "text-primary" : "text-muted-foreground"}`} />
+                          : <Monitor    className={`h-4 w-4 ${isCurrent ? "text-primary" : "text-muted-foreground"}`} />
                         }
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className={`text-sm font-medium truncate ${isSignedOut ? "text-muted-foreground" : "text-foreground"}`}>{osLabel}</p>
-                          {isCurrent && !isSignedOut && (
+                          <p className="text-sm font-medium text-foreground truncate">{osLabel}</p>
+                          {isCurrent && (
                             <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full shrink-0">
                               This device
                             </span>
@@ -973,17 +966,12 @@ export default function Settings() {
                               New device
                             </span>
                           )}
-                          {isSignedOut && (
-                            <span className="text-[10px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-full shrink-0">
-                              Signed out
-                            </span>
-                          )}
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          {browserLabel && <>{browserLabel} · </>}{when}{ip ? <> · <span className="font-mono">{ip}</span></> : null}
+                          {browserLabel && <>{browserLabel} · </>}Last active {when}{ip ? <> · <span className="font-mono">{ip}</span></> : null}
                         </p>
                       </div>
-                      {!isCurrent && !isSignedOut && (
+                      {!isCurrent && (
                         <button
                           onClick={() => handleSignOutDevice(device.device_hash)}
                           disabled={isLoggingOut}
@@ -994,21 +982,8 @@ export default function Settings() {
                       )}
                     </div>
                   );
-                };
-                return (
-                  <>
-                    {activeDevices.map(renderDevice)}
-                    {signedOutDevices.length > 0 && (
-                      <>
-                        <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide px-1 pt-2">
-                          Previously signed in
-                        </p>
-                        {signedOutDevices.map(renderDevice)}
-                      </>
-                    )}
-                  </>
-                );
-              })()}
+                })
+              )}
             </div>
 
             {/* Footer */}

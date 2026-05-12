@@ -58,10 +58,10 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
       .from("user_devices")
       .update({ last_seen: now, browser, os, device_type: deviceType })
       .eq("id", exact.id);
-    // Extended: device_name, last_ip_address, reset signed_out status — fire-and-forget
+    // Extended: device_name, last_ip_address — fire-and-forget (migration-054 columns)
     supabaseAdmin
       .from("user_devices")
-      .update({ device_name: primaryLabel, last_ip_address: ip, signed_out: false, last_logout_at: null })
+      .update({ device_name: primaryLabel, last_ip_address: ip })
       .eq("id", exact.id)
       .then(() => {}, () => {});
 
@@ -79,7 +79,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
     if (deviceDbId) {
       supabaseAdmin
         .from("user_devices")
-        .update({ device_name: primaryLabel, last_ip_address: ip, is_trusted: false, signed_out: false })
+        .update({ device_name: primaryLabel, last_ip_address: ip, is_trusted: false })
         .eq("id", deviceDbId)
         .then(() => {}, () => {});
     }
@@ -230,16 +230,18 @@ export async function signOutDevice(req: AuthRequest, res: Response): Promise<vo
     return;
   }
 
-  // Mark the device as signed out in the DB — fire-and-forget (migration-055 columns)
-  const logoutAt = new Date().toISOString();
+  // Delete the device row so it disappears permanently (survives page refresh).
+  // Keeping login_history rows intact for audit — only the active device entry is removed.
+  // No migration required. Fire-and-forget: if the delete fails (e.g. row already gone),
+  // it doesn't matter — the socket event already removes it from every open UI.
   supabaseAdmin
     .from("user_devices")
-    .update({ signed_out: true, last_logout_at: logoutAt })
+    .delete()
     .eq("user_id", userId)
     .eq("device_hash", targetDeviceId)
     .then(() => {}, () => {});
 
-  // Notify all open sessions so the device list refreshes in realtime
+  // Notify all open sessions so the device list removes the entry instantly
   emitToUser(userId, "device:signed_out", { deviceHash: targetDeviceId });
 
   // Tell the target device to actually log out
@@ -264,13 +266,17 @@ export async function signOutOthers(req: AuthRequest, res: Response): Promise<vo
     try { await supabaseAdmin.auth.admin.signOut(jwt, "others"); } catch { /* best-effort */ }
   }
 
-  // Mark all other devices as signed out in the DB
-  supabaseAdmin
-    .from("user_devices")
-    .update({ signed_out: true, last_logout_at: new Date().toISOString() })
-    .eq("user_id", userId)
-    .neq("device_hash", myDeviceId || "___none___")
-    .then(() => {}, () => {});
+  // Delete all other device rows so they're gone permanently (no migration needed)
+  if (myDeviceId) {
+    supabaseAdmin
+      .from("user_devices")
+      .delete()
+      .eq("user_id", userId)
+      .neq("device_hash", myDeviceId)
+      .then(() => {}, () => {});
+  } else {
+    // No deviceId provided — delete nothing to avoid accidentally wiping all devices
+  }
 
   // excludeDeviceId tells every receiving tab: "skip if your device ID matches mine"
   // This prevents other open tabs on the SAME physical device from being signed out
