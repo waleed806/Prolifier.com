@@ -64,6 +64,11 @@ async function getToken(): Promise<string | null> {
 // instead of each firing a separate /token?grant_type=refresh_token request.
 let _refreshPromise: Promise<string | null> | null = null;
 
+/** Exported for XHR-based callers (uploads) that cannot use apiUpload. */
+export async function getFreshToken(): Promise<string | null> {
+  return getToken();
+}
+
 async function forceRefreshToken(): Promise<string | null> {
   if (_refreshPromise) return _refreshPromise;
   _refreshPromise = supabase.auth

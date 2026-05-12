@@ -3,8 +3,7 @@
  * Replaces direct supabase.storage calls in ProfileSetup.tsx, Feed.tsx, Messages.tsx
  * Files go through the backend which validates, compresses, and stores them.
  */
-import { apiUpload, apiDelete, apiGet, API_URL } from "./client";
-import { supabase } from "@/lib/supabase";
+import { apiUpload, apiDelete, apiGet, API_URL, getFreshToken } from "./client";
 
 export interface UploadedImage {
   url: string;
@@ -38,13 +37,14 @@ export async function uploadPostImage(
 ): Promise<UploadedImage> {
   // Use XHR when a progress callback is provided — fetch has no upload progress API
   if (onProgress) {
-    const { data: { session } } = await supabase.auth.getSession();
-    const token = session?.access_token;
+    const token = await getFreshToken();
     return new Promise((resolve, reject) => {
       const form = new FormData();
       form.append("file", file);
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${API_URL}/api/uploads/image?context=${context}`);
+      // 60s timeout — covers large images on slow connections without hanging forever
+      xhr.timeout = 60_000;
       if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
@@ -57,6 +57,7 @@ export async function uploadPostImage(
         } catch { reject(new Error("Invalid response from server")); }
       };
       xhr.onerror = () => reject(new Error("Network error during image upload"));
+      xhr.ontimeout = () => reject(new Error("Image upload timed out — please try again"));
       xhr.send(form);
     });
   }
@@ -72,9 +73,7 @@ export async function uploadVideo(
   context: "feed" | "chat" = "feed",
   onProgress?: (pct: number) => void
 ): Promise<UploadedVideo> {
-  // Use XHR so we get progress events
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  const token = await getFreshToken();
 
   return new Promise((resolve, reject) => {
     const form = new FormData();
@@ -82,6 +81,8 @@ export async function uploadVideo(
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_URL}/api/uploads/video?context=${context}`);
+    // 5-minute timeout for large video files
+    xhr.timeout = 5 * 60_000;
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
     xhr.upload.onprogress = (e) => {
@@ -99,6 +100,7 @@ export async function uploadVideo(
     };
 
     xhr.onerror = () => reject(new Error("Network error during video upload"));
+    xhr.ontimeout = () => reject(new Error("Video upload timed out — please try again"));
     xhr.send(form);
   });
 }
@@ -106,13 +108,13 @@ export async function uploadVideo(
 // ── Generic file ─────────────────────────────────────────────────────────────
 
 export async function uploadFile(file: File, onProgress?: (pct: number) => void): Promise<{ url: string; filename: string }> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  const token = await getFreshToken();
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append("file", file);
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_URL}/api/uploads/file`);
+    xhr.timeout = 5 * 60_000;
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100));
@@ -125,6 +127,7 @@ export async function uploadFile(file: File, onProgress?: (pct: number) => void)
       } catch { reject(new Error("Invalid response from server")); }
     };
     xhr.onerror = () => reject(new Error("Network error during file upload"));
+    xhr.ontimeout = () => reject(new Error("File upload timed out — please try again"));
     xhr.send(form);
   });
 }

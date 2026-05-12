@@ -38,11 +38,84 @@ export const createCommentSchema = z.object({
   parentId: z.string().uuid().optional().nullable(),
 });
 
+// ── Feed scoring helpers ──────────────────────────────────────────────────────
+
+function scorePost(
+  p: any,
+  connectedIds: Set<string>,
+  likedPostIds: Set<string>,
+  authorLikeCounts: Map<string, number>,
+  seenPostIds: Set<string>,
+): number {
+  const hoursOld = (Date.now() - new Date(p.created_at).getTime()) / 3_600_000;
+
+  // 70% — freshness: exponential decay, half-life ~12.5h, fully stale ~72h
+  const freshnessScore = Math.exp(-hoursOld / 18) * 100;
+
+  // 15% — relationship: normalized interaction count (likes on this author's posts, capped at 10)
+  const interactionCount = Math.min(authorLikeCounts.get(p.user_id) ?? 0, 10);
+  const relationshipScore = interactionCount * 10; // 0–100
+
+  // 10% — engagement: likes + comments weighted, hard-capped so viral posts can't dominate
+  const engagementScore = Math.min((p.likes ?? 0) * 1 + (p.comment_count ?? 0) * 3, 50);
+
+  // 5% — behavior: connected users get a slight boost
+  const behaviorScore = connectedIds.has(p.user_id) ? 100 : 0;
+
+  let score =
+    freshnessScore  * 0.70 +
+    relationshipScore * 0.15 +
+    engagementScore * 0.10 +
+    behaviorScore   * 0.05;
+
+  // Seen penalty: reduce score for recently-viewed posts without hiding them
+  if (seenPostIds.has(p.id)) score *= 0.7;
+
+  return score;
+}
+
+// Enforce: no more than 2 consecutive posts from the same creator.
+// Bumped posts are appended at the end so nothing is permanently hidden.
+function applyDiversity(posts: any[]): any[] {
+  const result: any[] = [];
+  const deferred: any[] = [];
+
+  for (const p of posts) {
+    const last2 = result.slice(-2).map((x: any) => x.user_id);
+    if (last2.length === 2 && last2[0] === p.user_id && last2[1] === p.user_id) {
+      deferred.push(p);
+    } else {
+      result.push(p);
+    }
+  }
+
+  // Re-insert deferred posts at the first valid position
+  for (const p of deferred) {
+    let placed = false;
+    for (let i = 2; i <= result.length; i++) {
+      const prev2 = result.slice(i - 2, i).map((x: any) => x.user_id);
+      if (!(prev2[0] === p.user_id && prev2[1] === p.user_id)) {
+        result.splice(i, 0, p);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) result.push(p);
+  }
+
+  return result;
+}
+
 // ── Feed ─────────────────────────────────────────────────────────────────────
 
 export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user.id;
   const cursor = req.query.cursor as string | undefined;
+
+  // Candidate pool: fetch 4× the page size so scoring has meaningful candidates to rank.
+  // For initial load (no cursor): limit to the last 72 hours so stale content is excluded.
+  // For load-more (cursor present): fetch posts older than cursor (no time cap).
+  const CANDIDATE_POOL = PAGE_SIZE * 4;
 
   let postsQuery = supabaseAdmin
     .from("posts")
@@ -52,71 +125,123 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
       profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
     `)
     .order("created_at", { ascending: false })
-    .limit(PAGE_SIZE);
+    .limit(CANDIDATE_POOL);
 
-  if (cursor) postsQuery = postsQuery.lt("created_at", cursor);
-
-  let collabsQuery = supabaseAdmin
-    .from("collabs")
-    .select(`
-      id, user_id, title, description, looking, skills, image_url, video_url, created_at, candidate_location,
-      profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
-    `)
-    .order("created_at", { ascending: false })
-    .limit(PAGE_SIZE);
-
-  if (cursor) collabsQuery = collabsQuery.lt("created_at", cursor);
+  if (cursor) {
+    postsQuery = postsQuery.lt("created_at", cursor);
+  } else {
+    // Initial load: last 72 hours only — keeps feed fresh, no old viral content
+    const cutoff = new Date(Date.now() - 72 * 3_600_000).toISOString();
+    postsQuery = postsQuery.gte("created_at", cutoff);
+  }
 
   const [
     blockedRes, blockerRes,
-    postsRes, collabsRes,
-    likesRes, savedPostsRes, savedCollabsRes, collabInterestsRes,
+    postsRes,
+    likesRes, savedPostsRes,
+    seenRes,
+    connectionsRes,
   ] = await Promise.all([
     supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
     supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
     postsQuery,
-    collabsQuery,
-    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
-    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
-    supabaseAdmin.from("saved_collabs").select("collab_id").eq("user_id", userId),
-    supabaseAdmin.from("collab_interests").select("collab_id").eq("user_id", userId),
+    // All post IDs this user has liked — used for isLiked enrichment + relationship signal
+    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId).limit(500),
+    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId).limit(500),
+    // Posts seen in the last 7 days — used for the seen-post penalty
+    supabaseAdmin
+      .from("feed_impressions")
+      .select("post_id")
+      .eq("user_id", userId)
+      .gte("shown_at", new Date(Date.now() - 7 * 24 * 3_600_000).toISOString())
+      .limit(300),
+    // Accepted connections — used for relationship + behavior boost
+    supabaseAdmin
+      .from("connections")
+      .select("requester_id, receiver_id")
+      .eq("status", "accepted")
+      .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
+      .limit(500),
   ]);
 
   if (postsRes.error) { res.status(500).json({ success: false, error: postsRes.error.message }); return; }
-  if (collabsRes.error) { res.status(500).json({ success: false, error: collabsRes.error.message }); return; }
 
+  // Build filter sets
   const blockedIds = new Set([
     ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
     ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
   ]);
 
-  const posts = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
-  const collabs = (collabsRes.data ?? []).filter((c: any) => !blockedIds.has(c.user_id));
+  const candidates = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
 
-  const postIds = new Set(posts.map((p: any) => p.id));
-  const collabIds = new Set(collabs.map((c: any) => c.id));
+  // Relationship signal: count how many candidate posts from each author this user has liked.
+  // Approximation — only covers the current candidate window, but good enough for a 15% weight.
+  const allLikedPostIds = new Set((likesRes.data ?? []).map((r: any) => r.post_id));
+  const authorLikeCounts = new Map<string, number>();
+  for (const p of candidates) {
+    if (allLikedPostIds.has(p.id)) {
+      authorLikeCounts.set(p.user_id, (authorLikeCounts.get(p.user_id) ?? 0) + 1);
+    }
+  }
 
-  const likedSet = new Set((likesRes.data ?? []).filter((r: any) => postIds.has(r.post_id)).map((r: any) => r.post_id));
-  const savedPostSet = new Set((savedPostsRes.data ?? []).filter((r: any) => postIds.has(r.post_id)).map((r: any) => r.post_id));
-  const savedCollabSet = new Set((savedCollabsRes.data ?? []).filter((r: any) => collabIds.has(r.collab_id)).map((r: any) => r.collab_id));
-  const interestedSet = new Set((collabInterestsRes.data ?? []).filter((r: any) => collabIds.has(r.collab_id)).map((r: any) => r.collab_id));
+  // Seen post IDs for penalty
+  const seenPostIds = new Set<string>((seenRes.data ?? []).map((r: any) => r.post_id));
 
-  const enrichedPosts = posts.map((p: any) => ({
+  // Connected user IDs for behavior boost
+  const connectedIds = new Set<string>(
+    (connectionsRes.data ?? []).map((r: any) =>
+      r.requester_id === userId ? r.receiver_id : r.requester_id,
+    ),
+  );
+
+  // Score, sort, diversify, take page
+  const scored = candidates
+    .map((p: any) => ({ ...p, _score: scorePost(p, connectedIds, allLikedPostIds, authorLikeCounts, seenPostIds) }))
+    .sort((a: any, b: any) => b._score - a._score);
+
+  const diversified = applyDiversity(scored);
+  const page = diversified.slice(0, PAGE_SIZE);
+
+  // Enrich with per-user like/save state
+  const pageIds = new Set(page.map((p: any) => p.id));
+  const likedSet   = new Set((likesRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+  const savedSet   = new Set((savedPostsRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+
+  const enrichedPosts = page.map(({ _score, ...p }: any) => ({
     ...p,
     isLiked: likedSet.has(p.id),
-    isSaved: savedPostSet.has(p.id),
+    isSaved: savedSet.has(p.id),
     isOwn: p.user_id === userId,
   }));
 
-  const enrichedCollabs = collabs.map((c: any) => ({
-    ...c,
-    isInterested: interestedSet.has(c.id),
-    isSaved: savedCollabSet.has(c.id),
-    isOwn: c.user_id === userId,
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ success: true, data: { posts: enrichedPosts, collabs: [], hasMore: diversified.length > PAGE_SIZE } });
+}
+
+// ── Record feed impressions ───────────────────────────────────────────────────
+
+export async function recordImpressions(req: AuthRequest, res: Response): Promise<void> {
+  const userId = req.user.id;
+  const { postIds } = req.body as { postIds?: string[] };
+
+  if (!Array.isArray(postIds) || postIds.length === 0) {
+    res.json({ success: true, data: null });
+    return;
+  }
+
+  // Upsert: update shown_at if already exists so the 7-day window stays fresh
+  const rows = postIds.slice(0, 60).map(post_id => ({
+    user_id: userId,
+    post_id,
+    shown_at: new Date().toISOString(),
   }));
 
-  res.setHeader("Cache-Control", "no-store");
-  res.json({ success: true, data: { posts: enrichedPosts, collabs: enrichedCollabs } });
+  supabaseAdmin
+    .from("feed_impressions")
+    .upsert(rows, { onConflict: "user_id,post_id" })
+    .then(() => {}, () => {});
+
+  res.json({ success: true, data: null });
 }
 
 // ── Discover ─────────────────────────────────────────────────────────────────

@@ -27,7 +27,7 @@ import { createNotification } from "@/api/notifications";
 import { logger } from "@/lib/logger";
 import VideoPlayer from "@/components/VideoPlayer";
 import {
-  getFeed,
+  getFeed, recordImpressions,
   createPost, updatePost, deletePost,
   likePost, unlikePost,
   savePost, unsavePost,
@@ -1516,17 +1516,11 @@ export default function Feed() {
     if ((rawPosts || []).length > 0) postsCursorRef.current = rawPosts[rawPosts.length - 1].created_at;
   }, [user.id]);
 
-  // ── Fetch directly from Supabase — no EC2 round trip ──────────────────────────
-  // WHY: Going browser → EC2 → Supabase → EC2 → browser adds 200-400ms of extra
-  // network hops. Querying Supabase directly (same as comments) cuts the feed
-  // load time in half. RLS policies on posts/collabs/blocks are `using (true)`
-  // or scoped to auth.uid(), so the anon+JWT client works correctly.
   const fetchFeed = useCallback(async (isRetry = false) => {
     if (!user.id) return;
 
     // Show cached data immediately — always, regardless of age.
     // Skip cache if the array is empty (would have been poisoned by a previous failed load).
-    let hadCache = false;
     try {
       const raw = localStorage.getItem(FEED_CACHE_KEY);
       if (raw) {
@@ -1534,9 +1528,7 @@ export default function Feed() {
         if (cp && cp.length > 0) {
           applyFeedData(cp);
           setLoading(false);
-          hadCache = true;
         } else {
-          // Empty cache entry — remove it so it doesn't poison future loads
           localStorage.removeItem(FEED_CACHE_KEY);
         }
       }
@@ -1544,89 +1536,31 @@ export default function Feed() {
 
     logger.info("feed.load.start", { userId: user.id });
     try {
-      const PAGE_SIZE = 15;
+      const { posts: rawPosts } = await getFeed();
 
-      // Round 1: posts + blocks in parallel (all public-readable via RLS)
-      const [postsRes, blockedRes, blockerRes] = await Promise.all([
-        (supabase as any).from("posts")
-          .select("id, user_id, content, tag, image_urls, video_url, created_at, likes, comment_count, profiles:user_id(id, name, avatar, color, avatar_url, location, skills, role, deleted_at)")
-          .order("created_at", { ascending: false })
-          .limit(PAGE_SIZE),
-        (supabase as any).from("blocks").select("blocked_id").eq("blocker_id", user.id),
-        (supabase as any).from("blocks").select("blocker_id").eq("blocked_id", user.id),
-      ]);
-
-      // Surface Supabase query errors explicitly instead of silently treating
-      // null data as an empty array (which looks identical to "no posts exist")
-      if (postsRes.error) {
-        const errMsg = postsRes.error?.message ?? "Query failed";
-        if (!isRetry) {
-          if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
-          feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-        } else {
-          setLoading(false);
-        }
-        logger.error("feed.query.error", { error: errMsg });
-        return;
-      }
-
-      const blockedIds = new Set<string>([
-        ...(blockedRes.data || []).map((r: any) => r.blocked_id),
-        ...(blockerRes.data || []).map((r: any) => r.blocker_id),
-      ]);
-
-      const posts = (postsRes.data || []).filter((p: any) => !blockedIds.has(p.user_id));
-      const postIds = posts.map((p: any) => p.id);
-
-      // Round 2: enrichment only for current page IDs (not full history)
-      const [likesRes, savedPostsRes] = await Promise.all([
-        postIds.length > 0
-          ? (supabase as any).from("post_likes").select("post_id").eq("user_id", user.id).in("post_id", postIds)
-          : { data: [] },
-        postIds.length > 0
-          ? (supabase as any).from("saved_posts").select("post_id").eq("user_id", user.id).in("post_id", postIds)
-          : { data: [] },
-      ]);
-
-      const likedIds = new Set((likesRes.data || []).map((r: any) => r.post_id));
-      const savedPostIds = new Set((savedPostsRes.data || []).map((r: any) => r.post_id));
-
-      const rawPosts = posts.map((p: any) => ({
-        ...p,
-        isLiked: likedIds.has(p.id),
-        isSaved: savedPostIds.has(p.id),
-        isOwn: p.user_id === user.id,
-      }));
-
-      // If the first query returned 0 posts, the Supabase auth session
-      // may not have been ready (JWT not yet attached on hard refresh) or there was
-      // a transient issue. Don't overwrite existing cached posts with empty — retry
-      // silently instead. On the retry we trust whatever comes back.
-      if (!isRetry && rawPosts.length === 0) {
+      if (!isRetry && (!rawPosts || rawPosts.length === 0)) {
         if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
         feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-        // Don't setLoading(false) here — keep skeleton (no cache) or cached posts
-        // visible until the retry completes. The retry always calls setLoading(false).
         return;
       }
 
-      applyFeedData(rawPosts);
+      applyFeedData(rawPosts ?? []);
 
-      // Only persist non-empty results — never poison the cache with empty arrays
-      if (rawPosts.length > 0) {
+      if (rawPosts && rawPosts.length > 0) {
         try {
           localStorage.setItem(FEED_CACHE_KEY, JSON.stringify({ ts: Date.now(), posts: rawPosts }));
         } catch {}
+        // Fire-and-forget: record shown post IDs so the backend can apply seen-penalty on next load
+        recordImpressions(rawPosts.map((p: any) => p.id));
       }
 
       setLoading(false);
-      logger.info("feed.load.done", { userId: user.id, postCount: rawPosts.length });
+      logger.info("feed.load.done", { userId: user.id, postCount: rawPosts?.length ?? 0 });
     } catch (err: any) {
       if (isAbortError(err)) {
         if (!isRetry) {
           if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
           feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-          // Keep skeleton/cache visible until retry completes
         } else {
           setLoading(false);
         }
@@ -1636,7 +1570,6 @@ export default function Feed() {
       if (!isRetry) {
         if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
         feedRetryTimerRef.current = setTimeout(() => fetchFeed(true), 2000);
-        // Keep skeleton/cache visible until retry completes
       } else {
         toast({ title: "Failed to load feed", description: err.message, variant: "destructive" });
         setLoading(false);
