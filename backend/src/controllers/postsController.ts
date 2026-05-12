@@ -3,91 +3,8 @@ import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
 import { checkFields, recordModerationFlag } from "../services/moderation";
-import {
-  computeScore,
-  applyDiversityRules,
-  injectFreshness,
-  injectExploration,
-  UserContext,
-  ScoredPost,
-  PostRow,
-} from "../services/feedScorer";
 
 const PAGE_SIZE = 15;
-
-// ── User context in-memory cache (2-minute TTL) ───────────────────────────────
-
-interface CachedContext { ctx: UserContext; expiresAt: number; }
-const ctxCache = new Map<string, CachedContext>();
-const CTX_TTL  = 2 * 60 * 1000;
-
-function chunkArray<T>(arr: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
-}
-
-async function loadUserContext(userId: string): Promise<UserContext> {
-  const hit = ctxCache.get(userId);
-  if (hit && Date.now() < hit.expiresAt) return hit.ctx;
-
-  const [blockedRes, blockerRes, connRes, groupRes, affinityRes] = await Promise.all([
-    supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
-    supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
-    supabaseAdmin.from("connections").select("requester_id, receiver_id")
-      .eq("status", "accepted").or(`requester_id.eq.${userId},receiver_id.eq.${userId}`),
-    supabaseAdmin.from("group_members").select("group_id").eq("user_id", userId),
-    supabaseAdmin.from("user_affinity").select("target_user_id, score").eq("user_id", userId),
-  ]);
-
-  const blockedIds = new Set<string>([
-    ...(blockedRes.data ?? []).map((r: any) => r.blocked_id as string),
-    ...(blockerRes.data ?? []).map((r: any) => r.blocker_id as string),
-  ]);
-
-  const connectedIds = new Set<string>();
-  for (const c of connRes.data ?? []) {
-    connectedIds.add((c.requester_id === userId ? c.receiver_id : c.requester_id) as string);
-  }
-
-  const groupIds = new Set<string>((groupRes.data ?? []).map((r: any) => r.group_id as string));
-
-  const affinityMap = new Map<string, number>();
-  for (const r of affinityRes.data ?? []) {
-    affinityMap.set(r.target_user_id as string, r.score as number);
-  }
-
-  // Second-degree connections (friends-of-friends), batched in chunks of 100
-  const secondDegreeIds = new Set<string>();
-  const directArr = Array.from(connectedIds);
-  if (directArr.length > 0) {
-    for (const chunk of chunkArray(directArr, 100)) {
-      const inList = chunk.join(",");
-      const { data: sec } = await supabaseAdmin
-        .from("connections")
-        .select("requester_id, receiver_id")
-        .eq("status", "accepted")
-        .or(`requester_id.in.(${inList}),receiver_id.in.(${inList})`);
-      for (const c of sec ?? []) {
-        const cand = connectedIds.has(c.requester_id as string)
-          ? (c.receiver_id as string)
-          : (c.requester_id as string);
-        if (cand !== userId && !connectedIds.has(cand)) secondDegreeIds.add(cand);
-      }
-    }
-  }
-
-  const ctx: UserContext = { connectedIds, secondDegreeIds, groupIds, blockedIds, affinityMap };
-  ctxCache.set(userId, { ctx, expiresAt: Date.now() + CTX_TTL });
-  return ctx;
-}
-
-// Affinity delta per signal type
-const AFFINITY_DELTAS: Record<string, number> = {
-  view_profile: 0.1,
-  comment:      0.3,
-  message:      0.5,
-};
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
 
@@ -121,194 +38,85 @@ export const createCommentSchema = z.object({
   parentId: z.string().uuid().optional().nullable(),
 });
 
-// ── GET /api/feed — scored feed algorithm ─────────────────────────────────────
-
-const POOL_DAYS  = 14;
-const POOL_LIMIT = 250;
-const PAGE_ZERO_SIZE = 25;
-const PAGE_MORE_SIZE = 20;
+// ── Feed ─────────────────────────────────────────────────────────────────────
 
 export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
-  const userId      = req.user.id;
-  const page        = Math.max(0, parseInt((req.query.page as string) ?? "0", 10));
-  const deepScroll  = page > 2;
+  const userId = req.user.id;
+  const cursor = req.query.cursor as string | undefined;
 
-  // ── 1. User context (cached 2 min) ──────────────────────────────────────────
-  const ctx = await loadUserContext(userId);
-
-  // ── 2. Post pool: last 14 days, exclude own posts ───────────────────────────
-  const poolSince = new Date(Date.now() - POOL_DAYS * 86_400_000).toISOString();
-  const { data: rawPool, error: poolErr } = await supabaseAdmin
+  let postsQuery = supabaseAdmin
     .from("posts")
     .select(`
       id, user_id, content, tag, image_urls, video_url,
       created_at, likes, comment_count,
       profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
     `)
-    .gt("created_at", poolSince)
-    .neq("user_id", userId)
     .order("created_at", { ascending: false })
-    .limit(POOL_LIMIT);
+    .limit(PAGE_SIZE);
 
-  if (poolErr) { res.status(500).json({ success: false, error: poolErr.message }); return; }
+  if (cursor) postsQuery = postsQuery.lt("created_at", cursor);
 
-  // Filter blocked authors in JS (handles empty blocked set safely)
-  const pool: PostRow[] = (rawPool ?? []).filter((p: any) => !ctx.blockedIds.has(p.user_id as string));
+  let collabsQuery = supabaseAdmin
+    .from("collabs")
+    .select(`
+      id, user_id, title, description, looking, skills, image_url, video_url, created_at, candidate_location,
+      profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
+    `)
+    .order("created_at", { ascending: false })
+    .limit(PAGE_SIZE);
 
-  // Cold-start: no posts — return empty feed rather than an error
-  if (pool.length === 0) {
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ success: true, data: { posts: [], collabs: [], hasMore: false, page } });
-    return;
-  }
+  if (cursor) collabsQuery = collabsQuery.lt("created_at", cursor);
 
-  const poolIds        = pool.map(p => p.id);
-  const poolAuthorIds  = [...new Set(pool.map(p => p.user_id))];
-  const userGroupArr   = Array.from(ctx.groupIds);
-
-  // ── 3. Parallel scoring data ─────────────────────────────────────────────────
   const [
-    saveCountsRes,
-    seenRes,
-    authorGroupRes,
-    likesRes,
-    savedRes,
+    blockedRes, blockerRes,
+    postsRes, collabsRes,
+    likesRes, savedPostsRes, savedCollabsRes, collabInterestsRes,
   ] = await Promise.all([
-    // Total save count per post (for engagement boost)
-    supabaseAdmin.from("saved_posts").select("post_id").in("post_id", poolIds),
-    // Per-user seen state (feed_seen_posts may not exist until migration runs)
-    supabaseAdmin.from("feed_seen_posts")
-      .select("post_id, seen_count")
-      .eq("user_id", userId)
-      .in("post_id", poolIds)
-      .then(r => r, () => ({ data: [] as any[] })), // graceful fallback if table absent
-    // Author group memberships that overlap with viewer's groups
-    poolAuthorIds.length > 0 && userGroupArr.length > 0
-      ? supabaseAdmin.from("group_members")
-          .select("user_id, group_id")
-          .in("user_id", poolAuthorIds)
-          .in("group_id", userGroupArr)
-      : Promise.resolve({ data: [] as any[] }),
-    // Viewer's own likes (for isLiked enrichment)
-    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId).in("post_id", poolIds),
-    // Viewer's own saves (for isSaved enrichment)
-    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId).in("post_id", poolIds),
+    supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
+    supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
+    postsQuery,
+    collabsQuery,
+    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
+    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
+    supabaseAdmin.from("saved_collabs").select("collab_id").eq("user_id", userId),
+    supabaseAdmin.from("collab_interests").select("collab_id").eq("user_id", userId),
   ]);
 
-  // ── 4. Build scoring maps ────────────────────────────────────────────────────
-  const saveCountMap = new Map<string, number>();
-  for (const s of (saveCountsRes.data ?? [])) {
-    saveCountMap.set(s.post_id as string, (saveCountMap.get(s.post_id as string) ?? 0) + 1);
-  }
+  if (postsRes.error) { res.status(500).json({ success: false, error: postsRes.error.message }); return; }
+  if (collabsRes.error) { res.status(500).json({ success: false, error: collabsRes.error.message }); return; }
 
-  const seenMap = new Map<string, number>();
-  for (const r of (seenRes.data ?? [])) {
-    seenMap.set(r.post_id as string, r.seen_count as number);
-  }
+  const blockedIds = new Set([
+    ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
+    ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
+  ]);
 
-  const sharedGroupCounts = new Map<string, number>();
-  for (const m of (authorGroupRes.data ?? [])) {
-    sharedGroupCounts.set(m.user_id as string, (sharedGroupCounts.get(m.user_id as string) ?? 0) + 1);
-  }
+  const posts = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
+  const collabs = (collabsRes.data ?? []).filter((c: any) => !blockedIds.has(c.user_id));
 
-  const likedSet = new Set((likesRes.data ?? []).map((r: any) => r.post_id as string));
-  const savedSet = new Set((savedRes.data  ?? []).map((r: any) => r.post_id as string));
+  const postIds = new Set(posts.map((p: any) => p.id));
+  const collabIds = new Set(collabs.map((c: any) => c.id));
 
-  // ── 5. Score all posts ───────────────────────────────────────────────────────
-  const scored: ScoredPost[] = pool.map(post => ({
-    post,
-    score: computeScore(post, ctx, seenMap, sharedGroupCounts, saveCountMap),
-    isNew: !seenMap.has(post.id),
+  const likedSet = new Set((likesRes.data ?? []).filter((r: any) => postIds.has(r.post_id)).map((r: any) => r.post_id));
+  const savedPostSet = new Set((savedPostsRes.data ?? []).filter((r: any) => postIds.has(r.post_id)).map((r: any) => r.post_id));
+  const savedCollabSet = new Set((savedCollabsRes.data ?? []).filter((r: any) => collabIds.has(r.collab_id)).map((r: any) => r.collab_id));
+  const interestedSet = new Set((collabInterestsRes.data ?? []).filter((r: any) => collabIds.has(r.collab_id)).map((r: any) => r.collab_id));
+
+  const enrichedPosts = posts.map((p: any) => ({
+    ...p,
+    isLiked: likedSet.has(p.id),
+    isSaved: savedPostSet.has(p.id),
+    isOwn: p.user_id === userId,
   }));
 
-  // Sort descending
-  scored.sort((a, b) => b.score - a.score);
-
-  // ── 6. Exploration pool: low-engagement posts (new/obscure users) ────────────
-  const explorationPool = scored.filter(sp => (sp.post.likes ?? 0) + (sp.post.comment_count ?? 0) < 5);
-  const unseenPool      = scored.filter(sp => sp.isNew);
-
-  // ── 7. Apply diversity + freshness + exploration (first page only) ───────────
-  let diverse = applyDiversityRules(scored, deepScroll);
-
-  if (page === 0) {
-    diverse = injectFreshness(diverse, unseenPool);
-    diverse = injectExploration(diverse, explorationPool);
-  }
-
-  // ── 8. Paginate with 70/30 unseen/seen ratio on load-more pages ──────────────
-  let pagePosts: ScoredPost[];
-  let hasMore: boolean;
-
-  if (page === 0) {
-    pagePosts = diverse.slice(0, PAGE_ZERO_SIZE);
-    hasMore   = diverse.length > PAGE_ZERO_SIZE;
-  } else {
-    // 70% unseen, 30% seen (relaxed to 50/50 on deep scroll)
-    const unseenRatio = deepScroll ? 0.5 : 0.7;
-    const unseenCount = Math.round(PAGE_MORE_SIZE * unseenRatio);
-    const seenCount   = PAGE_MORE_SIZE - unseenCount;
-
-    // Offset into the sorted lists by prior pages already consumed
-    const priorOffset = PAGE_ZERO_SIZE + (page - 1) * PAGE_MORE_SIZE;
-
-    const unseenBatch = diverse.filter(sp => sp.isNew)  .slice(priorOffset, priorOffset + unseenCount);
-    const seenBatch   = diverse.filter(sp => !sp.isNew) .slice(priorOffset, priorOffset + seenCount);
-    pagePosts         = [...unseenBatch, ...seenBatch].slice(0, PAGE_MORE_SIZE);
-    hasMore           = diverse.length > priorOffset + PAGE_MORE_SIZE;
-  }
-
-  // ── 9. Enrich with viewer-specific flags ─────────────────────────────────────
-  const enriched = pagePosts.map(sp => ({
-    ...sp.post,
-    isLiked: likedSet.has(sp.post.id),
-    isSaved: savedSet.has(sp.post.id),
-    isOwn:   sp.post.user_id === userId,
-    _score:  Math.round(sp.score * 1000) / 1000, // debug field (strip in prod if desired)
+  const enrichedCollabs = collabs.map((c: any) => ({
+    ...c,
+    isInterested: interestedSet.has(c.id),
+    isSaved: savedCollabSet.has(c.id),
+    isOwn: c.user_id === userId,
   }));
 
   res.setHeader("Cache-Control", "no-store");
-  res.json({ success: true, data: { posts: enriched, collabs: [], hasMore, page } });
-}
-
-// ── POST /api/feed/seen — mark posts as seen (called after ≥2s visibility) ───
-
-export async function markPostsSeen(req: AuthRequest, res: Response): Promise<void> {
-  const userId  = req.user.id;
-  const postIds = ((req.body as any)?.postIds ?? []) as string[];
-  if (!Array.isArray(postIds) || postIds.length === 0) {
-    res.json({ success: true, data: null }); return;
-  }
-  const ids = postIds.slice(0, 50); // cap batch size
-  // upsert_feed_seen increments seen_count on conflict
-  await supabaseAdmin
-    .rpc("upsert_feed_seen", { p_user_id: userId, p_post_ids: ids })
-    .then(() => {}, () => {
-      // Fallback if migration hasn't run yet
-      const now = new Date().toISOString();
-      supabaseAdmin.from("feed_seen_posts").upsert(
-        ids.map(id => ({ user_id: userId, post_id: id, seen_count: 1, first_seen_at: now, last_seen_at: now })),
-        { onConflict: "user_id,post_id" }
-      ).then(() => {}, () => {});
-    });
-  res.json({ success: true, data: null });
-}
-
-// ── POST /api/feed/affinity — record an interaction signal for personalization ─
-
-export async function recordAffinity(req: AuthRequest, res: Response): Promise<void> {
-  const userId       = req.user.id;
-  const { targetUserId, signal } = (req.body as any) ?? {};
-  if (!targetUserId || !signal) { res.json({ success: true, data: null }); return; }
-
-  const delta = AFFINITY_DELTAS[signal as string] ?? 0.1;
-  await supabaseAdmin
-    .rpc("upsert_user_affinity", { p_user_id: userId, p_target_id: targetUserId, p_delta: delta })
-    .then(() => {}, () => {});
-
-  // Invalidate context cache so the new affinity is reflected on next feed load
-  ctxCache.delete(userId);
-  res.json({ success: true, data: null });
+  res.json({ success: true, data: { posts: enrichedPosts, collabs: enrichedCollabs } });
 }
 
 // ── Discover ─────────────────────────────────────────────────────────────────

@@ -6,16 +6,8 @@ import { apiGet, apiPost, apiPatch, apiDelete } from "./client";
 
 // ── Feed ─────────────────────────────────────────────────────────────────────
 
-export const getFeed = (page = 0, refresh: "normal" | "quick" = "normal") =>
-  apiGet<{ posts: any[]; collabs: any[]; hasMore: boolean; page: number }>(
-    `/api/feed?page=${page}&refresh=${refresh}`,
-  );
-
-export const markPostsSeen = (postIds: string[]) =>
-  apiPost<null>("/api/feed/seen", { postIds });
-
-export const recordAffinity = (targetUserId: string, signal: "view_profile" | "comment" | "message") =>
-  apiPost<null>("/api/feed/affinity", { targetUserId, signal });
+export const getFeed = (cursor?: string) =>
+  apiGet<{ posts: any[]; collabs: any[] }>(`/api/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
 
 // ── Posts ─────────────────────────────────────────────────────────────────────
 

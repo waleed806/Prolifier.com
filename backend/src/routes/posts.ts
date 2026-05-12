@@ -3,7 +3,6 @@ import { requireAuth } from "../middleware/requireAuth";
 import { validate } from "../middleware/validate";
 import {
   getFeed, getDiscover,
-  markPostsSeen, recordAffinity,
   createPost, updatePost, deletePost,
   likePost, unlikePost, savePost, unsavePost,
   getComments, addComment, deleteComment,
@@ -19,8 +18,6 @@ router.use(requireAuth as any);
 
 // Feed
 router.get("/", getFeed as any);
-router.post("/seen", markPostsSeen as any);
-router.post("/affinity", recordAffinity as any);
 router.get("/discover", getDiscover as any);
 
 // Posts
