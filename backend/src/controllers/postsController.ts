@@ -187,8 +187,7 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
 
       return { ...p, _score: score };
     })
-    .sort((a: any, b: any) => b._score - a._score)
-    .map(({ _score, ...p }: any) => p);
+    .sort((a: any, b: any) => b._score - a._score);
   const page = combined.slice(0, PAGE_SIZE);
   const hasMore = combined.length > PAGE_SIZE;
 
