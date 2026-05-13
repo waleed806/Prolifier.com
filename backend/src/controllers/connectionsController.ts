@@ -24,6 +24,18 @@ export async function getConnections(req: AuthRequest, res: Response): Promise<v
 export async function getUserConnections(req: AuthRequest, res: Response): Promise<void> {
   const { userId } = req.params;
 
+  // Check if the target user has hidden their connections
+  const { data: profile } = await supabaseAdmin
+    .from("profiles")
+    .select("show_connections")
+    .eq("id", userId)
+    .single();
+
+  if (profile && profile.show_connections === false) {
+    res.json({ success: true, data: { list: [], hidden: true } });
+    return;
+  }
+
   const { data, error } = await supabaseAdmin
     .from("connections")
     .select("requester_id, receiver_id")
@@ -36,7 +48,7 @@ export async function getUserConnections(req: AuthRequest, res: Response): Promi
     r.requester_id === userId ? r.receiver_id : r.requester_id
   );
 
-  if (peerIds.length === 0) { res.json({ success: true, data: [], count: 0 }); return; }
+  if (peerIds.length === 0) { res.json({ success: true, data: { list: [], hidden: false } }); return; }
 
   const { data: profiles, error: profErr } = await supabaseAdmin
     .from("profiles")
@@ -45,7 +57,7 @@ export async function getUserConnections(req: AuthRequest, res: Response): Promi
 
   if (profErr) { res.status(500).json({ success: false, error: profErr.message }); return; }
 
-  res.json({ success: true, data: profiles || [] });
+  res.json({ success: true, data: { list: profiles || [], hidden: false } });
 }
 
 export async function getPendingRequests(req: AuthRequest, res: Response): Promise<void> {

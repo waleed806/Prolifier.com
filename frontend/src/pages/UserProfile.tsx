@@ -142,6 +142,7 @@ export default function UserProfile() {
   // Connections tab
   const [userConnections, setUserConnections] = useState<UserConnection[]>([]);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
+  const [connectionsHidden, setConnectionsHidden] = useState(false);
 
   // Report + misc
   const [reportOpen, setReportOpen] = useState(false);
@@ -202,7 +203,7 @@ export default function UserProfile() {
           getUserConnections(id),
         ]);
 
-        setConnectionCount((theirConnsRes || []).length);
+        setConnectionCount(theirConnsRes?.hidden ? 0 : (theirConnsRes?.list || []).length);
         const connSent = connSentRes.data;
         const connRecv = connRecvRes.data;
         const isAccepted = (connSent?.status === "accepted") || (connRecv?.status === "accepted");
@@ -250,10 +251,16 @@ export default function UserProfile() {
     setConnectionsLoading(true);
     try {
       const result = await getUserConnections(userId);
-      setUserConnections((result || []).map((p: any) => ({
-        id: p.id, name: p.name || "Unknown", avatar: p.avatar || "?",
-        avatarUrl: p.avatar_url || undefined, color: p.color || "bg-primary", location: p.location || "",
-      })));
+      if (result?.hidden) {
+        setConnectionsHidden(true);
+        setUserConnections([]);
+      } else {
+        setConnectionsHidden(false);
+        setUserConnections((result?.list || []).map((p: any) => ({
+          id: p.id, name: p.name || "Unknown", avatar: p.avatar || "?",
+          avatarUrl: p.avatar_url || undefined, color: p.color || "bg-primary", location: p.location || "",
+        })));
+      }
     } finally {
       setConnectionsLoading(false);
     }
@@ -646,6 +653,12 @@ export default function UserProfile() {
             connectionsLoading ? (
               <div className="flex items-center justify-center py-16">
                 <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+              </div>
+            ) : connectionsHidden ? (
+              <div className="text-center py-16 text-muted-foreground">
+                <Users className="h-10 w-10 mx-auto mb-3 opacity-25" />
+                <p className="text-sm font-medium text-foreground">Connections are hidden</p>
+                <p className="text-xs mt-1 opacity-70">This user has chosen to keep their connections private.</p>
               </div>
             ) : userConnections.length === 0 ? (
               <div className="text-center py-16 text-muted-foreground">

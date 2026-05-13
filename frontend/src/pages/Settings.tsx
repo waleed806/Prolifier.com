@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import {
   Sun, Moon, Shield, Lock, UserX, ChevronRight, ArrowLeft,
   Eye, EyeOff, X, Mail, Monitor, LogOut, HelpCircle, FileText, Smartphone,
-  RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive, Trash2,
+  RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive, Trash2, Users,
 } from "lucide-react";
 import { getAutoDownloadPrefs, setAutoDownloadPrefs, PREFS_EVENT, type AutoDownloadPrefs } from "@/lib/mediaPrefs";
 import { DEFAULT_INTRO_MESSAGES, getSelectedIntroIdx, setSelectedIntroIdx } from "@/lib/introPrefs";
@@ -759,6 +759,24 @@ export default function Settings() {
               </div>
               <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
             </button>
+
+            <div className="flex items-center justify-between px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+                  <Users className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-foreground">Allow others to see your Connections</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">When off, your connections list is hidden</p>
+                </div>
+              </div>
+              <button
+                onClick={() => updateUser({ showConnections: !user.showConnections })}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${user.showConnections ? "bg-primary" : "bg-muted"}`}
+              >
+                <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${user.showConnections ? "translate-x-6" : "translate-x-1"}`} />
+              </button>
+            </div>
 
           </div>
         </div>

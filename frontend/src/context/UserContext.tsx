@@ -36,6 +36,7 @@ export type CurrentUser = {
   twitter: string;
   primaryLang: string;
   openToCollab: boolean;
+  showConnections: boolean;
   startupStage: string;
   profileSetupDone: boolean;
   updatedAt: string;
@@ -64,6 +65,7 @@ const DEFAULT_USER: CurrentUser = {
   twitter: "",
   primaryLang: "en",
   openToCollab: true,
+  showConnections: true,
   startupStage: "",
   profileSetupDone: false,
   updatedAt: "",
@@ -154,6 +156,7 @@ function profileFromRow(userId: string, email: string, row: any): CurrentUser {
     twitter: row.twitter || "",
     primaryLang: row.primary_lang || "en",
     openToCollab: row.open_to_collab ?? true,
+    showConnections: row.show_connections ?? true,
     startupStage: row.startup_stage || "",
     profileSetupDone: row.profile_complete ?? false,
     updatedAt: row.updated_at || "",
@@ -615,6 +618,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       twitter: next.twitter,
       primary_lang: next.primaryLang,
       open_to_collab: next.openToCollab,
+      show_connections: next.showConnections,
       startup_stage: next.startupStage || null,
       updated_at: now,
       avatar_url: next.avatarUrl || null,
