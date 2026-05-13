@@ -2056,7 +2056,7 @@ export default function Feed() {
       const matchSearch = !q || p.author.toLowerCase().includes(q) || p.content.toLowerCase().includes(q) || p.tag.toLowerCase().includes(q);
       return matchTag && matchSearch;
     });
-    return [...base].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return base; // preserve backend-ranked order
   }, [posts, activePostTag, postSearch, blockedUserIds]);
 
 
