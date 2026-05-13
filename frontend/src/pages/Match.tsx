@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Users, ChevronLeft, ChevronRight,
+  Users, ChevronLeft,
   X, Check, Send, Shuffle, Settings2, MoreHorizontal,
 } from "lucide-react";
 import Layout from "@/components/Layout";
@@ -168,12 +168,15 @@ export default function Match() {
   const [introsToday,  setIntrosToday]  = useState(0);
   const [sendingIntro, setSendingIntro] = useState(false);
 
-  // 3-dot menu + skipped panel
+  // 3-dot menu + skipped panel + sent panel
   const [menuOpen,          setMenuOpen]          = useState(false);
   const [showSkippedPanel,  setShowSkippedPanel]  = useState(false);
   const [skippedProfiles,   setSkippedProfiles]   = useState<MatchProfile[]>([]);
   const [skippedLoading,         setSkippedLoading]         = useState(false);
   const [sendingSkippedIntroId,  setSendingSkippedIntroId]  = useState<string | null>(null);
+  const [showSentPanel,  setShowSentPanel]  = useState(false);
+  const [sentProfiles,   setSentProfiles]   = useState<MatchProfile[]>([]);
+  const [sentLoading,    setSentLoading]    = useState(false);
 
   // currentProfile is simple — ranked never contains skipped profiles
   const currentProfile = ranked[idx] ?? null;
@@ -376,6 +379,49 @@ export default function Match() {
     // idx stays the same
   };
 
+  // ── Load sent-intro profiles for the panel ────────────────────────────────
+  const loadSentProfiles = useCallback(async () => {
+    if (!user) return;
+    setSentLoading(true);
+    const { data: rows } = await (supabase as any)
+      .from("match_interactions")
+      .select("target_id")
+      .eq("user_id", user.id)
+      .eq("action", "sent_intro");
+
+    const ids: string[] = (rows || []).map((r: any) => r.target_id);
+    if (ids.length === 0) { setSentProfiles([]); setSentLoading(false); return; }
+
+    const { data: matchRows } = await (supabase as any)
+      .from("match_profiles")
+      .select("id, building, skills_have, skills_need, commitment, experience_level, idea_status, location_pref, startup_stage, equity_pref")
+      .in("id", ids);
+
+    const { data: profilesData } = await (supabase as any)
+      .from("profiles")
+      .select("id, name, username, avatar, color, avatar_url, location, bio")
+      .in("id", ids);
+
+    const profileMap: Record<string, any> = {};
+    for (const p of (profilesData || [])) profileMap[p.id] = p;
+
+    const result: MatchProfile[] = (matchRows || []).map((row: any) => {
+      const p = profileMap[row.id] || {};
+      return {
+        id: row.id, name: p.name || "User", username: p.username,
+        avatar: p.avatar || "", avatarUrl: p.avatar_url,
+        color: p.color || "bg-primary", location: p.location, bio: p.bio,
+        building: row.building, skills_have: row.skills_have || [],
+        skills_need: row.skills_need || [], commitment: row.commitment || "",
+        experience_level: row.experience_level || "", idea_status: row.idea_status || "",
+        location_pref: row.location_pref || "", startup_stage: row.startup_stage,
+        equity_pref: row.equity_pref,
+      };
+    });
+    setSentProfiles(result);
+    setSentLoading(false);
+  }, [user]);
+
   // ── Load skipped profiles for the panel ───────────────────────────────────
   const loadSkippedProfiles = useCallback(async () => {
     if (!user) return;
@@ -457,6 +503,13 @@ export default function Match() {
       action: `message:${user.id}`,
       actorId: user.id,
     });
+    createNotification({
+      userId: profile.id,
+      type: "message",
+      text: introText,
+      action: `message:${user.id}`,
+      actorId: user.id,
+    });
 
     setSkippedProfiles(prev => prev.filter(p => p.id !== profile.id));
     toast({ title: "Intro sent! 🤝", description: `Message sent to ${profile.name}` });
@@ -498,6 +551,13 @@ export default function Match() {
       type: "collab",
       text: `${user.name} sent you a Match intro`,
       subtext: introText,
+      action: `message:${user.id}`,
+      actorId: user.id,
+    });
+    createNotification({
+      userId: profile.id,
+      type: "message",
+      text: introText,
       action: `message:${user.id}`,
       actorId: user.id,
     });
@@ -736,8 +796,64 @@ export default function Match() {
   const exhausted  = currentProfile === null && hadProfiles;
   const noProfiles = pool.length === 0 && !hadProfiles;
   const introsLeft = INTRO_LIMIT - introsToday;
-  const canGoBack  = idx > 0;
-  const canGoForward = idx < ranked.length - 1;
+
+  // ── Sent Intros Panel ─────────────────────────────────────────────────────
+  if (showSentPanel) {
+    return (
+      <Layout>
+        <div className="max-w-lg mx-auto px-4 py-4">
+          <div className="flex items-center gap-3 mb-5">
+            <button onClick={() => setShowSentPanel(false)}
+              className="text-muted-foreground hover:text-foreground">
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <h1 className="text-lg font-bold text-foreground">Sent Intros</h1>
+          </div>
+
+          {sentLoading ? (
+            <div className="flex justify-center py-16">
+              <div className="h-6 w-6 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+            </div>
+          ) : sentProfiles.length === 0 ? (
+            <div className="text-center py-20">
+              <Send className="h-10 w-10 mx-auto mb-3 text-muted-foreground/30" />
+              <p className="font-semibold text-foreground mb-1">No intros sent yet</p>
+              <p className="text-sm text-muted-foreground">Profiles you send intros to will appear here.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {sentProfiles.map(p => (
+                <div key={p.id} className="bg-card border border-border rounded-2xl p-4 flex items-center gap-4">
+                  <button onClick={() => navigate(`/profile/${p.id}`)} className="shrink-0">
+                    <Avatar p={p} size={12} />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <button onClick={() => navigate(`/profile/${p.id}`)}
+                      className="font-semibold text-foreground text-sm hover:underline text-left truncate w-full block">
+                      {p.name}
+                    </button>
+                    {p.building && <p className="text-xs text-muted-foreground truncate mt-0.5">{p.building}</p>}
+                    {p.skills_have.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {p.skills_have.slice(0, 3).map(s => (
+                          <span key={s} className="text-[10px] px-2 py-0.5 rounded-full bg-primary/8 border border-primary/20 text-primary font-medium">{s}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => navigate(`/messages?with=${p.id}`)}
+                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary border border-border text-xs font-medium text-foreground hover:bg-muted transition-colors">
+                    Message
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Layout>
+    );
+  }
 
   // ── Skipped Profiles Panel ────────────────────────────────────────────────
   if (showSkippedPanel) {
@@ -830,6 +946,15 @@ export default function Match() {
                     <button
                       onClick={() => {
                         setMenuOpen(false);
+                        setShowSentPanel(true);
+                        loadSentProfiles();
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors flex items-center gap-2">
+                      <Send className="h-4 w-4 text-muted-foreground" /> Sent Intros
+                    </button>
+                    <button
+                      onClick={() => {
+                        setMenuOpen(false);
                         setShowSkippedPanel(true);
                         loadSkippedProfiles();
                       }}
@@ -861,12 +986,6 @@ export default function Match() {
             <p className="font-semibold text-foreground mb-1">You've seen all available profiles for now</p>
             <p className="text-sm text-muted-foreground mb-5">Check back soon — new co-founders join every day.</p>
             <div className="flex items-center justify-center gap-3">
-              {idx > 0 && (
-                <button onClick={() => setIdx(i => Math.max(0, i - 1))}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-secondary border border-border text-sm font-medium text-foreground hover:bg-secondary/70 transition-colors">
-                  <ChevronLeft className="h-4 w-4" /> Back
-                </button>
-              )}
               <button onClick={() => { if (myData) { ssSaveIdx(user!.id, 0); doRank(myData, pool, 0); } }}
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors">
                 <Shuffle className="h-4 w-4" /> See again
@@ -878,18 +997,6 @@ export default function Match() {
         {/* Current card */}
         {!noProfiles && !exhausted && currentProfile && (
           <>
-            <div className="flex items-center justify-between mb-3 px-1">
-              <button onClick={() => setIdx(i => Math.max(0, i - 1))} disabled={!canGoBack}
-                className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <p className="text-xs text-muted-foreground">{idx + 1} of {ranked.length}</p>
-              <button onClick={() => setIdx(i => Math.min(ranked.length - 1, i + 1))} disabled={!canGoForward}
-                className="h-8 w-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-
             <MatchCard p={currentProfile} />
 
             <div className="flex gap-3 mt-4">
