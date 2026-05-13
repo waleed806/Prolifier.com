@@ -473,7 +473,7 @@ export async function likePost(req: AuthRequest, res: Response): Promise<void> {
       type: "like",
       actor_id: userId,
       text: `${liker?.name ?? "Someone"} liked your post`,
-      action: `/feed?post=${id}`,
+      action: `post:${id}`,
       read: false,
     }).then(() => {}, () => {});
   }

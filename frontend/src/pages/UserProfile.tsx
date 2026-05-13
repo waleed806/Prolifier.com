@@ -339,6 +339,16 @@ export default function UserProfile() {
       await removeConnection(profile.id).catch(() => {});
       setPending(false);
       toast({ title: "Request cancelled" });
+      try {
+        const cacheKey = `prolifier:discover:${user.id}`;
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          const pendingSet = new Set<string>(cached.pending ?? []);
+          pendingSet.delete(profile.id);
+          localStorage.setItem(cacheKey, JSON.stringify({ ...cached, pending: [...pendingSet] }));
+        }
+      } catch { /* non-fatal */ }
     } else {
       await sendRequest(profile.id);
       setPending(true);
@@ -351,6 +361,17 @@ export default function UserProfile() {
         action: `profile:${user.id}`,
         actorId: user.id,
       });
+      // Sync the Discover cache so the button shows Pending there too
+      try {
+        const cacheKey = `prolifier:discover:${user.id}`;
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          const pendingSet = new Set<string>(cached.pending ?? []);
+          pendingSet.add(profile.id);
+          localStorage.setItem(cacheKey, JSON.stringify({ ...cached, pending: [...pendingSet] }));
+        }
+      } catch { /* non-fatal */ }
     }
     setConnectionLoading(false);
   };

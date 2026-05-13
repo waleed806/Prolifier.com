@@ -59,7 +59,7 @@ function fmtTime(iso: string) {
 const PREFS_KEY = "notif_prefs";
 const PREFS_DEFAULT = {
   matches: true, messages: true, collabs: true,
-  likes: false, comments: true, groups: true,
+  likes: true, comments: true, groups: true,
   trending: false, weekly: true,
 };
 

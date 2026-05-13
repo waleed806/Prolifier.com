@@ -60,7 +60,7 @@ function fmtLoginTime(iso: string): string {
 
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
-  const { user, signOut } = useUser();
+  const { user, updateUser, signOut } = useUser();
   const navigate = useNavigate();
 
   // Auto-download prefs
