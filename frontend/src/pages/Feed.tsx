@@ -27,7 +27,7 @@ import { createNotification } from "@/api/notifications";
 import { logger } from "@/lib/logger";
 import VideoPlayer from "@/components/VideoPlayer";
 import {
-  getFeed,
+  getFeed, recordImpressions,
   createPost, updatePost, deletePost,
   likePost, unlikePost,
   savePost, unsavePost,
@@ -1536,7 +1536,7 @@ export default function Feed() {
 
     logger.info("feed.load.start", { userId: user.id });
     try {
-      const { posts: rawPosts } = await getFeed();
+      const { posts: rawPosts, nextCursor } = await getFeed();
 
       if (!isRetry && (!rawPosts || rawPosts.length === 0)) {
         if (feedRetryTimerRef.current) clearTimeout(feedRetryTimerRef.current);
@@ -1547,6 +1547,8 @@ export default function Feed() {
       applyFeedData(rawPosts ?? []);
 
       if (rawPosts && rawPosts.length > 0) {
+        postsCursorRef.current = nextCursor ?? rawPosts[rawPosts.length - 1].created_at;
+        recordImpressions(rawPosts.map((p: any) => p.id));
         try {
           localStorage.setItem(FEED_CACHE_KEY, JSON.stringify({ ts: Date.now(), posts: rawPosts }));
         } catch {}
@@ -1618,7 +1620,7 @@ export default function Feed() {
     if (!postsCursorRef.current || loadingMorePosts) return;
     setLoadingMorePosts(true);
     try {
-      const { posts: rawPosts } = await getFeed(postsCursorRef.current);
+      const { posts: rawPosts, nextCursor } = await getFeed(postsCursorRef.current);
       const more: Post[] = (rawPosts || []).map((p: any) => ({
         id: p.id, user_id: p.user_id,
         author: p.profiles?.deleted_at ? "Deleted Account" : (p.profiles?.name || p.author || "Unknown"),
@@ -1646,7 +1648,7 @@ export default function Feed() {
       });
       setPosts(prev => [...prev, ...more.filter(p => !blockedUserIds.has(p.user_id))]);
       setPostsHasMore((rawPosts || []).length >= 15);
-      if ((rawPosts || []).length > 0) postsCursorRef.current = rawPosts[rawPosts.length - 1].created_at;
+      if ((rawPosts || []).length > 0) postsCursorRef.current = nextCursor ?? rawPosts[rawPosts.length - 1].created_at;
     } catch (e) { console.error("[fetchMorePosts]", e); }
     setLoadingMorePosts(false);
   }, [loadingMorePosts, user.id]);
