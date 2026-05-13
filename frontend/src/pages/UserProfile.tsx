@@ -203,7 +203,7 @@ export default function UserProfile() {
           getUserConnections(id),
         ]);
 
-        setConnectionCount(theirConnsRes?.hidden ? 0 : (theirConnsRes?.list || []).length);
+        setConnectionCount(theirConnsRes?.count ?? (theirConnsRes?.list || []).length);
         const connSent = connSentRes.data;
         const connRecv = connRecvRes.data;
         const isAccepted = (connSent?.status === "accepted") || (connRecv?.status === "accepted");
@@ -251,6 +251,7 @@ export default function UserProfile() {
     setConnectionsLoading(true);
     try {
       const result = await getUserConnections(userId);
+      if (result?.count !== undefined) setConnectionCount(result.count);
       if (result?.hidden) {
         setConnectionsHidden(true);
         setUserConnections([]);

@@ -31,24 +31,25 @@ export async function getUserConnections(req: AuthRequest, res: Response): Promi
     .eq("id", userId)
     .single();
 
-  if (profile && profile.show_connections === false) {
-    res.json({ success: true, data: { list: [], hidden: true } });
-    return;
-  }
-
-  const { data, error } = await supabaseAdmin
+  const { data: connData, error: connError } = await supabaseAdmin
     .from("connections")
     .select("requester_id, receiver_id")
     .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
     .eq("status", "accepted");
 
-  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+  if (connError) { res.status(500).json({ success: false, error: connError.message }); return; }
 
-  const peerIds = (data || []).map((r: any) =>
+  const peerIds = (connData || []).map((r: any) =>
     r.requester_id === userId ? r.receiver_id : r.requester_id
   );
+  const count = peerIds.length;
 
-  if (peerIds.length === 0) { res.json({ success: true, data: { list: [], hidden: false } }); return; }
+  if (profile && profile.show_connections === false) {
+    res.json({ success: true, data: { list: [], hidden: true, count } });
+    return;
+  }
+
+  if (count === 0) { res.json({ success: true, data: { list: [], hidden: false, count: 0 } }); return; }
 
   const { data: profiles, error: profErr } = await supabaseAdmin
     .from("profiles")
@@ -57,7 +58,7 @@ export async function getUserConnections(req: AuthRequest, res: Response): Promi
 
   if (profErr) { res.status(500).json({ success: false, error: profErr.message }); return; }
 
-  res.json({ success: true, data: { list: profiles || [], hidden: false } });
+  res.json({ success: true, data: { list: profiles || [], hidden: false, count } });
 }
 
 export async function getPendingRequests(req: AuthRequest, res: Response): Promise<void> {
