@@ -19,11 +19,58 @@ const NAV_PATHS = [
 ];
 
 
+// ── DVD screensaver prank — activate by clicking the logo 5 times fast ───────
+function DVDScreensaver({ onClose }: { onClose: () => void }) {
+  const [pos, setPos] = useState({ x: 100, y: 100 });
+  const velRef = useRef({ x: 3.5, y: 2.8 });
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let animId: number;
+    const step = () => {
+      setPos(prev => {
+        const el = ref.current;
+        if (!el) return prev;
+        const W = window.innerWidth  - el.offsetWidth;
+        const H = window.innerHeight - el.offsetHeight;
+        let nx = prev.x + velRef.current.x;
+        let ny = prev.y + velRef.current.y;
+        if (nx <= 0 || nx >= W) { velRef.current.x *= -1; nx = Math.max(0, Math.min(nx, W)); }
+        if (ny <= 0 || ny >= H) { velRef.current.y *= -1; ny = Math.max(0, Math.min(ny, H)); }
+        return { x: nx, y: ny };
+      });
+      animId = requestAnimationFrame(step);
+    };
+    animId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(animId);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[9999] bg-black cursor-pointer" onClick={onClose}>
+      <div ref={ref} className="absolute select-none" style={{ left: pos.x, top: pos.y }}>
+        <div className="flex items-center gap-4">
+          <img src="/Prolifier-Logo.png" className="h-20 w-20 object-contain" alt="Prolifier" />
+          <span className="font-display text-6xl font-bold text-white">Prolifier</span>
+        </div>
+      </div>
+      <p className="absolute bottom-4 left-1/2 -translate-x-1/2 text-white/30 text-sm">Press Esc or click to exit</p>
+    </div>
+  );
+}
+
 export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
   const { user } = useUser();
+  const [dvdMode, setDvdMode] = useState(false);
+  const logoClicksRef = useRef<number[]>([]);
 
   const handleNewPost = () => {
     if (pathname === "/feed") {
@@ -448,12 +495,20 @@ export default function Layout({ children }: { children: ReactNode }) {
     <UploadStatusBar />
     <div className="min-h-screen flex bg-background">
 
+      {dvdMode && <DVDScreensaver onClose={() => setDvdMode(false)} />}
+
       {/* ── Desktop Sidebar ── */}
       <aside className="hidden md:flex flex-col w-64 border-r border-border bg-card fixed h-screen z-30">
-        <Link to="/feed" className="flex items-center gap-1 px-6 py-5 border-b border-border">
-          <img src="/Prolifier-Logo.png" className="h-9 w-9 object-contain shrink-0" alt="Prolifier" />
-          <span className="font-display text-xl font-bold text-foreground -ml-0.5">Prolifier</span>
-        </Link>
+        <div className="flex items-center gap-1 px-6 py-5 border-b border-border">
+          <Link to="/feed" className="flex items-center gap-1" onClick={(e) => {
+            const now = Date.now();
+            logoClicksRef.current = [...logoClicksRef.current.filter(t => now - t < 2000), now];
+            if (logoClicksRef.current.length >= 5) { logoClicksRef.current = []; setDvdMode(true); e.preventDefault(); }
+          }}>
+            <img src="/Prolifier-Logo.png" className="h-9 w-9 object-contain shrink-0" alt="Prolifier" />
+            <span className="font-display text-xl font-bold text-foreground -ml-0.5">Prolifier</span>
+          </Link>
+        </div>
 
         <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           {NAV_PATHS.map(({ to, icon: Icon, label }) => {
