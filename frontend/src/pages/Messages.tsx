@@ -246,7 +246,6 @@ import { hideConversation, toggleDmReaction, getDmMessageReactions, editDmMessag
 import { uploadPostImage, uploadVideo as apiUploadVideo, uploadFile } from "@/api/uploads";
 import { unblockUser } from "@/api/users";
 import { apiPost, apiUpload, isAbortError } from "@/api/client";
-import { getDefaultIntroMessage } from "@/lib/introPrefs";
 
 // ══════════════════════════════════════════════════════════════════════════
 export default function Messages() {
@@ -711,20 +710,6 @@ export default function Messages() {
     window.history.replaceState({}, "", `/messages?with=${selectedId}`);
   }, [selectedId, searchParams]);
 
-  // Pre-fill default intro message for new empty conversations.
-  // Fires after messages finish loading; skips if user already typed something.
-  const introPrefillDoneRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!selectedId || loadingMsgs) return;
-    if (messages.length > 0) return; // existing conversation — no prefill
-    if (introPrefillDoneRef.current === selectedId) return; // already prefilled
-    introPrefillDoneRef.current = selectedId;
-    setMsg(prev => {
-      if (prev) return prev; // user typed something — respect it
-      return getDefaultIntroMessage() || prev;
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, loadingMsgs, messages.length]);
 
   const MSG_PAGE = 50;
 
