@@ -114,7 +114,13 @@ const cacheKey = (id: string) => `prolifier_profile_${id}`;
 function readCache(id: string): CurrentUser | null {
   try {
     const raw = localStorage.getItem(cacheKey(id));
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    // Never trust role/accountStatus from cache — always use the DB value.
+    // This prevents localStorage manipulation from granting elevated access.
+    parsed.role = "user";
+    parsed.accountStatus = "active";
+    return parsed;
   } catch {
     return null;
   }
@@ -122,7 +128,10 @@ function readCache(id: string): CurrentUser | null {
 
 function writeCache(profile: CurrentUser) {
   try {
-    localStorage.setItem(cacheKey(profile.id), JSON.stringify(profile));
+    // Strip role and accountStatus before persisting — these must always come
+    // from a fresh DB fetch, never from client-side storage.
+    const { role: _r, accountStatus: _a, ...safe } = profile;
+    localStorage.setItem(cacheKey(profile.id), JSON.stringify(safe));
   } catch { /* storage full — non-fatal */ }
 }
 
@@ -576,6 +585,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const updateUser = useCallback(async (patch: Partial<CurrentUser>) => {
     if (!authUser) return;
+    // Strip server-controlled fields — these can only be set by the backend.
+    const { role: _r, accountStatus: _a, ...safePatch } = patch as any;
+    patch = safePatch;
     const now = new Date().toISOString();
 
     // Compute next state outside of setState so we can properly await the DB write.
