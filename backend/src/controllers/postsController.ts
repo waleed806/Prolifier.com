@@ -44,12 +44,13 @@ const FEED_WINDOW_MS     = 24 * 3_600_000; // single ranked window: 0–24 h
 const CANDIDATE_POOL     = PAGE_SIZE * 6;   // 90 candidates for ranking
 
 const ENGAGEMENT_WEIGHT  = 10;
-const ENGAGEMENT_CAP     = 50;  // halved so engagement boosts but doesn't dominate forever
+const ENGAGEMENT_CAP     = 50;  // engagement boosts but doesn't dominate
 const CONNECTION_BOOST   = 40;  // your connections always surface higher
-const FAMILIARITY_WEIGHT = 3;   // past likes on this author's posts
-const FAMILIARITY_CAP    = 20;  // max +20 from familiarity
-const FRESHNESS_MAX      = 80;  // doubled so new posts always float above old ones
-const SEEN_PENALTY       = 5;   // already seen this post → slight deprioritization
+const FAMILIARITY_WEIGHT = 3;
+const FAMILIARITY_CAP    = 20;
+const FRESHNESS_MAX      = 80;  // max freshness for a brand-new post
+const FRESHNESS_HALFLIFE = 6;   // hours until freshness halves (exponential decay)
+const SEEN_PENALTY       = 5;
 
 // ── Feed ─────────────────────────────────────────────────────────────────────
 
@@ -170,7 +171,9 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
     .map((p: any) => {
       const hoursOld = (now - new Date(p.created_at).getTime()) / 3_600_000;
 
-      const freshnessScore = Math.max(0, (1 - hoursOld / 24)) * FRESHNESS_MAX;
+      // Exponential decay: halves every FRESHNESS_HALFLIFE hours
+      // 0h=80, 2h=66, 6h=40, 12h=20, 24h=5 — new posts always beat old ones
+      const freshnessScore = FRESHNESS_MAX * Math.exp(-hoursOld / FRESHNESS_HALFLIFE * Math.LN2);
       const saves = saveCountMap.get(p.id) ?? 0;
       const rawEngagement = (p.comment_count ?? 0) * 3 + saves * 2 + (p.likes ?? 0) * 1;
       const engagementScore = Math.min(Math.log(1 + rawEngagement) * ENGAGEMENT_WEIGHT, ENGAGEMENT_CAP);
