@@ -44,11 +44,11 @@ const FEED_WINDOW_MS     = 24 * 3_600_000; // single ranked window: 0–24 h
 const CANDIDATE_POOL     = PAGE_SIZE * 6;   // 90 candidates for ranking
 
 const ENGAGEMENT_WEIGHT  = 10;
-const ENGAGEMENT_CAP     = 100; // prevents abuse (self-commenting 1000 times = still capped)
-const CONNECTION_BOOST   = 40;  // biggest signal — your connections always surface higher
+const ENGAGEMENT_CAP     = 50;  // halved so engagement boosts but doesn't dominate forever
+const CONNECTION_BOOST   = 40;  // your connections always surface higher
 const FAMILIARITY_WEIGHT = 3;   // past likes on this author's posts
 const FAMILIARITY_CAP    = 20;  // max +20 from familiarity
-const FRESHNESS_MAX      = 40;  // 0h post gets 40, 24h post gets 0 — continuous decay
+const FRESHNESS_MAX      = 80;  // doubled so new posts always float above old ones
 const SEEN_PENALTY       = 5;   // already seen this post → slight deprioritization
 
 // ── Feed ─────────────────────────────────────────────────────────────────────
