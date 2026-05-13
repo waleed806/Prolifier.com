@@ -40,16 +40,15 @@ export const createCommentSchema = z.object({
 
 // ── Feed constants ────────────────────────────────────────────────────────────
 
-const FRESH_WINDOW_MS    = 4  * 3_600_000; // Layer 1: 0–4 h  → strict chrono
-const RANKED_WINDOW_MS   = 24 * 3_600_000; // Layer 2: 4–24 h → ranked
-const CANDIDATE_POOL     = PAGE_SIZE * 4;   // 60 candidates for Layer 2
+const FEED_WINDOW_MS     = 24 * 3_600_000; // single ranked window: 0–24 h
+const CANDIDATE_POOL     = PAGE_SIZE * 6;   // 90 candidates for ranking
 
 const ENGAGEMENT_WEIGHT  = 10;
 const ENGAGEMENT_CAP     = 100; // prevents abuse (self-commenting 1000 times = still capped)
 const CONNECTION_BOOST   = 40;  // biggest signal — your connections always surface higher
 const FAMILIARITY_WEIGHT = 3;   // past likes on this author's posts
 const FAMILIARITY_CAP    = 20;  // max +20 from familiarity
-const FRESHNESS_BONUS    = 10;  // newer posts in Layer 2 get up to +10
+const FRESHNESS_MAX      = 40;  // 0h post gets 40, 24h post gets 0 — continuous decay
 const SEEN_PENALTY       = 5;   // already seen this post → slight deprioritization
 
 // ── Feed ─────────────────────────────────────────────────────────────────────
@@ -107,20 +106,14 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
     return;
   }
 
-  // ── INITIAL LOAD: two-layer feed ─────────────────────────────────────────────
+  // ── INITIAL LOAD: single ranked pool (0–24 h) ───────────────────────────────
   const now = Date.now();
-  const freshCutoff  = new Date(now - FRESH_WINDOW_MS).toISOString();
-  const rankedCutoff = new Date(now - RANKED_WINDOW_MS).toISOString();
+  const windowCutoff = new Date(now - FEED_WINDOW_MS).toISOString();
 
-  const [layer1Res, layer2Res, likesRes, savedPostsRes, seenRes, connectionsRes] = await Promise.all([
-    // Layer 1: 0–4h, strict chrono
+  const [candidatesRes, likesRes, savedPostsRes, seenRes, connectionsRes] = await Promise.all([
+    // All posts in the last 24h, sorted newest-first as tie-breaker
     supabaseAdmin.from("posts").select(POST_SELECT)
-      .gte("created_at", freshCutoff)
-      .order("created_at", { ascending: false }),
-    // Layer 2: 4–24h, candidate pool for ranking
-    supabaseAdmin.from("posts").select(POST_SELECT)
-      .lt("created_at", freshCutoff)
-      .gte("created_at", rankedCutoff)
+      .gte("created_at", windowCutoff)
       .order("created_at", { ascending: false })
       .limit(CANDIDATE_POOL),
     supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId).limit(500),
@@ -136,11 +129,9 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
       .limit(500),
   ]);
 
-  if (layer1Res.error) { res.status(500).json({ success: false, error: layer1Res.error.message }); return; }
-  if (layer2Res.error) { res.status(500).json({ success: false, error: layer2Res.error.message }); return; }
+  if (candidatesRes.error) { res.status(500).json({ success: false, error: candidatesRes.error.message }); return; }
 
-  const layer1 = (layer1Res.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
-  const layer2Candidates = (layer2Res.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
+  const candidates = (candidatesRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
 
   // Connected user IDs — strongest relationship signal
   const connectedIds = new Set<string>(
@@ -152,19 +143,19 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
   // Familiarity: count past likes per author across candidate pool
   const allLikedPostIds = new Set((likesRes.data ?? []).map((r: any) => r.post_id));
   const authorLikeCounts = new Map<string, number>();
-  for (const p of [...layer1, ...layer2Candidates]) {
+  for (const p of candidates) {
     if (allLikedPostIds.has(p.id)) {
       authorLikeCounts.set(p.user_id, (authorLikeCounts.get(p.user_id) ?? 0) + 1);
     }
   }
 
-  // Save counts per Layer 2 post — excluding self-saves to prevent abuse
-  const layer2Ids = layer2Candidates.map((p: any) => p.id);
+  // Save counts — excluding self-saves to prevent abuse
+  const candidateIds = candidates.map((p: any) => p.id);
   const saveCountMap = new Map<string, number>();
-  if (layer2Ids.length > 0) {
+  if (candidateIds.length > 0) {
     const { data: savesData } = await supabaseAdmin
-      .from("saved_posts").select("post_id, user_id").in("post_id", layer2Ids);
-    const postAuthorMap = new Map(layer2Candidates.map((p: any) => [p.id, p.user_id]));
+      .from("saved_posts").select("post_id, user_id").in("post_id", candidateIds);
+    const postAuthorMap = new Map(candidates.map((p: any) => [p.id, p.user_id]));
     for (const r of savesData ?? []) {
       if ((r as any).user_id !== postAuthorMap.get((r as any).post_id)) {
         saveCountMap.set((r as any).post_id, (saveCountMap.get((r as any).post_id) ?? 0) + 1);
@@ -174,20 +165,20 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
 
   const seenPostIds = new Set<string>((seenRes.data ?? []).map((r: any) => r.post_id));
 
-  // Rank Layer 2
-  const layer2Ranked = layer2Candidates
+  // Rank all candidates in one pass
+  const combined = candidates
     .map((p: any) => {
       const hoursOld = (now - new Date(p.created_at).getTime()) / 3_600_000;
 
-      // Engagement: comments weighted highest (effort signal), saves middle, likes lowest
-      // Log scale prevents viral posts dominating; cap prevents self-comment abuse
+      // Freshness: linear decay 0→24h, max FRESHNESS_MAX pts
+      // High engagement can overcome freshness, but new posts still have a natural edge
+      const freshnessScore = Math.max(0, (1 - hoursOld / 24)) * FRESHNESS_MAX;
+
+      // Engagement: comments weighted highest, saves middle, likes lowest
+      // Log scale prevents viral posts dominating; cap prevents abuse
       const saves = saveCountMap.get(p.id) ?? 0;
       const rawEngagement = (p.comment_count ?? 0) * 3 + saves * 2 + (p.likes ?? 0) * 1;
       const engagementScore = Math.min(Math.log(1 + rawEngagement) * ENGAGEMENT_WEIGHT, ENGAGEMENT_CAP);
-
-      // Freshness bonus: newer posts within Layer 2 get up to +10, decays to 0 at 24h
-      const ageInLayer2 = Math.max(0, hoursOld - 4);
-      const freshnessBonus = Math.max(0, (1 - ageInLayer2 / 20)) * FRESHNESS_BONUS;
 
       // Connection boost: your connections always surface above strangers
       const connectionScore = connectedIds.has(p.user_id) ? CONNECTION_BOOST : 0;
@@ -201,14 +192,11 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
       // Seen penalty: slightly deprioritize posts already seen
       const seenPenalty = seenPostIds.has(p.id) ? SEEN_PENALTY : 0;
 
-      const score = engagementScore + freshnessBonus + connectionScore + familiarityScore - seenPenalty;
+      const score = freshnessScore + engagementScore + connectionScore + familiarityScore - seenPenalty;
       return { ...p, _score: score };
     })
     .sort((a: any, b: any) => b._score - a._score)
     .map(({ _score, ...p }: any) => p);
-
-  // Combine: Layer 1 (chrono) then Layer 2 (ranked), take PAGE_SIZE
-  const combined = [...layer1, ...layer2Ranked];
   const page = combined.slice(0, PAGE_SIZE);
   const hasMore = combined.length > PAGE_SIZE;
 
