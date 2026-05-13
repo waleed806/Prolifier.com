@@ -106,16 +106,27 @@ export async function updateMyProfile(req: AuthRequest, res: Response): Promise<
 const DISCOVER_PAGE   = 24;
 const CANDIDATE_LIMIT = 300;
 
-const ACTIVITY_ONLINE  = 40; // updated_at < 24 h
-const ACTIVITY_D3      = 30; // updated_at < 3 days
-const ACTIVITY_D7      = 20; // updated_at < 7 days
-const ACTIVITY_D30     = 10; // updated_at < 30 days
-const COLLAB_BOOST     = 25; // open_to_collab = true
-const PHOTO_BOOST      =  5; // has avatar_url (real profile photo)
-const BIO_BOOST        =  5; // has bio
-const PROJECT_BOOST    =  5; // has project / currently building
-const COUNTRY_BOOST    =  5; // same country as viewer
-const RANDOMNESS_MAX   =  5; // prevents identical ordering every refresh
+// Activity — dominant signal, keeps Discover feeling alive
+const ACTIVITY_TODAY  = 50; // updated_at < 24h
+const ACTIVITY_D3     = 40; // updated_at < 3 days
+const ACTIVITY_D7     = 25; // updated_at < 7 days
+const ACTIVITY_D14    = 15; // updated_at < 14 days
+const ACTIVITY_D30    =  5; // updated_at < 30 days
+// > 30 days → +0
+
+const COLLAB_BOOST    = 20; // open_to_collab = true
+const PHOTO_BOOST     =  5; // has avatar_url
+const BIO_BOOST       =  5; // has bio
+const PROJECT_BOOST   =  5; // has project / currently building
+const COUNTRY_BOOST   =  5; // same country as viewer
+
+// Deterministic per-profile micro-randomness: 0.00–1.99
+// Derived from profile ID hash so toggle ON/OFF never reshuffles.
+const deterministicNoise = (id: string): number => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0;
+  return ((h >>> 0) % 200) / 100; // 0.00 to 1.99
+};
 
 const DISCOVER_SELECT =
   "id, name, username, avatar, color, avatar_url, location, bio, project, skills, open_to_collab, startup_stage, created_at, updated_at, role";
@@ -124,6 +135,7 @@ const MS = {
   h24: 86_400_000,
   d3:  3  * 86_400_000,
   d7:  7  * 86_400_000,
+  d14: 14 * 86_400_000,
   d30: 30 * 86_400_000,
 };
 
@@ -159,38 +171,48 @@ export async function discoverProfiles(req: AuthRequest, res: Response): Promise
   const viewerCountry = (viewerRes.data?.location ?? "").toLowerCase().trim();
   const now = Date.now();
 
-  // Score one profile — same formula used for both search and ranked paths
+  // Score one profile — same formula for both ranked and search paths
   const scoreProfile = (p: any): number => {
     let score = 0;
 
-    // 1. Activity score (strongest signal — keeps Discover feeling alive)
+    // 1. Activity — dominant signal (max +50)
     if (p.updated_at) {
       const ago = now - new Date(p.updated_at).getTime();
-      if      (ago < MS.h24) score += ACTIVITY_ONLINE;
+      if      (ago < MS.h24) score += ACTIVITY_TODAY;
       else if (ago < MS.d3)  score += ACTIVITY_D3;
       else if (ago < MS.d7)  score += ACTIVITY_D7;
+      else if (ago < MS.d14) score += ACTIVITY_D14;
       else if (ago < MS.d30) score += ACTIVITY_D30;
       // > 30 days → +0
     }
 
-    // 2. Open to collaborate
+    // 2. Open to collaborate (+20)
     if (p.open_to_collab) score += COLLAB_BOOST;
 
-    // 3. Profile completeness (photo + bio + project = max +15)
+    // 3. Profile completeness — photo + bio + project (max +15)
     if (p.avatar_url)      score += PHOTO_BOOST;
     if (p.bio?.trim())     score += BIO_BOOST;
     if (p.project?.trim()) score += PROJECT_BOOST;
 
-    // 4. Same country as viewer (global network — small boost only)
+    // 4. Same country — small boost only (+5)
     if (viewerCountry && p.location &&
         p.location.toLowerCase().trim() === viewerCountry) {
       score += COUNTRY_BOOST;
     }
 
-    // 5. Randomness — prevents identical ordering on every refresh
-    score += Math.random() * RANDOMNESS_MAX;
+    // 5. Deterministic micro-noise (+0.00–1.99) — consistent per profile,
+    //    never reshuffles when toggling filters
+    score += deterministicNoise(p.id);
 
     return score;
+  };
+
+  // Stable sort: score DESC, then most-recently-active as tie-breaker
+  const stableSort = (a: { profile: any; score: number }, b: { profile: any; score: number }) => {
+    if (b.score !== a.score) return b.score - a.score;
+    const aTime = a.profile.updated_at ? new Date(a.profile.updated_at).getTime() : 0;
+    const bTime = b.profile.updated_at ? new Date(b.profile.updated_at).getTime() : 0;
+    return bTime - aTime;
   };
 
   // ── Search path: relevance first, then score as tie-breaker ───────────────
@@ -219,17 +241,17 @@ export async function discoverProfiles(req: AuthRequest, res: Response): Promise
       if (!seen.has(p.id)) { merged.push(p); seen.add(p.id); }
     }
 
-    // Apply score as secondary sort within search results
+    // Score is secondary sort — relevance position (text match) wins first
     const results = merged
       .filter((p: any) => !hiddenIds.has(p.id))
-      .map((p: any, idx: number) => ({
-        profile: p,
-        // relevance position preserved via primary sort key (lower idx = stronger match)
-        // score breaks ties within the same relevance tier
-        relevance: idx,
-        score: scoreProfile(p),
-      }))
-      .sort((a: any, b: any) => a.relevance - b.relevance || b.score - a.score)
+      .map((p: any, idx: number) => ({ profile: p, relevance: idx, score: scoreProfile(p) }))
+      .sort((a: any, b: any) => {
+        if (a.relevance !== b.relevance) return a.relevance - b.relevance;
+        if (b.score !== a.score) return b.score - a.score;
+        const aTime = a.profile.updated_at ? new Date(a.profile.updated_at).getTime() : 0;
+        const bTime = b.profile.updated_at ? new Date(b.profile.updated_at).getTime() : 0;
+        return bTime - aTime;
+      })
       .slice(0, DISCOVER_PAGE)
       .map((s: any) => s.profile);
 
@@ -251,7 +273,7 @@ export async function discoverProfiles(req: AuthRequest, res: Response): Promise
   const ranked = (profileData ?? [])
     .filter((p: any) => !hiddenIds.has(p.id))
     .map((p: any) => ({ profile: p, score: scoreProfile(p) }))
-    .sort((a: any, b: any) => b.score - a.score)
+    .sort(stableSort)
     .slice(0, DISCOVER_PAGE)
     .map((s: any) => s.profile);
 
