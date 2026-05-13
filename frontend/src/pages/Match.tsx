@@ -510,6 +510,13 @@ export default function Match() {
       action: `message:${user.id}`,
       actorId: user.id,
     });
+    createNotification({
+      userId: profile.id,
+      type: "match",
+      text: `${user.name} sent you a Match intro`,
+      action: `match`,
+      actorId: user.id,
+    });
 
     setSkippedProfiles(prev => prev.filter(p => p.id !== profile.id));
     toast({ title: "Intro sent! 🤝", description: `Message sent to ${profile.name}` });
@@ -559,6 +566,13 @@ export default function Match() {
       type: "message",
       text: introText,
       action: `message:${user.id}`,
+      actorId: user.id,
+    });
+    createNotification({
+      userId: profile.id,
+      type: "match",
+      text: `${user.name} sent you a Match intro`,
+      action: `match`,
       actorId: user.id,
     });
 

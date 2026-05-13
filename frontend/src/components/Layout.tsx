@@ -38,6 +38,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [msgCount, setMsgCount] = useState(0);
   const [discoverCount, setDiscoverCount] = useState(0);
   const [groupsCount, setGroupsCount] = useState(0);
+  const [matchCount, setMatchCount] = useState(0);
 
   // Rate-limit visibility refreshes
   const lastFetchRef = useRef<number>(0);
@@ -63,7 +64,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     // Promise.all instead of 3 parallel + 1 separate fire-and-forget.
     const fetchCounts = async () => {
       lastFetchRef.current = Date.now();
-      const [notifRes, msgRes, discoverRes, mutesRes] = await Promise.all([
+      const [notifRes, msgRes, discoverRes, mutesRes, matchRes] = await Promise.all([
         (supabase as any)
           .from("notifications")
           .select("id", { count: "exact", head: true })
@@ -86,6 +87,12 @@ export default function Layout({ children }: { children: ReactNode }) {
           .from("mutes")
           .select("muted_id")
           .eq("muter_id", user.id),
+        (supabase as any)
+          .from("notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .eq("read", false)
+          .eq("type", "match"),
       ]);
 
       mutedByMeRef.current = new Set((mutesRes.data || []).map((m: any) => m.muted_id));
@@ -102,6 +109,8 @@ export default function Layout({ children }: { children: ReactNode }) {
         setMsgCount(msgRes.count ?? 0);
       if (!path.startsWith("/discover") && !cleared.has("/discover"))
         setDiscoverCount(discoverRes.count ?? 0);
+      if (!path.startsWith("/match") && !cleared.has("/match"))
+        setMatchCount(matchRes.count ?? 0);
     };
 
     fetchCounts();
@@ -132,7 +141,12 @@ export default function Layout({ children }: { children: ReactNode }) {
               sessionClearedRef.current.delete("/messages");
               setMsgCount((c) => c + 1);
             }
-          } else if (t !== "match") {
+          } else if (t === "match") {
+            if (!window.location.pathname.startsWith("/match")) {
+              sessionClearedRef.current.delete("/match");
+              setMatchCount((c) => c + 1);
+            }
+          } else {
             if (!window.location.pathname.startsWith("/notifications")) {
               sessionClearedRef.current.delete("/notifications");
               setNotifCount((c) => c + 1);
@@ -268,6 +282,16 @@ export default function Layout({ children }: { children: ReactNode }) {
         .eq("status", "pending")
         .eq("read", false)
         .then(() => {});
+    } else if (to === "/match") {
+      sessionClearedRef.current.add("/match");
+      setMatchCount(0);
+      (supabase as any)
+        .from("notifications")
+        .update({ read: true })
+        .eq("user_id", user.id)
+        .eq("type", "match")
+        .eq("read", false)
+        .then(() => {});
     }
   };
 
@@ -277,6 +301,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (pathname.startsWith("/notifications")) clearBadge("/notifications");
     else if (pathname.startsWith("/messages"))    clearBadge("/messages");
     else if (pathname.startsWith("/discover"))    clearBadge("/discover");
+    else if (pathname.startsWith("/match"))       clearBadge("/match");
     else if (pathname.startsWith("/groups")) {
       setGroupsCount(0);
       try { localStorage.setItem(`prf_groups_unread_${user.id}`, "0"); } catch { /* ignore */ }
@@ -440,6 +465,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (to === "/messages") return msgCount;
     if (to === "/discover") return discoverCount;
     if (to === "/groups") return groupsCount;
+    if (to === "/match") return matchCount;
     return 0;
   };
 
