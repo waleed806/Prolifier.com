@@ -74,12 +74,11 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
     profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
   `;
 
-  // ── LOAD MORE: cursor present — plain chronological, own posts excluded ───────
+  // ── LOAD MORE: cursor present — plain chronological ─────────────────────────
   if (cursor) {
     const [postsRes, likesRes, savedPostsRes] = await Promise.all([
       supabaseAdmin.from("posts").select(POST_SELECT)
         .lt("created_at", cursor)
-        .neq("user_id", userId)
         .order("created_at", { ascending: false })
         .limit(PAGE_SIZE + 1),
       supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
@@ -99,7 +98,7 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
     res.json({
       success: true,
       data: {
-        posts: page.map((p: any) => ({ ...p, isLiked: likedSet.has(p.id), isSaved: savedSet.has(p.id), isOwn: false })),
+        posts: page.map((p: any) => ({ ...p, isLiked: likedSet.has(p.id), isSaved: savedSet.has(p.id), isOwn: p.user_id === userId })),
         collabs: [],
         hasMore,
         nextCursor: page.length > 0 ? page[page.length - 1].created_at : null,
@@ -114,16 +113,14 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
   const rankedCutoff = new Date(now - RANKED_WINDOW_MS).toISOString();
 
   const [layer1Res, layer2Res, likesRes, savedPostsRes, seenRes, connectionsRes] = await Promise.all([
-    // Layer 1: 0–4h, own posts excluded, strict chrono
+    // Layer 1: 0–4h, strict chrono
     supabaseAdmin.from("posts").select(POST_SELECT)
       .gte("created_at", freshCutoff)
-      .neq("user_id", userId)
       .order("created_at", { ascending: false }),
-    // Layer 2: 4–24h, own posts excluded, candidate pool for ranking
+    // Layer 2: 4–24h, candidate pool for ranking
     supabaseAdmin.from("posts").select(POST_SELECT)
       .lt("created_at", freshCutoff)
       .gte("created_at", rankedCutoff)
-      .neq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(CANDIDATE_POOL),
     supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId).limit(500),
@@ -228,7 +225,7 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
   res.json({
     success: true,
     data: {
-      posts: page.map((p: any) => ({ ...p, isLiked: likedSet.has(p.id), isSaved: savedSet.has(p.id), isOwn: false })),
+      posts: page.map((p: any) => ({ ...p, isLiked: likedSet.has(p.id), isSaved: savedSet.has(p.id), isOwn: p.user_id === userId })),
       collabs: [],
       hasMore,
       nextCursor,
