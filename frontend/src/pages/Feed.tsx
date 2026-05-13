@@ -1460,9 +1460,9 @@ export default function Feed() {
 
   // ── Feed stale cache — show last feed instantly on return visits ─────────────
   // WHY: Without this, every page visit shows a blank spinner until the API responds.
-  // With it, the last known feed is shown immediately — always shown regardless of age,
-  // fresh API response replaces it. TTL only controls skipping the API call.
-  const FEED_CACHE_KEY = `prolifier:feed:${user.id}`;
+  // v2 key busts all pre-algorithm caches written before ranking was added.
+  const FEED_CACHE_KEY = `prolifier:feed:v2:${user.id}`;
+  const FEED_CACHE_TTL = 5 * 60 * 1000; // 5 minutes — stale ranked order is confusing
   const LIKED_CACHE_KEY = `prolifier:liked:${user.id}`;
 
   // Persist liked IDs to a lightweight separate cache so they survive page reloads
@@ -1519,13 +1519,12 @@ export default function Feed() {
   const fetchFeed = useCallback(async (isRetry = false) => {
     if (!user.id) return;
 
-    // Show cached data immediately — always, regardless of age.
-    // Skip cache if the array is empty (would have been poisoned by a previous failed load).
+    // Show cached data if fresh enough — skip stale cache so ranked order isn't masked.
     try {
       const raw = localStorage.getItem(FEED_CACHE_KEY);
       if (raw) {
-        const { posts: cp } = JSON.parse(raw);
-        if (cp && cp.length > 0) {
+        const { ts, posts: cp } = JSON.parse(raw);
+        if (cp && cp.length > 0 && Date.now() - (ts ?? 0) < FEED_CACHE_TTL) {
           applyFeedData(cp);
           setLoading(false);
         } else {
