@@ -174,20 +174,19 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
       const saves = saveCountMap.get(p.id) ?? 0;
       const rawEngagement = (p.comment_count ?? 0) * 3 + saves * 2 + (p.likes ?? 0) * 1;
       const engagementScore = Math.min(Math.log(1 + rawEngagement) * ENGAGEMENT_WEIGHT, ENGAGEMENT_CAP);
-      const connectionScore = connectedIds.has(p.user_id) ? CONNECTION_BOOST : 0;
+      // Own posts get the same boost as connection posts — otherwise own posts with
+      // high engagement are beaten by any connected post regardless of engagement.
+      const connectionScore = (connectedIds.has(p.user_id) || p.user_id === userId) ? CONNECTION_BOOST : 0;
       const familiarityScore = Math.min(
         (authorLikeCounts.get(p.user_id) ?? 0) * FAMILIARITY_WEIGHT,
         FAMILIARITY_CAP,
       );
       const seenPenalty = seenPostIds.has(p.id) ? SEEN_PENALTY : 0;
       const score = freshnessScore + engagementScore + connectionScore + familiarityScore - seenPenalty;
-
-      // DEBUG — remove after diagnosing feed order
-      console.log(`[feed:score] id=${p.id} hrs=${hoursOld.toFixed(1)} comments=${p.comment_count} likes=${p.likes} connected=${connectedIds.has(p.user_id)} score=${score.toFixed(1)} (fresh=${freshnessScore.toFixed(1)} eng=${engagementScore.toFixed(1)} conn=${connectionScore} fam=${familiarityScore.toFixed(1)} seen=-${seenPenalty})`);
-
       return { ...p, _score: score };
     })
-    .sort((a: any, b: any) => b._score - a._score);
+    .sort((a: any, b: any) => b._score - a._score)
+    .map(({ _score, ...p }: any) => p);
   const page = combined.slice(0, PAGE_SIZE);
   const hasMore = combined.length > PAGE_SIZE;
 
