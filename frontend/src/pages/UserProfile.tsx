@@ -581,95 +581,102 @@ export default function UserProfile() {
           </div>
         </div>
 
-        {/* Tabs + content */}
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
-          {/* Sticky icon tab bar */}
-          <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b border-border">
-            <div className="flex">
-              {TABS.map(({ id: tabId, Icon }) => (
-                <button
-                  key={tabId}
-                  onClick={() => switchTab(tabId)}
-                  className={`flex-1 flex flex-col items-center justify-center py-3 gap-1 relative transition-colors ${
-                    activeTab === tabId ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-                  }`}>
-                  <Icon className={`h-5 w-5 ${activeTab === tabId ? "stroke-[2]" : "stroke-[1.75]"}`} />
-                  {activeTab === tabId && (
-                    <span className="w-8 h-[2px] bg-foreground rounded-full absolute bottom-0" />
-                  )}
-                </button>
-              ))}
-            </div>
+        {/* Sticky icon tab bar */}
+        <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b border-border">
+          <div className="max-w-2xl mx-auto flex">
+            {TABS.map(({ id: tabId, Icon }) => (
+              <button
+                key={tabId}
+                onClick={() => switchTab(tabId)}
+                className={`flex-1 flex items-center justify-center py-3.5 relative transition-all duration-200 ${
+                  activeTab === tabId ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}>
+                <Icon className={`h-[22px] w-[22px] transition-all duration-200 ${activeTab === tabId ? "stroke-[2]" : "stroke-[1.75]"}`} />
+                {activeTab === tabId && (
+                  <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-[2px] bg-foreground rounded-full" />
+                )}
+              </button>
+            ))}
           </div>
+        </div>
+
+        {/* Tab content */}
+        <div className="px-4 pt-4 pb-8">
 
           {/* Posts tab */}
           {activeTab === "posts" && (
-            <div>
-              {postsLoading && posts.length === 0 ? (
-                <div className="p-4"><FeedSkeleton count={3} /></div>
-              ) : posts.length === 0 ? (
-                <div className="text-center py-10 text-muted-foreground text-sm">No posts yet</div>
-              ) : (
-                <div className="space-y-4 p-4">
-                  {posts.map(post => (
-                    <PostCard
-                      key={post.id}
-                      post={post}
-                      likedPosts={likedPosts}
-                      savedPosts={savedPosts}
-                      onLike={handleLike}
-                      onSave={handleSave}
-                      onComment={() => {}}
-                      onDelete={() => {}}
-                      onEdit={() => {}}
-                      onHide={() => {}}
-                      onReport={() => {}}
-                      onShare={() => {}}
-                    />
-                  ))}
-                  {postsHasMore && (
-                    <div ref={postsEndRef} className="py-4 flex justify-center">
-                      {postsLoading && (
-                        <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            postsLoading && posts.length === 0 ? (
+              <FeedSkeleton count={3} />
+            ) : posts.length === 0 ? (
+              <div className="text-center py-16 text-muted-foreground">
+                <LayoutGrid className="h-10 w-10 mx-auto mb-3 opacity-25" />
+                <p className="text-sm font-medium">No posts yet</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {posts.map(post => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    likedPosts={likedPosts}
+                    savedPosts={savedPosts}
+                    onLike={handleLike}
+                    onSave={handleSave}
+                    onComment={() => {}}
+                    onDelete={() => {}}
+                    onEdit={() => {}}
+                    onHide={() => {}}
+                    onReport={() => {}}
+                    onShare={() => {}}
+                  />
+                ))}
+                {postsHasMore && (
+                  <div ref={postsEndRef} className="py-2 flex justify-center">
+                    {postsLoading && (
+                      <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                    )}
+                  </div>
+                )}
+              </div>
+            )
           )}
 
           {/* Connections tab */}
           {activeTab === "connections" && (
-            <div>
-              {connectionsLoading ? (
-                <div className="flex items-center justify-center py-10">
-                  <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-                </div>
-              ) : userConnections.length === 0 ? (
-                <div className="text-center py-10 text-muted-foreground text-sm">No connections yet</div>
-              ) : (
-                <div className="divide-y divide-border">
-                  {userConnections.map(c => (
-                    <button
-                      key={c.id}
-                      onClick={() => navigate(`/profile/${c.id}`)}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-muted transition-colors text-left">
-                      <div className={`h-10 w-10 rounded-full shrink-0 flex items-center justify-center text-white font-semibold overflow-hidden ${c.avatarUrl ? "" : c.color}`}>
-                        {c.avatarUrl
-                          ? <img src={c.avatarUrl} alt={c.avatar} className="w-full h-full object-cover" />
-                          : c.avatar}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-foreground truncate">{c.name}</p>
-                        {c.location && <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5"><MapPin className="h-3 w-3 shrink-0" />{c.location}</p>}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            connectionsLoading ? (
+              <div className="flex items-center justify-center py-16">
+                <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+              </div>
+            ) : userConnections.length === 0 ? (
+              <div className="text-center py-16 text-muted-foreground">
+                <Users className="h-10 w-10 mx-auto mb-3 opacity-25" />
+                <p className="text-sm font-medium">No connections yet</p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-border bg-card overflow-hidden divide-y divide-border">
+                {userConnections.map(c => (
+                  <button
+                    key={c.id}
+                    onClick={() => navigate(`/profile/${c.id}`)}
+                    className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-muted transition-colors text-left">
+                    <div className={`h-10 w-10 rounded-xl shrink-0 flex items-center justify-center text-white font-bold text-sm overflow-hidden ${c.avatarUrl ? "" : c.color}`}>
+                      {c.avatarUrl
+                        ? <img src={c.avatarUrl} alt={c.avatar} className="w-full h-full object-cover" />
+                        : c.avatar}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-foreground truncate">{c.name}</p>
+                      {c.location && <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5"><MapPin className="h-3 w-3 shrink-0" />{c.location}</p>}
+                    </div>
+                    <svg className="h-4 w-4 text-muted-foreground shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 18l6-6-6-6" />
+                    </svg>
+                  </button>
+                ))}
+              </div>
+            )
           )}
+
         </div>
 
       </div>
