@@ -610,7 +610,7 @@ export default function UserProfile() {
               ) : posts.length === 0 ? (
                 <div className="text-center py-10 text-muted-foreground text-sm">No posts yet</div>
               ) : (
-                <div className="divide-y divide-border">
+                <div className="space-y-4 p-4">
                   {posts.map(post => (
                     <PostCard
                       key={post.id}
