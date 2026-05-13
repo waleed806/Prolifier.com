@@ -1388,6 +1388,7 @@ export default function Feed() {
   const [loading, setLoading] = useState(true);
   const [postSearch, setPostSearch] = useState("");
   const [activePostTag, setActivePostTag] = useState("All");
+  const [feedSort, setFeedSort] = useState<"relevant" | "newest">("relevant");
   const [connectedUserIds, setConnectedUserIds] = useState<Set<string>>(new Set());
 
   const [posts, setPosts] = useState<Post[]>([]);
@@ -2056,8 +2057,9 @@ export default function Feed() {
       const matchSearch = !q || p.author.toLowerCase().includes(q) || p.content.toLowerCase().includes(q) || p.tag.toLowerCase().includes(q);
       return matchTag && matchSearch;
     });
-    return base; // preserve backend-ranked order
-  }, [posts, activePostTag, postSearch, blockedUserIds]);
+    if (feedSort === "newest") return [...base].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return base; // "relevant" — preserve backend-ranked order
+  }, [posts, activePostTag, postSearch, blockedUserIds, feedSort]);
 
 
   return (
@@ -2086,6 +2088,22 @@ export default function Feed() {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+          </div>
+
+          {/* Sort toggle */}
+          <div className="flex gap-1.5">
+            <button
+              onClick={() => setFeedSort("relevant")}
+              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${feedSort === "relevant" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+            >
+              Relevant
+            </button>
+            <button
+              onClick={() => setFeedSort("newest")}
+              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${feedSort === "newest" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+            >
+              Newest
+            </button>
           </div>
 
           {loading ? <FeedSkeleton /> : filteredPosts.length === 0 ? (
