@@ -1552,6 +1552,9 @@ export default function Feed() {
         try {
           localStorage.setItem(FEED_CACHE_KEY, JSON.stringify({ ts: Date.now(), posts: rawPosts }));
         } catch {}
+      } else {
+        // API returned 0 posts — clear stale cache so deleted content doesn't persist
+        try { localStorage.removeItem(FEED_CACHE_KEY); } catch {}
       }
 
       setLoading(false);
