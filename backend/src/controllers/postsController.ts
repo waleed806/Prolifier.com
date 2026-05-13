@@ -170,29 +170,21 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
     .map((p: any) => {
       const hoursOld = (now - new Date(p.created_at).getTime()) / 3_600_000;
 
-      // Freshness: linear decay 0→24h, max FRESHNESS_MAX pts
-      // High engagement can overcome freshness, but new posts still have a natural edge
       const freshnessScore = Math.max(0, (1 - hoursOld / 24)) * FRESHNESS_MAX;
-
-      // Engagement: comments weighted highest, saves middle, likes lowest
-      // Log scale prevents viral posts dominating; cap prevents abuse
       const saves = saveCountMap.get(p.id) ?? 0;
       const rawEngagement = (p.comment_count ?? 0) * 3 + saves * 2 + (p.likes ?? 0) * 1;
       const engagementScore = Math.min(Math.log(1 + rawEngagement) * ENGAGEMENT_WEIGHT, ENGAGEMENT_CAP);
-
-      // Connection boost: your connections always surface above strangers
       const connectionScore = connectedIds.has(p.user_id) ? CONNECTION_BOOST : 0;
-
-      // Familiarity: small extra boost for authors you've liked before
       const familiarityScore = Math.min(
         (authorLikeCounts.get(p.user_id) ?? 0) * FAMILIARITY_WEIGHT,
         FAMILIARITY_CAP,
       );
-
-      // Seen penalty: slightly deprioritize posts already seen
       const seenPenalty = seenPostIds.has(p.id) ? SEEN_PENALTY : 0;
-
       const score = freshnessScore + engagementScore + connectionScore + familiarityScore - seenPenalty;
+
+      // DEBUG — remove after diagnosing feed order
+      console.log(`[feed:score] id=${p.id} hrs=${hoursOld.toFixed(1)} comments=${p.comment_count} likes=${p.likes} connected=${connectedIds.has(p.user_id)} score=${score.toFixed(1)} (fresh=${freshnessScore.toFixed(1)} eng=${engagementScore.toFixed(1)} conn=${connectionScore} fam=${familiarityScore.toFixed(1)} seen=-${seenPenalty})`);
+
       return { ...p, _score: score };
     })
     .sort((a: any, b: any) => b._score - a._score)
