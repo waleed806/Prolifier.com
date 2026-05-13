@@ -6,12 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   MapPin, Github, Globe, Twitter, Edit, Check, X, Camera,
-  Heart, MessageCircle, ChevronRight, ArrowLeft, Bookmark, Users,
-  MoreHorizontal, Edit3, Trash2, AtSign, Loader2,
+  MessageCircle, ChevronRight, ArrowLeft, Bookmark, Users,
+  AtSign, Loader2,
 } from "lucide-react";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
@@ -23,8 +20,13 @@ import { supabase } from "@/lib/supabase";
 import { isAbortError } from "@/api/client";
 import { uploadAvatar, removeAvatar } from "@/api/uploads";
 import { checkUsername, setUsername as apiSetUsername } from "@/api/users";
-import { updatePost, deletePost } from "@/api/posts";
+import {
+  updatePost, deletePost,
+  likePost, unlikePost, savePost, unsavePost,
+  getMyPosts, getMySaved,
+} from "@/api/posts";
 import { LOCATIONS } from "@/lib/locations";
+import { PostCard, Post, FeedSkeleton, timeAgo } from "@/components/PostCard";
 
 export const TERMS_AND_PRIVACY = `TERMS OF SERVICE
 
@@ -90,32 +92,32 @@ We may update this Privacy Policy from time to time. We will notify you of signi
 9. Contact
 For privacy-related questions or concerns, please contact us at prolifiersupport@gmail.com`;
 
-const TAG_COLORS: Record<string, string> = {
-  Launch: "bg-emerald-100 text-emerald-700",
-  Progress: "bg-sky-100 text-sky-700",
-  Question: "bg-amber-100 text-amber-700",
-  Idea: "bg-violet-100 text-violet-700",
-  Milestone: "bg-primary/10 text-primary",
-  Feedback: "bg-rose-100 text-rose-700",
-  Story: "bg-pink-100 text-pink-700",
-  Resource: "bg-teal-100 text-teal-700",
-};
+type Connection = { id: string; name: string; avatar: string; color: string; avatarUrl?: string; location?: string };
+type ViewType   = null | "connections" | "posts" | "saved" | "terms";
 
-function timeAgo(date: string) {
-  const diff = Date.now() - new Date(date).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
+function mapApiPost(p: any, currentUserId: string): Post {
+  return {
+    id: p.id,
+    user_id: p.user_id,
+    author: p.profiles?.deleted_at ? "Deleted Account" : (p.profiles?.name || "Unknown"),
+    avatar: p.profiles?.deleted_at ? "?" : (p.profiles?.avatar || "?"),
+    avatarUrl: p.profiles?.deleted_at ? undefined : (p.profiles?.avatar_url || undefined),
+    avatarColor: p.profiles?.deleted_at ? "bg-muted-foreground" : (p.profiles?.color || "bg-primary"),
+    location: p.profiles?.deleted_at ? "" : (p.profiles?.location || ""),
+    authorDeleted: !!p.profiles?.deleted_at,
+    authorRole: p.profiles?.role || "user",
+    tag: p.tag,
+    time: timeAgo(p.created_at),
+    createdAt: p.created_at,
+    content: p.content,
+    images: p.image_urls?.length > 0 ? p.image_urls : (p.image_url ? [p.image_url] : []),
+    video: p.video_url || undefined,
+    likes: p.likes || 0,
+    commentCount: p.comment_count || 0,
+    isOwn: p.isOwn ?? (p.user_id === currentUserId),
+    comments: [],
+  };
 }
-
-type Connection  = { id: string; name: string; avatar: string; color: string; avatarUrl?: string; location?: string };
-type PostItem    = { id: string; tag: string; content: string; image?: string; video?: string; time: string; likes: number; commentCount: number; created_at: string; };
-type SavedPost   = { id: string; tag: string; content: string; time: string; likes: number };
-type ViewType    = null | "connections" | "posts" | "saved" | "terms";
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -137,7 +139,7 @@ export default function Profile() {
   const [draftWebsite, setDraftWebsite]   = useState("");
   const [draftTwitter, setDraftTwitter]   = useState("");
 
-  // Name change cooldown timer (real-time countdown)
+  // Name change cooldown timer
   const [nameCountdown, setNameCountdown] = useState<string | null>(null);
   useEffect(() => {
     if (!user.nameChangedAt) { setNameCountdown(null); return; }
@@ -174,17 +176,34 @@ export default function Profile() {
   const [view, setView]               = useState<ViewType>(null);
   const [viewLoading, setViewLoading] = useState(false);
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [userPosts, setUserPosts]     = useState<PostItem[]>([]);
-  const [savedPosts, setSavedPosts]   = useState<SavedPost[]>([]);
-  const [editingPost, setEditingPost] = useState<PostItem | null>(null);
-  const [editContent, setEditContent] = useState("");
-  const [editTag, setEditTag] = useState("");
-  const [deletePostId, setDeletePostId] = useState<string | null>(null);
 
+  // Posts view state
+  const [userPosts, setUserPosts]         = useState<Post[]>([]);
+  const [postsHasMore, setPostsHasMore]   = useState(false);
+  const [postsLoadingMore, setPostsLoadingMore] = useState(false);
+  const postsCursorRef = useRef<string | null>(null);
+  const postsEndRef    = useRef<HTMLDivElement | null>(null);
+
+  // Saved view state
+  const [savedPosts, setSavedPosts]       = useState<Post[]>([]);
+  const [savedHasMore, setSavedHasMore]   = useState(false);
+  const [savedLoadingMore, setSavedLoadingMore] = useState(false);
+  const savedCursorRef = useRef<string | null>(null);
+  const savedEndRef    = useRef<HTMLDivElement | null>(null);
+
+  // Shared like/save sets (used by PostCard)
+  const [likedPostsSet, setLikedPostsSet] = useState<Set<string>>(new Set());
+  const [savedPostsSet, setSavedPostsSet] = useState<Set<string>>(new Set());
+
+  // Edit/delete post dialogs
+  const [editingPost, setEditingPost]   = useState<Post | null>(null);
+  const [editContent, setEditContent]   = useState("");
+  const [editTag, setEditTag]           = useState("");
+  const [deletePostId, setDeletePostId] = useState<string | null>(null);
 
   const initials = user.name.split(" ").filter(Boolean).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
 
-  // Load analytics (Connections count both sides, Posts, Saved)
+  // Load analytics
   const loadAnalytics = useCallback(async () => {
     if (!user.id) return;
     try {
@@ -221,6 +240,76 @@ export default function Profile() {
     return () => document.removeEventListener("mousedown", handler);
   }, [showLocationDropdown]);
 
+  // Infinite scroll — Posts view
+  useEffect(() => {
+    if (view !== "posts" || !postsEndRef.current) return;
+    const obs = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting && postsHasMore && !postsLoadingMore) {
+        loadMorePosts();
+      }
+    }, { threshold: 0.1 });
+    obs.observe(postsEndRef.current);
+    return () => obs.disconnect();
+  }, [view, postsHasMore, postsLoadingMore]);
+
+  // Infinite scroll — Saved view
+  useEffect(() => {
+    if (view !== "saved" || !savedEndRef.current) return;
+    const obs = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting && savedHasMore && !savedLoadingMore) {
+        loadMoreSaved();
+      }
+    }, { threshold: 0.1 });
+    obs.observe(savedEndRef.current);
+    return () => obs.disconnect();
+  }, [view, savedHasMore, savedLoadingMore]);
+
+  const loadMorePosts = async () => {
+    if (!postsHasMore || postsLoadingMore || !postsCursorRef.current) return;
+    setPostsLoadingMore(true);
+    try {
+      const data = await getMyPosts(postsCursorRef.current);
+      const mapped = (data.posts || []).map(p => mapApiPost(p, user.id));
+      setUserPosts(prev => [...prev, ...mapped]);
+      setPostsHasMore(data.hasMore);
+      postsCursorRef.current = data.nextCursor ?? null;
+      setLikedPostsSet(prev => {
+        const next = new Set(prev);
+        (data.posts || []).forEach((p: any) => { if (p.isLiked) next.add(p.id); });
+        return next;
+      });
+      setSavedPostsSet(prev => {
+        const next = new Set(prev);
+        (data.posts || []).forEach((p: any) => { if (p.isSaved) next.add(p.id); });
+        return next;
+      });
+    } catch { /* silent */ }
+    setPostsLoadingMore(false);
+  };
+
+  const loadMoreSaved = async () => {
+    if (!savedHasMore || savedLoadingMore || !savedCursorRef.current) return;
+    setSavedLoadingMore(true);
+    try {
+      const data = await getMySaved(savedCursorRef.current);
+      const mapped = (data.posts || []).map(p => mapApiPost(p, user.id));
+      setSavedPosts(prev => [...prev, ...mapped]);
+      setSavedHasMore(data.hasMore);
+      savedCursorRef.current = data.nextCursor ?? null;
+      setLikedPostsSet(prev => {
+        const next = new Set(prev);
+        (data.posts || []).forEach((p: any) => { if (p.isLiked) next.add(p.id); });
+        return next;
+      });
+      setSavedPostsSet(prev => {
+        const next = new Set(prev);
+        (data.posts || []).forEach((p: any) => { if (p.isSaved) next.add(p.id); });
+        return next;
+      });
+    } catch { /* silent */ }
+    setSavedLoadingMore(false);
+  };
+
   const openView = async (v: ViewType) => {
     setView(v);
     if (v === "terms") return;
@@ -248,35 +337,92 @@ export default function Profile() {
         })));
       } catch { /* silent */ }
       setViewLoading(false);
+
     } else if (v === "posts") {
       setViewLoading(true);
+      setUserPosts([]);
+      postsCursorRef.current = null;
       try {
-        const postsRes = await (supabase as any).from("posts").select("id, tag, content, image_url, video_url, created_at, likes").eq("user_id", user.id).order("created_at", { ascending: false }).limit(30);
-        setUserPosts((postsRes.data || []).map((p: any) => ({
-          id: p.id, tag: p.tag, content: p.content,
-          image: p.image_url || undefined, video: p.video_url || undefined,
-          time: timeAgo(p.created_at), likes: p.likes || 0, commentCount: 0,
-          created_at: p.created_at,
-        })));
+        const data = await getMyPosts();
+        const mapped = (data.posts || []).map(p => mapApiPost(p, user.id));
+        setUserPosts(mapped);
+        setPostsHasMore(data.hasMore);
+        postsCursorRef.current = data.nextCursor ?? null;
+        setLikedPostsSet(new Set((data.posts || []).filter((p: any) => p.isLiked).map((p: any) => p.id)));
+        setSavedPostsSet(new Set((data.posts || []).filter((p: any) => p.isSaved).map((p: any) => p.id)));
       } catch { /* silent */ }
       setViewLoading(false);
+
     } else if (v === "saved") {
       setViewLoading(true);
+      setSavedPosts([]);
+      savedCursorRef.current = null;
       try {
-        const { data } = await (supabase as any)
-          .from("saved_posts")
-          .select("post_id, created_at, posts(id, tag, content, created_at, likes)")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false })
-          .limit(30);
-        setSavedPosts((data || []).filter((r: any) => r.posts).map((r: any) => ({
-          id: r.post_id, tag: r.posts.tag, content: r.posts.content,
-          time: timeAgo(r.posts.created_at), likes: r.posts.likes || 0,
-        })));
+        const data = await getMySaved();
+        const mapped = (data.posts || []).map(p => mapApiPost(p, user.id));
+        setSavedPosts(mapped);
+        setSavedHasMore(data.hasMore);
+        savedCursorRef.current = data.nextCursor ?? null;
+        setLikedPostsSet(new Set((data.posts || []).filter((p: any) => p.isLiked).map((p: any) => p.id)));
+        setSavedPostsSet(new Set((data.posts || []).filter((p: any) => p.isSaved).map((p: any) => p.id)));
       } catch { /* silent */ }
       setViewLoading(false);
     }
   };
+
+  // Like / unlike handler (optimistic)
+  const handleLike = useCallback(async (postId: string) => {
+    const wasLiked = likedPostsSet.has(postId);
+    setLikedPostsSet(prev => {
+      const next = new Set(prev);
+      wasLiked ? next.delete(postId) : next.add(postId);
+      return next;
+    });
+    const updateLikes = (posts: Post[]) =>
+      posts.map(p => p.id === postId ? { ...p, likes: wasLiked ? p.likes - 1 : p.likes + 1 } : p);
+    setUserPosts(prev => updateLikes(prev));
+    setSavedPosts(prev => updateLikes(prev));
+    try {
+      if (wasLiked) await unlikePost(postId);
+      else await likePost(postId);
+    } catch {
+      // Revert on failure
+      setLikedPostsSet(prev => {
+        const next = new Set(prev);
+        wasLiked ? next.add(postId) : next.delete(postId);
+        return next;
+      });
+      const revert = (posts: Post[]) =>
+        posts.map(p => p.id === postId ? { ...p, likes: wasLiked ? p.likes + 1 : p.likes - 1 } : p);
+      setUserPosts(prev => revert(prev));
+      setSavedPosts(prev => revert(prev));
+    }
+  }, [likedPostsSet]);
+
+  // Save / unsave handler (optimistic)
+  const handleSave = useCallback(async (postId: string) => {
+    const wasSaved = savedPostsSet.has(postId);
+    setSavedPostsSet(prev => {
+      const next = new Set(prev);
+      wasSaved ? next.delete(postId) : next.add(postId);
+      return next;
+    });
+    try {
+      if (wasSaved) await unsavePost(postId);
+      else await savePost(postId);
+    } catch {
+      setSavedPostsSet(prev => {
+        const next = new Set(prev);
+        wasSaved ? next.add(postId) : next.delete(postId);
+        return next;
+      });
+    }
+  }, [savedPostsSet]);
+
+  const handleShare = useCallback((postId: string) => {
+    const url = `${window.location.origin}/feed?highlight=${postId}`;
+    navigator.clipboard?.writeText(url).then(() => toast({ title: "Link copied!" })).catch(() => {});
+  }, []);
 
   const handleDraftUsernameChange = (val: string) => {
     const clean = val.toLowerCase().replace(/[^a-z0-9_]/g, "");
@@ -324,7 +470,6 @@ export default function Profile() {
     if (draftLocation.trim() && !LOCATIONS.includes(draftLocation.trim())) {
       toast({ title: "Please select a valid location from the list", variant: "destructive" }); return;
     }
-    // 24-hour name change cooldown
     if (draftName.trim() !== user.name && user.nameChangedAt && nameCountdown) {
       toast({ title: "Name change too soon", description: `You can change your name again in ${nameCountdown}.`, variant: "destructive" });
       return;
@@ -339,7 +484,6 @@ export default function Profile() {
       toast({ title: "Invalid username format", variant: "destructive" }); return;
     }
     setSaving(true);
-    // Save username if changed
     if (draftUsername.trim() && draftUsername.trim() !== user.username) {
       try {
         await apiSetUsername(draftUsername.trim());
@@ -402,7 +546,9 @@ export default function Profile() {
   const handleEditPostSave = async () => {
     if (!editingPost || !editContent.trim()) return;
     await updatePost(editingPost.id, { content: editContent.trim(), tag: editTag });
-    setUserPosts(prev => prev.map(p => p.id === editingPost.id ? { ...p, content: editContent.trim(), tag: editTag } : p));
+    const updated = { ...editingPost, content: editContent.trim(), tag: editTag };
+    setUserPosts(prev => prev.map(p => p.id === editingPost.id ? updated : p));
+    setSavedPosts(prev => prev.map(p => p.id === editingPost.id ? updated : p));
     setEditingPost(null);
     toast({ title: "Post updated!" });
   };
@@ -410,6 +556,7 @@ export default function Profile() {
   const handleDeletePost = async (postId: string) => {
     await deletePost(postId);
     setUserPosts(prev => prev.filter(p => p.id !== postId));
+    setSavedPosts(prev => prev.filter(p => p.id !== postId));
     setAnalytics(prev => ({ ...prev, postCount: Math.max(0, prev.postCount - 1) }));
     setDeletePostId(null);
     toast({ title: "Post deleted." });
@@ -419,7 +566,7 @@ export default function Profile() {
     ? LOCATIONS.filter(l => l.toLowerCase().startsWith(locationQuery.toLowerCase())).slice(0, 6)
     : [];
 
-  // ── Connections view ──────────────────────────────────────────────────────
+  // ── Connections view ────────────────────────────────────────────────────────
   if (view === "connections") {
     return (
       <Layout>
@@ -465,7 +612,7 @@ export default function Profile() {
     );
   }
 
-  // ── Posts view ────────────────────────────────────────────────────────────
+  // ── Posts view ──────────────────────────────────────────────────────────────
   if (view === "posts") {
     return (
       <Layout>
@@ -475,57 +622,41 @@ export default function Profile() {
             <ArrowLeft className="h-4 w-4" /> Back to Profile
           </button>
           <h1 className="text-xl font-bold text-foreground mb-4">Your Posts</h1>
+
           {viewLoading ? (
-            <div className="text-center py-12 text-sm text-muted-foreground">Loading…</div>
+            <FeedSkeleton count={3} />
           ) : userPosts.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <MessageCircle className="h-10 w-10 mx-auto mb-3 opacity-30" />
               <p className="text-sm">No posts yet. Share something on the feed!</p>
             </div>
           ) : (
-            <div className="rounded-xl border border-border bg-card overflow-hidden divide-y divide-border">
+            <div className="space-y-4">
               {userPosts.map(post => (
-                <div key={post.id} className="px-5 py-4">
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${TAG_COLORS[post.tag] ?? "bg-muted text-muted-foreground"}`}>
-                        {post.tag}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{post.time}</span>
-                    </div>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors shrink-0">
-                          <MoreHorizontal className="h-4 w-4" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-40">
-                        <DropdownMenuItem onClick={() => { setEditingPost(post); setEditContent(post.content); setEditTag(post.tag); }} className="gap-2">
-                          <Edit3 className="h-4 w-4" /> Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => setDeletePostId(post.id)} className="gap-2 text-destructive focus:text-destructive">
-                          <Trash2 className="h-4 w-4" /> Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                  <button className="w-full text-left" onClick={() => navigate(`/feed?highlight=${post.id}`)}>
-                    <p className="text-sm text-foreground leading-relaxed mb-2 line-clamp-3">{post.content}</p>
-                    {post.image && (
-                      <div className="mb-2 rounded-xl overflow-hidden">
-                        <img src={post.image} alt="post" className="w-full max-h-48 object-cover rounded-xl" />
-                      </div>
-                    )}
-                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1.5"><Heart className="h-3.5 w-3.5" /> {post.likes}</span>
-                      <span className="flex items-center gap-1.5"><MessageCircle className="h-3.5 w-3.5" /> {post.commentCount}</span>
-                    </div>
-                  </button>
-                </div>
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  likedPosts={likedPostsSet}
+                  savedPosts={savedPostsSet}
+                  onLike={handleLike}
+                  onSave={handleSave}
+                  onComment={p => navigate(`/feed?highlight=${p.id}`)}
+                  onEdit={p => { setEditingPost(p); setEditContent(p.content); setEditTag(p.tag); }}
+                  onDelete={id => setDeletePostId(id)}
+                  onHide={() => {}}
+                  onReport={() => {}}
+                  onShare={handleShare}
+                />
               ))}
+              {postsLoadingMore && <FeedSkeleton count={2} />}
+              <div ref={postsEndRef} className="h-4" />
+              {!postsHasMore && userPosts.length > 0 && (
+                <p className="text-center text-xs text-muted-foreground py-4">All posts loaded</p>
+              )}
             </div>
           )}
+
+          {/* Edit dialog */}
           {editingPost && (
             <Dialog open={!!editingPost} onOpenChange={(v) => !v && setEditingPost(null)}>
               <DialogContent className="sm:max-w-md">
@@ -547,10 +678,15 @@ export default function Profile() {
               </DialogContent>
             </Dialog>
           )}
+
+          {/* Delete dialog */}
           {deletePostId && (
             <Dialog open={!!deletePostId} onOpenChange={(v) => !v && setDeletePostId(null)}>
               <DialogContent className="sm:max-w-sm">
-                <DialogHeader><DialogTitle>Delete Post?</DialogTitle><DialogDescription>This action cannot be undone.</DialogDescription></DialogHeader>
+                <DialogHeader>
+                  <DialogTitle>Delete Post?</DialogTitle>
+                  <DialogDescription>This action cannot be undone.</DialogDescription>
+                </DialogHeader>
                 <DialogFooter className="gap-2 pt-2">
                   <Button variant="outline" onClick={() => setDeletePostId(null)}>Cancel</Button>
                   <Button variant="destructive" onClick={() => handleDeletePost(deletePostId)}>Delete</Button>
@@ -563,7 +699,7 @@ export default function Profile() {
     );
   }
 
-  // ── Saved view ────────────────────────────────────────────────────────────
+  // ── Saved view ──────────────────────────────────────────────────────────────
   if (view === "saved") {
     return (
       <Layout>
@@ -572,9 +708,10 @@ export default function Profile() {
             className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-5">
             <ArrowLeft className="h-4 w-4" /> Back to Profile
           </button>
-          <h1 className="text-xl font-bold text-foreground mb-4">Saved Posts ({savedPosts.length})</h1>
+          <h1 className="text-xl font-bold text-foreground mb-4">Saved Posts</h1>
+
           {viewLoading ? (
-            <div className="text-center py-12 text-sm text-muted-foreground">Loading…</div>
+            <FeedSkeleton count={3} />
           ) : savedPosts.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <Bookmark className="h-10 w-10 mx-auto mb-3 opacity-30" />
@@ -582,30 +719,74 @@ export default function Profile() {
               <p className="text-xs mt-1">Bookmark posts from the feed to see them here.</p>
             </div>
           ) : (
-            <div className="rounded-xl border border-border bg-card overflow-hidden divide-y divide-border">
+            <div className="space-y-4">
               {savedPosts.map(post => (
-                <button key={post.id} onClick={() => navigate(`/feed?highlight=${post.id}`)}
-                  className="w-full px-5 py-4 text-left hover:bg-muted transition-colors">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${TAG_COLORS[post.tag] ?? "bg-muted text-muted-foreground"}`}>
-                      {post.tag}
-                    </span>
-                    <span className="text-xs text-muted-foreground">{post.time}</span>
-                  </div>
-                  <p className="text-sm text-foreground leading-relaxed mb-2 line-clamp-3">{post.content}</p>
-                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Heart className="h-3.5 w-3.5" /> {post.likes}
-                  </span>
-                </button>
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  likedPosts={likedPostsSet}
+                  savedPosts={savedPostsSet}
+                  onLike={handleLike}
+                  onSave={handleSave}
+                  onComment={p => navigate(`/feed?highlight=${p.id}`)}
+                  onEdit={p => { setEditingPost(p); setEditContent(p.content); setEditTag(p.tag); }}
+                  onDelete={id => setDeletePostId(id)}
+                  onHide={() => {}}
+                  onReport={() => {}}
+                  onShare={handleShare}
+                />
               ))}
+              {savedLoadingMore && <FeedSkeleton count={2} />}
+              <div ref={savedEndRef} className="h-4" />
+              {!savedHasMore && savedPosts.length > 0 && (
+                <p className="text-center text-xs text-muted-foreground py-4">All saved posts loaded</p>
+              )}
             </div>
+          )}
+
+          {/* Edit dialog (for own saved posts) */}
+          {editingPost && (
+            <Dialog open={!!editingPost} onOpenChange={(v) => !v && setEditingPost(null)}>
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader><DialogTitle>Edit Post</DialogTitle></DialogHeader>
+                <div className="space-y-3 py-2">
+                  <div className="flex flex-wrap gap-2">
+                    {["General","Launch","Progress","Question","Idea","Milestone","Feedback","Story","Resource"].map(t => (
+                      <Badge key={t} variant={editTag === t ? "default" : "outline"} className="cursor-pointer text-xs" onClick={() => setEditTag(t)}>{t}</Badge>
+                    ))}
+                  </div>
+                  <Textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={4} placeholder="What's on your mind?" />
+                </div>
+                <DialogFooter className="gap-2">
+                  <Button variant="outline" onClick={() => setEditingPost(null)}>Cancel</Button>
+                  <Button onClick={handleEditPostSave} disabled={!editContent.trim()} className="gap-1.5">
+                    <Check className="h-4 w-4" /> Save
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
+
+          {deletePostId && (
+            <Dialog open={!!deletePostId} onOpenChange={(v) => !v && setDeletePostId(null)}>
+              <DialogContent className="sm:max-w-sm">
+                <DialogHeader>
+                  <DialogTitle>Delete Post?</DialogTitle>
+                  <DialogDescription>This action cannot be undone.</DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="gap-2 pt-2">
+                  <Button variant="outline" onClick={() => setDeletePostId(null)}>Cancel</Button>
+                  <Button variant="destructive" onClick={() => handleDeletePost(deletePostId)}>Delete</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           )}
         </div>
       </Layout>
     );
   }
 
-  // ── Terms & Privacy view ──────────────────────────────────────────────────
+  // ── Terms & Privacy view ────────────────────────────────────────────────────
   if (view === "terms") {
     return (
       <Layout>
@@ -625,7 +806,7 @@ export default function Profile() {
     );
   }
 
-  // ── Main profile view ─────────────────────────────────────────────────────
+  // ── Main profile view ───────────────────────────────────────────────────────
   return (
     <Layout>
       {cropSrc && (
@@ -837,7 +1018,7 @@ export default function Profile() {
             </div>
           )}
 
-          {/* Stats tiles — Connections / Posts / Saved */}
+          {/* Stats tiles */}
           <div className="pt-4 border-t border-border grid grid-cols-3 gap-2">
             {[
               { n: analytics.connectionCount, label: "Connections", v: "connections" as ViewType },

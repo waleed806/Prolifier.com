@@ -721,3 +721,106 @@ export async function unsaveCollab(req: AuthRequest, res: Response): Promise<voi
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: null });
 }
+
+// ── Profile: own posts with full data ────────────────────────────────────────
+
+export async function getMyPosts(req: AuthRequest, res: Response): Promise<void> {
+  const userId = req.user.id;
+  const cursor = req.query.cursor as string | undefined;
+
+  const POST_SELECT = `
+    id, user_id, content, tag, image_urls, video_url,
+    created_at, likes, comment_count,
+    profiles:user_id (id, name, avatar, color, avatar_url, location, role, deleted_at)
+  `;
+
+  let q = supabaseAdmin
+    .from("posts")
+    .select(POST_SELECT)
+    .eq("user_id", userId);
+
+  if (cursor) q = q.lt("created_at", cursor);
+
+  q = q.order("created_at", { ascending: false }).limit(PAGE_SIZE + 1);
+
+  const [postsRes, likesRes, savedRes] = await Promise.all([
+    q,
+    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
+    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
+  ]);
+
+  if (postsRes.error) { res.status(500).json({ success: false, error: postsRes.error.message }); return; }
+
+  const posts = postsRes.data ?? [];
+  const hasMore = posts.length > PAGE_SIZE;
+  const page = posts.slice(0, PAGE_SIZE);
+  const pageIds = new Set(page.map((p: any) => p.id));
+  const likedSet = new Set((likesRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+  const savedSet = new Set((savedRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    success: true,
+    data: {
+      posts: page.map((p: any) => ({
+        ...p,
+        isLiked: likedSet.has(p.id),
+        isSaved: savedSet.has(p.id),
+        isOwn: true,
+      })),
+      hasMore,
+      nextCursor: page.length > 0 ? page[page.length - 1].created_at : null,
+    },
+  });
+}
+
+// ── Profile: saved posts with full data ──────────────────────────────────────
+
+export async function getMySaved(req: AuthRequest, res: Response): Promise<void> {
+  const userId = req.user.id;
+  const cursor = req.query.cursor as string | undefined;
+
+  const POST_SELECT = `
+    id, user_id, content, tag, image_urls, video_url,
+    created_at, likes, comment_count,
+    profiles:user_id (id, name, avatar, color, avatar_url, location, role, deleted_at)
+  `;
+
+  let savedQuery = supabaseAdmin
+    .from("saved_posts")
+    .select(`created_at, posts:post_id (${POST_SELECT})`)
+    .eq("user_id", userId);
+
+  if (cursor) savedQuery = savedQuery.lt("created_at", cursor);
+
+  savedQuery = savedQuery.order("created_at", { ascending: false }).limit(PAGE_SIZE + 1);
+
+  const [savedRes, likesRes, mySavedRes] = await Promise.all([
+    savedQuery,
+    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
+    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
+  ]);
+
+  if (savedRes.error) { res.status(500).json({ success: false, error: savedRes.error.message }); return; }
+
+  const rows = (savedRes.data ?? []).filter((r: any) => r.posts);
+  const hasMore = rows.length > PAGE_SIZE;
+  const page = rows.slice(0, PAGE_SIZE);
+  const likedSet = new Set((likesRes.data ?? []).map((r: any) => r.post_id));
+  const savedSet = new Set((mySavedRes.data ?? []).map((r: any) => r.post_id));
+
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    success: true,
+    data: {
+      posts: page.map((r: any) => ({
+        ...r.posts,
+        isLiked: likedSet.has(r.posts.id),
+        isSaved: savedSet.has(r.posts.id),
+        isOwn: r.posts.user_id === userId,
+      })),
+      hasMore,
+      nextCursor: page.length > 0 ? page[page.length - 1].created_at : null,
+    },
+  });
+}

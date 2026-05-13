@@ -12,6 +12,16 @@ export const getFeed = (cursor?: string) =>
 export const recordImpressions = (postIds: string[]) =>
   apiPost("/api/feed/impressions", { postIds }).catch(() => {});
 
+export const getMyPosts = (cursor?: string) =>
+  apiGet<{ posts: any[]; hasMore: boolean; nextCursor: string | null }>(
+    `/api/feed/me/posts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+  );
+
+export const getMySaved = (cursor?: string) =>
+  apiGet<{ posts: any[]; hasMore: boolean; nextCursor: string | null }>(
+    `/api/feed/me/saved${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+  );
+
 // ── Posts ─────────────────────────────────────────────────────────────────────
 
 export const createPost = (body: {
