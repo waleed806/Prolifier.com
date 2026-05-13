@@ -19,41 +19,6 @@ const NAV_PATHS = [
 ];
 
 
-function BouncingLogo() {
-  const [pos, setPos] = useState({ x: 200, y: 150 });
-  const velRef = useRef({ x: 4, y: 3 });
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let id: number;
-    const tick = () => {
-      setPos(prev => {
-        const el = ref.current;
-        if (!el) return prev;
-        const W = window.innerWidth  - el.offsetWidth;
-        const H = window.innerHeight - el.offsetHeight;
-        let nx = prev.x + velRef.current.x;
-        let ny = prev.y + velRef.current.y;
-        if (nx <= 0 || nx >= W) { velRef.current.x *= -1; nx = Math.max(0, Math.min(nx, W)); }
-        if (ny <= 0 || ny >= H) { velRef.current.y *= -1; ny = Math.max(0, Math.min(ny, H)); }
-        return { x: nx, y: ny };
-      });
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, []);
-
-  return (
-    <div ref={ref} className="fixed z-[9999] pointer-events-none select-none" style={{ left: pos.x, top: pos.y }}>
-      <div className="flex items-center gap-3">
-        <img src="/Prolifier-Logo.png" className="h-16 w-16 object-contain" alt="" />
-        <span className="font-display text-5xl font-bold text-foreground drop-shadow-lg">Prolifier</span>
-      </div>
-    </div>
-  );
-}
-
 export default function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -480,7 +445,6 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   return (
     <>
-    <BouncingLogo />
     <UploadStatusBar />
     <div className="min-h-screen flex bg-background">
 
