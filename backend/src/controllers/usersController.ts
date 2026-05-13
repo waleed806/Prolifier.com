@@ -101,130 +101,161 @@ export async function updateMyProfile(req: AuthRequest, res: Response): Promise<
   res.json({ success: true, data });
 }
 
+// ── Discover constants ────────────────────────────────────────────────────────
+
+const DISCOVER_PAGE   = 24;
+const CANDIDATE_LIMIT = 300;
+
+const ACTIVITY_ONLINE  = 40; // updated_at < 24 h
+const ACTIVITY_D3      = 30; // updated_at < 3 days
+const ACTIVITY_D7      = 20; // updated_at < 7 days
+const ACTIVITY_D30     = 10; // updated_at < 30 days
+const COLLAB_BOOST     = 25; // open_to_collab = true
+const PHOTO_BOOST      =  5; // has avatar_url (real profile photo)
+const BIO_BOOST        =  5; // has bio
+const PROJECT_BOOST    =  5; // has project / currently building
+const COUNTRY_BOOST    =  5; // same country as viewer
+const RANDOMNESS_MAX   =  5; // prevents identical ordering every refresh
+
+const DISCOVER_SELECT =
+  "id, name, username, avatar, color, avatar_url, location, bio, project, skills, open_to_collab, startup_stage, created_at, updated_at, role";
+
+const MS = {
+  h24: 86_400_000,
+  d3:  3  * 86_400_000,
+  d7:  7  * 86_400_000,
+  d30: 30 * 86_400_000,
+};
+
 export async function discoverProfiles(req: AuthRequest, res: Response): Promise<void> {
-  const userId    = req.user.id;
-  const cursor    = req.query.cursor    as string | undefined;
-  const search    = req.query.search    as string | undefined;
+  const userId     = req.user.id;
+  const search     = req.query.search     as string | undefined;
   const collabOnly = req.query.collabOnly === "true";
 
-  const MS = { h24: 86_400_000, h72: 259_200_000, d7: 604_800_000 };
-
-  const BASE_SELECT = "id, name, username, avatar, color, avatar_url, location, bio, project, skills, open_to_collab, created_at, updated_at, role";
-
-  const applyCommon = (q: any, limit: number) => {
-    q = q
-      .eq("profile_complete", true)
-      .is("deleted_at", null)
-      .neq("permanently_deleted", true)
-      .order("created_at", { ascending: false })
-      .limit(limit);
-    if (cursor)     q = q.lt("created_at", cursor);
-    if (collabOnly) q = q.eq("open_to_collab", true);
-    return q;
-  };
-
-  const blocksPromise = Promise.all([
-    supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
-    supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
+  // ── Fetch relationship context in parallel ─────────────────────────────────
+  const [[blockedRes, blockerRes], connectionsRes, viewerRes] = await Promise.all([
+    Promise.all([
+      supabaseAdmin.from("blocks").select("blocked_id").eq("blocker_id", userId),
+      supabaseAdmin.from("blocks").select("blocker_id").eq("blocked_id", userId),
+    ]),
+    supabaseAdmin.from("connections")
+      .select("requester_id, receiver_id")
+      .eq("status", "accepted")
+      .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
+      .limit(500),
+    supabaseAdmin.from("profiles").select("location").eq("id", userId).single(),
   ]);
 
-  // ── Search path ────────────────────────────────────────────────────────────
+  // Exclude: self + blocks (both directions) + already connected
+  const hiddenIds = new Set<string>([
+    userId,
+    ...(blockedRes.data   ?? []).map((r: any) => r.blocked_id),
+    ...(blockerRes.data   ?? []).map((r: any) => r.blocker_id),
+    ...(connectionsRes.data ?? []).map((r: any) =>
+      r.requester_id === userId ? r.receiver_id : r.requester_id
+    ),
+  ]);
+
+  const viewerCountry = (viewerRes.data?.location ?? "").toLowerCase().trim();
+  const now = Date.now();
+
+  // Score one profile — same formula used for both search and ranked paths
+  const scoreProfile = (p: any): number => {
+    let score = 0;
+
+    // 1. Activity score (strongest signal — keeps Discover feeling alive)
+    if (p.updated_at) {
+      const ago = now - new Date(p.updated_at).getTime();
+      if      (ago < MS.h24) score += ACTIVITY_ONLINE;
+      else if (ago < MS.d3)  score += ACTIVITY_D3;
+      else if (ago < MS.d7)  score += ACTIVITY_D7;
+      else if (ago < MS.d30) score += ACTIVITY_D30;
+      // > 30 days → +0
+    }
+
+    // 2. Open to collaborate
+    if (p.open_to_collab) score += COLLAB_BOOST;
+
+    // 3. Profile completeness (photo + bio + project = max +15)
+    if (p.avatar_url)      score += PHOTO_BOOST;
+    if (p.bio?.trim())     score += BIO_BOOST;
+    if (p.project?.trim()) score += PROJECT_BOOST;
+
+    // 4. Same country as viewer (global network — small boost only)
+    if (viewerCountry && p.location &&
+        p.location.toLowerCase().trim() === viewerCountry) {
+      score += COUNTRY_BOOST;
+    }
+
+    // 5. Randomness — prevents identical ordering on every refresh
+    score += Math.random() * RANDOMNESS_MAX;
+
+    return score;
+  };
+
+  // ── Search path: relevance first, then score as tie-breaker ───────────────
   if (search) {
     const safe = search.replace(/[%_,.()"']/g, "").slice(0, 100);
-    if (!safe) {
-      await blocksPromise;
-      res.json({ success: true, data: [] }); return;
-    }
+    if (!safe) { res.json({ success: true, data: [] }); return; }
     const likeVal = `%${safe}%`;
-    const [textRes, skillRes, [blockedRes, blockerRes]] = await Promise.all([
-      applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT), PAGE_SIZE)
+
+    const applyBase = (q: any) => {
+      q = q.eq("profile_complete", true).is("deleted_at", null).neq("permanently_deleted", true);
+      if (collabOnly) q = q.eq("open_to_collab", true);
+      return q.limit(DISCOVER_PAGE);
+    };
+
+    const [textRes, skillRes] = await Promise.all([
+      applyBase(supabaseAdmin.from("profiles").select(DISCOVER_SELECT))
         .or(`name.ilike.${likeVal},username.ilike.${likeVal},bio.ilike.${likeVal},location.ilike.${likeVal},project.ilike.${likeVal}`),
-      applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT), PAGE_SIZE)
+      applyBase(supabaseAdmin.from("profiles").select(DISCOVER_SELECT))
         .overlaps("skills", [safe]),
-      blocksPromise,
     ]);
-    const merged = [...(textRes.data ?? [])];
+
+    // Merge text + skill results (text matches rank higher via insertion order)
+    const merged: any[] = [...(textRes.data ?? [])];
     const seen = new Set(merged.map((p: any) => p.id));
     for (const p of (skillRes.data ?? [])) {
       if (!seen.has(p.id)) { merged.push(p); seen.add(p.id); }
     }
-    const hiddenIds = new Set([
-      userId,
-      ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
-      ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
-    ]);
-    res.json({ success: true, data: merged.filter((p: any) => !hiddenIds.has(p.id)).slice(0, PAGE_SIZE) }); return;
-  }
 
-  // ── Scored ranking path ────────────────────────────────────────────────────
-  const [profileRes, userRes, [blockedRes, blockerRes]] = await Promise.all([
-    applyCommon(supabaseAdmin.from("profiles").select(BASE_SELECT), 300),
-    supabaseAdmin.from("profiles").select("location").eq("id", userId).single(),
-    blocksPromise,
-  ]);
+    // Apply score as secondary sort within search results
+    const results = merged
+      .filter((p: any) => !hiddenIds.has(p.id))
+      .map((p: any, idx: number) => ({
+        profile: p,
+        // relevance position preserved via primary sort key (lower idx = stronger match)
+        // score breaks ties within the same relevance tier
+        relevance: idx,
+        score: scoreProfile(p),
+      }))
+      .sort((a: any, b: any) => a.relevance - b.relevance || b.score - a.score)
+      .slice(0, DISCOVER_PAGE)
+      .map((s: any) => s.profile);
 
-  if (profileRes.error) {
-    res.status(500).json({ success: false, error: profileRes.error.message });
+    res.json({ success: true, data: results });
     return;
   }
 
-  const userLocation = (userRes.data?.location || "").toLowerCase().trim();
+  // ── Ranked discovery path ──────────────────────────────────────────────────
+  let query = supabaseAdmin.from("profiles").select(DISCOVER_SELECT)
+    .eq("profile_complete", true)
+    .is("deleted_at", null)
+    .neq("permanently_deleted", true)
+    .limit(CANDIDATE_LIMIT);
+  if (collabOnly) query = query.eq("open_to_collab", true);
 
-  const hiddenIds = new Set([
-    userId,
-    ...(blockedRes.data ?? []).map((r: any) => r.blocked_id),
-    ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
-  ]);
-  const candidates = (profileRes.data ?? []).filter((p: any) => !hiddenIds.has(p.id));
+  const { data: profileData, error: profileError } = await query;
+  if (profileError) { res.status(500).json({ success: false, error: profileError.message }); return; }
 
-  const now = Date.now();
+  const ranked = (profileData ?? [])
+    .filter((p: any) => !hiddenIds.has(p.id))
+    .map((p: any) => ({ profile: p, score: scoreProfile(p) }))
+    .sort((a: any, b: any) => b.score - a.score)
+    .slice(0, DISCOVER_PAGE)
+    .map((s: any) => s.profile);
 
-  const scored = candidates.map((p: any) => {
-    let score = 0;
-
-    // A) Profile completeness — highest priority
-    if (p.bio?.trim())     score += 3;
-    if (p.project?.trim()) score += 3;
-
-    // B) Recency / activity (updated_at as proxy)
-    if (p.updated_at) {
-      const ago = now - new Date(p.updated_at).getTime();
-      if (ago < MS.d7) score += 2;
-    }
-
-    // C) New user boost
-    if (p.created_at) {
-      const ago = now - new Date(p.created_at).getTime();
-      if      (ago < MS.h24) score += 4;
-      else if (ago < MS.h72) score += 3;
-      else if (ago < MS.d7)  score += 1;
-    }
-
-    // D) Location soft boost (very light — same country only)
-    if (userLocation && p.location && p.location.toLowerCase().trim() === userLocation) {
-      score += 1;
-    }
-
-    return { profile: p, score };
-  });
-
-  // Sort by score descending
-  scored.sort((a: any, b: any) => b.score - a.score);
-
-  // Shuffle within each score bucket so the order feels slightly fresh every refresh
-  let i = 0;
-  while (i < scored.length) {
-    let j = i + 1;
-    while (j < scored.length && scored[j].score === scored[i].score) j++;
-    // Fisher-Yates within [i, j)
-    for (let k = j - 1; k > i; k--) {
-      const r = i + Math.floor(Math.random() * (k - i + 1));
-      [scored[k], scored[r]] = [scored[r], scored[k]];
-    }
-    i = j;
-  }
-
-  res.json({ success: true, data: scored.slice(0, PAGE_SIZE).map((s: any) => s.profile) });
+  res.json({ success: true, data: ranked });
 }
 
 export async function blockUser(req: AuthRequest, res: Response): Promise<void> {
