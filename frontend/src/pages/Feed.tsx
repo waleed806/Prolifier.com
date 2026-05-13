@@ -1710,16 +1710,6 @@ export default function Feed() {
       try {
         if (finalDesired) {
           await likePost(id);
-          if (post && post.user_id !== user.id) {
-            createNotification({
-              userId: post.user_id,
-              type: "like",
-              text: `${user.name} liked your post`,
-              subtext: post.content?.slice(0, 60) || undefined,
-              action: "feed",
-              actorId: user.id,
-            });
-          }
         } else {
           await unlikePost(id);
         }
@@ -1825,16 +1815,6 @@ export default function Feed() {
     setPosts(p => p.map(x => x.id === postId ? { ...x, comments: [...x.comments, newComment], commentCount: x.commentCount + 1 } : x));
     setCommentingPost(prev => prev ? { ...prev, comments: [...prev.comments, newComment], commentCount: prev.commentCount + 1 } : null);
     const post = posts.find(p => p.id === postId);
-    if (post && post.user_id !== user.id) {
-      createNotification({
-        userId: post.user_id,
-        type: "comment",
-        text: `${user.name} commented on your post`,
-        subtext: text.slice(0, 60),
-        action: `post:${postId}`,
-        actorId: user.id,
-      });
-    }
     // When this is a reply, notify the parent comment's author
     if (parentId) {
       const allComments = commentingPost?.comments ?? post?.comments ?? [];

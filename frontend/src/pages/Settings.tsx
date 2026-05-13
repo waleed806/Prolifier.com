@@ -837,7 +837,7 @@ export default function Settings() {
 
             <Button size="sm" variant="outline"
               onClick={() => setShowDeleteModal(true)}
-              className="gap-1.5 h-9 w-full justify-start text-sm font-normal text-destructive border-destructive/30 hover:bg-destructive/5 hover:border-destructive/60">
+              className="gap-1.5 h-9 w-full justify-start text-sm font-normal text-destructive border-destructive/30 hover:bg-destructive hover:text-white hover:border-destructive">
               <X className="h-4 w-4" /> Delete account
             </Button>
           </div>

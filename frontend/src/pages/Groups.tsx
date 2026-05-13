@@ -2707,7 +2707,7 @@ export default function Groups() {
             </div>
             <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-muted/60 border border-border text-xs text-muted-foreground">
               <Users className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span>This community has a maximum limit of <span className="font-semibold text-foreground">250 members</span> max.</span>
+              <span>This community can have up to <span className="font-semibold text-foreground">250 members</span>.</span>
             </div>
             <div>
               <label className="text-sm font-medium block mb-2">Topic</label>

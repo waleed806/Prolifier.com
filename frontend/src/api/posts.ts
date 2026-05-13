@@ -22,6 +22,11 @@ export const getMySaved = (cursor?: string) =>
     `/api/feed/me/saved${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
   );
 
+export const getUserPosts = (userId: string, cursor?: string) =>
+  apiGet<{ posts: any[]; hasMore: boolean; nextCursor: string | null }>(
+    `/api/feed/users/${userId}/posts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+  );
+
 // ── Posts ─────────────────────────────────────────────────────────────────────
 
 export const createPost = (body: {

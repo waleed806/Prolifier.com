@@ -465,6 +465,19 @@ export async function likePost(req: AuthRequest, res: Response): Promise<void> {
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
   // posts.likes is updated atomically by the on_post_like DB trigger — no manual update needed.
+
+  if (post.user_id !== userId) {
+    const { data: liker } = await supabaseAdmin.from("profiles").select("name").eq("id", userId).single();
+    supabaseAdmin.from("notifications").insert({
+      user_id: post.user_id,
+      type: "like",
+      actor_id: userId,
+      text: `${liker?.name ?? "Someone"} liked your post`,
+      action: `/feed?post=${id}`,
+      read: false,
+    }).then(() => {}, () => {});
+  }
+
   res.json({ success: true, data: null });
 }
 
@@ -551,18 +564,16 @@ export async function addComment(req: AuthRequest, res: Response): Promise<void>
   }
 
   if (post.user_id !== userId) {
-    try {
-      await supabaseAdmin.from("notifications").insert({
-        user_id: post.user_id,
-        type: "comment",
-        text: "commented on your post",
-        subtext: body.text.slice(0, 80),
-        action: `/feed?post=${postId}`,
-        read: false,
-      });
-    } catch (notifErr) {
-      console.warn("[posts] Failed to create comment notification:", notifErr);
-    }
+    const { data: commenter } = await supabaseAdmin.from("profiles").select("name").eq("id", userId).single();
+    supabaseAdmin.from("notifications").insert({
+      user_id: post.user_id,
+      type: "comment",
+      actor_id: userId,
+      text: `${commenter?.name ?? "Someone"} commented on your post`,
+      subtext: body.text.slice(0, 80),
+      action: `/feed?post=${postId}`,
+      read: false,
+    }).then(() => {}, () => {});
   }
 
   res.status(201).json({ success: true, data });
@@ -815,6 +826,59 @@ export async function getMySaved(req: AuthRequest, res: Response): Promise<void>
         isLiked: likedSet.has(r.posts.id),
         isSaved: savedSet.has(r.posts.id),
         isOwn: r.posts.user_id === userId,
+      })),
+      hasMore,
+      nextCursor: page.length > 0 ? page[page.length - 1].created_at : null,
+    },
+  });
+}
+
+// ── Public: posts for a specific user (viewed by someone else) ───────────────
+
+export async function getUserPosts(req: AuthRequest, res: Response): Promise<void> {
+  const viewerId = req.user.id;
+  const { userId } = req.params;
+  const cursor = req.query.cursor as string | undefined;
+
+  const POST_SELECT = `
+    id, user_id, content, tag, image_urls, video_url,
+    created_at, likes, comment_count,
+    profiles:user_id (id, name, avatar, color, avatar_url, location, role, deleted_at)
+  `;
+
+  let q = supabaseAdmin
+    .from("posts")
+    .select(POST_SELECT)
+    .eq("user_id", userId);
+
+  if (cursor) q = q.lt("created_at", cursor);
+
+  q = q.order("created_at", { ascending: false }).limit(PAGE_SIZE + 1);
+
+  const [postsRes, likesRes, savedRes] = await Promise.all([
+    q,
+    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", viewerId),
+    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", viewerId),
+  ]);
+
+  if (postsRes.error) { res.status(500).json({ success: false, error: postsRes.error.message }); return; }
+
+  const posts = postsRes.data ?? [];
+  const hasMore = posts.length > PAGE_SIZE;
+  const page = posts.slice(0, PAGE_SIZE);
+  const pageIds = new Set(page.map((p: any) => p.id));
+  const likedSet = new Set((likesRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+  const savedSet = new Set((savedRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
+
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    success: true,
+    data: {
+      posts: page.map((p: any) => ({
+        ...p,
+        isLiked: likedSet.has(p.id),
+        isSaved: savedSet.has(p.id),
+        isOwn: false,
       })),
       hasMore,
       nextCursor: page.length > 0 ? page[page.length - 1].created_at : null,

@@ -1,19 +1,23 @@
 import { useParams, useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { ArrowLeft, MapPin, Github, Globe, Twitter, MessageCircle, UserPlus, Heart, Check, UserX, ShieldOff, X, Flag } from "lucide-react";
+import {
+  ArrowLeft, MapPin, Github, Globe, Twitter, MessageCircle, UserPlus, Check,
+  UserX, ShieldOff, X, Flag, LayoutGrid, Users,
+} from "lucide-react";
 import Layout from "@/components/Layout";
 import { toast } from "@/hooks/use-toast";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useUser } from "@/context/UserContext";
 import { supabase } from "@/lib/supabase";
 import { createNotification } from "@/api/notifications";
 import { blockUser, unblockUser } from "@/api/users";
 import { sendRequest, removeConnection, getUserConnections } from "@/api/connections";
 import { createReport } from "@/api/reports";
+import { getUserPosts, likePost, unlikePost, savePost, unsavePost } from "@/api/posts";
+import { PostCard, FeedSkeleton, Post } from "@/components/PostCard";
 
 const PROFILE_REPORT_REASONS = [
   "Fake or impersonation account",
@@ -25,7 +29,6 @@ const PROFILE_REPORT_REASONS = [
   "Underage user",
   "Other",
 ];
-
 
 type ProfileData = {
   id: string;
@@ -45,14 +48,6 @@ type ProfileData = {
   role: string;
 };
 
-type UserPost = {
-  id: string;
-  tag: string;
-  content: string;
-  time: string;
-  likes: number;
-};
-
 type UserConnection = {
   id: string;
   name: string;
@@ -62,27 +57,31 @@ type UserConnection = {
   location: string;
 };
 
-const TAG_COLORS: Record<string, string> = {
-  Launch: "bg-emerald-100 text-emerald-700",
-  Progress: "bg-sky-100 text-sky-700",
-  Question: "bg-amber-100 text-amber-700",
-  Idea: "bg-violet-100 text-violet-700",
-  Milestone: "bg-primary/10 text-primary",
-  Feedback: "bg-rose-100 text-rose-700",
-  Story: "bg-pink-100 text-pink-700",
-  Resource: "bg-teal-100 text-teal-700",
-};
+type TabType = "posts" | "connections";
 
-function timeAgo(date: string) {
-  const diff = Date.now() - new Date(date).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(date).toLocaleDateString();
+function mapApiPost(p: any): Post {
+  const prof = p.profiles ?? {};
+  return {
+    id: p.id,
+    user_id: p.user_id,
+    author: prof.name ?? "Unknown",
+    avatar: prof.avatar ?? "?",
+    avatarUrl: prof.avatar_url ?? undefined,
+    avatarColor: prof.color ?? "bg-primary",
+    location: prof.location ?? "",
+    authorDeleted: !!prof.deleted_at,
+    authorRole: prof.role ?? "user",
+    tag: p.tag,
+    time: new Date(p.created_at).toLocaleDateString(),
+    createdAt: p.created_at,
+    content: p.content,
+    images: p.image_urls ?? [],
+    video: p.video_url ?? undefined,
+    likes: p.likes ?? 0,
+    commentCount: p.comment_count ?? 0,
+    isOwn: p.isOwn ?? false,
+    comments: [],
+  };
 }
 
 function ProfileSkeleton() {
@@ -104,11 +103,6 @@ function ProfileSkeleton() {
           <div className="h-3 bg-muted rounded w-full" />
           <div className="h-3 bg-muted rounded w-4/5" />
         </div>
-        <div className="flex gap-2">
-          <div className="h-6 bg-muted rounded-full w-16" />
-          <div className="h-6 bg-muted rounded-full w-20" />
-          <div className="h-6 bg-muted rounded-full w-14" />
-        </div>
       </div>
     </div>
   );
@@ -120,19 +114,36 @@ export default function UserProfile() {
   const { user } = useUser();
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
-  const [posts, setPosts] = useState<UserPost[]>([]);
-  const [userConnections, setUserConnections] = useState<UserConnection[]>([]);
-  const [connectionCount, setConnectionCount] = useState(0);
-  const [connectionsLoaded, setConnectionsLoaded] = useState(false);
-  const [connectionsLoading, setConnectionsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [isDeleted, setIsDeleted] = useState(false);
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [isBlockedByOwner, setIsBlockedByOwner] = useState(false);
+
+  // Connection state
   const [connected, setConnected] = useState(false);
   const [pending, setPending] = useState(false);
   const [connectionLoading, setConnectionLoading] = useState(false);
-  const [isBlocked, setIsBlocked] = useState(false);
-  const [isBlockedByOwner, setIsBlockedByOwner] = useState(false);
+  const [connectionCount, setConnectionCount] = useState(0);
+
+  // Tab state
+  const [activeTab, setActiveTab] = useState<TabType>("posts");
+  const loadedTabsRef = useRef<Set<TabType>>(new Set());
+
+  // Posts tab
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [postsHasMore, setPostsHasMore] = useState(false);
+  const [postsCursor, setPostsCursor] = useState<string | null>(null);
+  const [likedPosts, setLikedPosts] = useState<Set<string>>(new Set());
+  const [savedPosts, setSavedPosts] = useState<Set<string>>(new Set());
+  const postsEndRef = useRef<HTMLDivElement>(null);
+
+  // Connections tab
+  const [userConnections, setUserConnections] = useState<UserConnection[]>([]);
+  const [connectionsLoading, setConnectionsLoading] = useState(false);
+
+  // Report + misc
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState("");
   const [reportDetails, setReportDetails] = useState("");
@@ -140,45 +151,34 @@ export default function UserProfile() {
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [avatarLightbox, setAvatarLightbox] = useState(false);
 
+  // ── Load profile ─────────────────────────────────────────────────────────────
   useEffect(() => {
     if (!id) { setNotFound(true); setLoading(false); return; }
-
-    // If viewing own profile, redirect to /profile
     if (id === user.id) { navigate("/profile", { replace: true }); return; }
 
     const load = async () => {
       setLoading(true);
       setNotFound(false);
+      setPosts([]);
+      setPostsCursor(null);
+      loadedTabsRef.current.clear();
+      setActiveTab("posts");
 
       try {
-        // ── Step 1: fetch profile (required) ──────────────────────────────
-        const profileRes = await (supabase as any)
-          .from("profiles").select("*").eq("id", id).single();
-
+        const profileRes = await (supabase as any).from("profiles").select("*").eq("id", id).single();
         if (profileRes.error || !profileRes.data) { setNotFound(true); return; }
-
         const p = profileRes.data;
         if (p.deleted_at) { setIsDeleted(true); return; }
 
         setProfile({
-          id: p.id,
-          name: p.name || "Unknown",
-          username: p.username || undefined,
-          avatar: p.avatar || "?",
-          avatarUrl: p.avatar_url || undefined,
-          color: p.color || "bg-primary",
-          location: p.location || "",
-          bio: p.bio || "",
-          project: p.project || "",
-          lookingFor: p.looking_for || [],
-          github: p.github || "",
-          website: p.website || "",
-          twitter: p.twitter || "",
-          openToCollab: p.open_to_collab ?? true,
-          role: p.role || "user",
+          id: p.id, name: p.name || "Unknown", username: p.username || undefined,
+          avatar: p.avatar || "?", avatarUrl: p.avatar_url || undefined,
+          color: p.color || "bg-primary", location: p.location || "", bio: p.bio || "",
+          project: p.project || "", lookingFor: p.looking_for || [],
+          github: p.github || "", website: p.website || "", twitter: p.twitter || "",
+          openToCollab: p.open_to_collab ?? true, role: p.role || "user",
         });
 
-        // ── Step 2: check block status (optional — never kills profile load)
         let ownerHasBlockedMe = false;
         let iHaveBlockedOwner = false;
         try {
@@ -188,17 +188,13 @@ export default function UserProfile() {
           ]);
           ownerHasBlockedMe = !!blockedByOwnerRes.data;
           iHaveBlockedOwner = !!iBlockedRes.data;
-        } catch { /* blocks table may not exist — treat as no block */ }
+        } catch { /* blocks table may not exist */ }
 
         setIsBlockedByOwner(ownerHasBlockedMe);
         setIsBlocked(iHaveBlockedOwner);
-
-        // ── Step 3: blocked user sees no content — stop here ─────────────
         if (ownerHasBlockedMe) return;
 
-        // ── Step 4: load posts / connection state / their conn count ──
-        const [postsRes, [connSentRes, connRecvRes], theirConnsRes] = await Promise.all([
-          (supabase as any).from("posts").select("id, tag, content, created_at, likes").eq("user_id", id).order("created_at", { ascending: false }).limit(20),
+        const [[connSentRes, connRecvRes], theirConnsRes] = await Promise.all([
           Promise.all([
             (supabase as any).from("connections").select("id, status").eq("requester_id", user.id).eq("receiver_id", id).maybeSingle(),
             (supabase as any).from("connections").select("id, status").eq("requester_id", id).eq("receiver_id", user.id).maybeSingle(),
@@ -207,12 +203,6 @@ export default function UserProfile() {
         ]);
 
         setConnectionCount((theirConnsRes || []).length);
-
-        setPosts((postsRes.data || []).map((post: any) => ({
-          id: post.id, tag: post.tag, content: post.content,
-          time: timeAgo(post.created_at), likes: post.likes || 0,
-        })));
-
         const connSent = connSentRes.data;
         const connRecv = connRecvRes.data;
         const isAccepted = (connSent?.status === "accepted") || (connRecv?.status === "accepted");
@@ -229,6 +219,76 @@ export default function UserProfile() {
     load();
   }, [id, user.id, navigate]);
 
+  // ── Load posts on first visit to tab ─────────────────────────────────────────
+  const loadPosts = useCallback(async (userId: string, cursor?: string | null) => {
+    if (postsLoading) return;
+    setPostsLoading(true);
+    try {
+      const result = await getUserPosts(userId, cursor ?? undefined);
+      const mapped = (result.posts ?? []).map(mapApiPost);
+      setPosts(prev => cursor ? [...prev, ...mapped] : mapped);
+      setLikedPosts(prev => {
+        const n = new Set(prev);
+        (result.posts ?? []).forEach((p: any) => { if (p.isLiked) n.add(p.id); });
+        return n;
+      });
+      setSavedPosts(prev => {
+        const n = new Set(prev);
+        (result.posts ?? []).forEach((p: any) => { if (p.isSaved) n.add(p.id); });
+        return n;
+      });
+      setPostsHasMore(result.hasMore);
+      setPostsCursor(result.nextCursor);
+    } catch {
+      toast({ title: "Couldn't load posts", variant: "destructive" });
+    } finally {
+      setPostsLoading(false);
+    }
+  }, [postsLoading]);
+
+  const loadConnections = useCallback(async (userId: string) => {
+    setConnectionsLoading(true);
+    try {
+      const result = await getUserConnections(userId);
+      setUserConnections((result || []).map((p: any) => ({
+        id: p.id, name: p.name || "Unknown", avatar: p.avatar || "?",
+        avatarUrl: p.avatar_url || undefined, color: p.color || "bg-primary", location: p.location || "",
+      })));
+    } finally {
+      setConnectionsLoading(false);
+    }
+  }, []);
+
+  const switchTab = useCallback((tab: TabType) => {
+    setActiveTab(tab);
+    if (!id || loadedTabsRef.current.has(tab)) return;
+    loadedTabsRef.current.add(tab);
+    if (tab === "posts") loadPosts(id);
+    if (tab === "connections") loadConnections(id);
+  }, [id, loadPosts, loadConnections]);
+
+  // Load posts on initial profile load
+  useEffect(() => {
+    if (!id || loading || isBlockedByOwner || notFound || isDeleted) return;
+    if (!loadedTabsRef.current.has("posts")) {
+      loadedTabsRef.current.add("posts");
+      loadPosts(id);
+    }
+  }, [id, loading, isBlockedByOwner, notFound, isDeleted]); // eslint-disable-line
+
+  // Infinite scroll sentinel
+  useEffect(() => {
+    if (!postsEndRef.current || !postsHasMore) return;
+    const obs = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting && postsHasMore && !postsLoading && id) {
+        loadPosts(id, postsCursor);
+      }
+    }, { rootMargin: "200px" });
+    obs.observe(postsEndRef.current);
+    return () => obs.disconnect();
+  }, [postsHasMore, postsLoading, postsCursor, id]); // eslint-disable-line
+
+  // ── Actions ──────────────────────────────────────────────────────────────────
   const handleBlock = async () => {
     if (!profile) return;
     try {
@@ -239,7 +299,6 @@ export default function UserProfile() {
       } else {
         await blockUser(profile.id);
         setIsBlocked(true);
-        // Clear connection so they no longer appear in connections list
         setConnected(false);
         setPending(false);
         toast({ title: "User blocked" });
@@ -265,14 +324,17 @@ export default function UserProfile() {
   const handleConnect = async () => {
     if (!profile || connectionLoading) return;
     setConnectionLoading(true);
-
     if (connected) {
       await removeConnection(profile.id);
       setConnected(false);
       toast({ title: "Connection removed" });
+    } else if (pending) {
+      await removeConnection(profile.id).catch(() => {});
+      setPending(false);
+      toast({ title: "Request cancelled" });
     } else {
       await sendRequest(profile.id);
-      setConnected(true);
+      setPending(true);
       toast({ title: "Connection request sent! 🤝" });
       createNotification({
         userId: profile.id,
@@ -283,10 +345,35 @@ export default function UserProfile() {
         actorId: user.id,
       });
     }
-
     setConnectionLoading(false);
   };
 
+  const handleLike = useCallback(async (postId: string) => {
+    const isLiked = likedPosts.has(postId);
+    setLikedPosts(prev => { const n = new Set(prev); isLiked ? n.delete(postId) : n.add(postId); return n; });
+    setPosts(prev => prev.map(p => p.id === postId ? { ...p, likes: isLiked ? p.likes - 1 : p.likes + 1 } : p));
+    try {
+      if (isLiked) await unlikePost(postId);
+      else await likePost(postId);
+    } catch {
+      setLikedPosts(prev => { const n = new Set(prev); isLiked ? n.add(postId) : n.delete(postId); return n; });
+      setPosts(prev => prev.map(p => p.id === postId ? { ...p, likes: isLiked ? p.likes + 1 : p.likes - 1 } : p));
+    }
+  }, [likedPosts]);
+
+  const handleSave = useCallback(async (postId: string) => {
+    const isSaved = savedPosts.has(postId);
+    setSavedPosts(prev => { const n = new Set(prev); isSaved ? n.delete(postId) : n.add(postId); return n; });
+    try {
+      if (isSaved) await unsavePost(postId);
+      else await savePost(postId);
+      toast({ title: isSaved ? "Post unsaved" : "Post saved! 🔖" });
+    } catch {
+      setSavedPosts(prev => { const n = new Set(prev); isSaved ? n.add(postId) : n.delete(postId); return n; });
+    }
+  }, [savedPosts]);
+
+  // ── Render guards ─────────────────────────────────────────────────────────────
   if (loading) {
     return (
       <Layout>
@@ -334,11 +421,8 @@ export default function UserProfile() {
             className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
             <ArrowLeft className="h-4 w-4" /> Back
           </button>
-
-          {/* Anonymized profile card — looks like a real profile but no real data */}
           <div className="rounded-xl border border-border bg-card p-6">
             <div className="flex items-start gap-4 mb-5">
-              {/* Blank avatar — no initials, no color, no real photo */}
               <div className="h-20 w-20 rounded-2xl bg-muted flex items-center justify-center shrink-0">
                 <UserX className="h-8 w-8 text-muted-foreground opacity-30" />
               </div>
@@ -347,8 +431,6 @@ export default function UserProfile() {
                 <p className="text-xs text-muted-foreground mt-1">@prolifier_user</p>
               </div>
             </div>
-
-            {/* Content unavailable notice */}
             <div className="border border-dashed border-border rounded-xl py-10 text-center">
               <UserX className="h-8 w-8 mx-auto mb-3 text-muted-foreground opacity-30" />
               <p className="text-sm font-medium text-foreground mb-1">This content is unavailable.</p>
@@ -360,6 +442,11 @@ export default function UserProfile() {
     );
   }
 
+  const TABS: { id: TabType; Icon: typeof LayoutGrid; label: string }[] = [
+    { id: "posts", Icon: LayoutGrid, label: "Posts" },
+    { id: "connections", Icon: Users, label: "Connections" },
+  ];
+
   return (
     <Layout>
       <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
@@ -369,14 +456,10 @@ export default function UserProfile() {
           <ArrowLeft className="h-4 w-4" /> Back
         </button>
 
-        {/* Blocked-by-me notice */}
         {isBlocked && (
           <div className="rounded-xl border border-border bg-muted/50 px-4 py-3 flex items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">You have blocked this user.</p>
-            <button onClick={handleBlock}
-              className="text-xs font-medium text-primary hover:underline shrink-0">
-              Unblock
-            </button>
+            <button onClick={handleBlock} className="text-xs font-medium text-primary hover:underline shrink-0">Unblock</button>
           </div>
         )}
 
@@ -413,31 +496,41 @@ export default function UserProfile() {
                   Open to collab
                 </span>
               )}
-              <div className="flex gap-2 mt-3 flex-wrap">
-                {!isBlocked && (
-                  <>
-                    <Button size="sm" variant={connected ? "outline" : pending ? "secondary" : "default"}
-                      className="gap-1.5 h-8 text-xs" onClick={connected ? handleConnect : pending ? undefined : handleConnect}
-                      disabled={connectionLoading || pending}>
-                      {connected ? <><Check className="h-3.5 w-3.5" /> Connected</> : pending ? "Request Sent" : <><UserPlus className="h-3.5 w-3.5" /> Connect</>}
-                    </Button>
-                    <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs"
-                      onClick={() => { navigate(`/messages?with=${profile.id}`); }}>
-                      <MessageCircle className="h-3.5 w-3.5" /> Message
-                    </Button>
-                  </>
-                )}
-                <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs text-muted-foreground"
-                  onClick={handleBlock}>
-                  {isBlocked
-                    ? <><ShieldOff className="h-3.5 w-3.5" /> Unblock</>
-                    : <><UserX className="h-3.5 w-3.5" /> Block</>}
-                </Button>
-                <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs text-muted-foreground"
-                  onClick={() => setReportOpen(true)}>
-                  <Flag className="h-3.5 w-3.5" /> Report
-                </Button>
-              </div>
+              {!isBlocked && (
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  <Button
+                    size="sm"
+                    variant={connected ? "outline" : pending ? "secondary" : "default"}
+                    className="gap-1.5 h-8 text-xs"
+                    onClick={handleConnect}
+                    disabled={connectionLoading}>
+                    {connected
+                      ? <><Check className="h-3.5 w-3.5" /> Connected</>
+                      : pending
+                        ? "Pending"
+                        : <><UserPlus className="h-3.5 w-3.5" /> Connect</>}
+                  </Button>
+                  <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs"
+                    onClick={() => { navigate(`/messages?with=${profile.id}`); }}>
+                    <MessageCircle className="h-3.5 w-3.5" /> Message
+                  </Button>
+                  <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs text-muted-foreground"
+                    onClick={handleBlock}>
+                    <UserX className="h-3.5 w-3.5" /> Block
+                  </Button>
+                  <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs text-muted-foreground"
+                    onClick={() => setReportOpen(true)}>
+                    <Flag className="h-3.5 w-3.5" /> Report
+                  </Button>
+                </div>
+              )}
+              {isBlocked && (
+                <div className="flex gap-2 mt-3">
+                  <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs text-muted-foreground" onClick={handleBlock}>
+                    <ShieldOff className="h-3.5 w-3.5" /> Unblock
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -475,73 +568,85 @@ export default function UserProfile() {
             </div>
           )}
 
-          <div className="pt-4 border-t border-border grid grid-cols-2 text-center divide-x divide-border">
-            {[[String(posts.length), "Posts"], [String(connectionCount), "Connections"]].map(([n, l]) => (
-              <div key={l} className="px-2">
-                <p className="text-2xl font-bold text-foreground">{n}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">{l}</p>
-              </div>
-            ))}
+          {/* Stats row */}
+          <div className="pt-4 border-t border-border flex items-center gap-6">
+            <div>
+              <span className="text-lg font-bold text-foreground">{posts.length}</span>
+              <span className="text-xs text-muted-foreground ml-1.5">Posts</span>
+            </div>
+            <div>
+              <span className="text-lg font-bold text-foreground">{connectionCount}</span>
+              <span className="text-xs text-muted-foreground ml-1.5">Connections</span>
+            </div>
           </div>
         </div>
 
-        {/* Posts, Collabs & Connections */}
+        {/* Tabs + content */}
         <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <Tabs defaultValue="posts" onValueChange={async (tab) => {
-            if (tab === "connections" && !connectionsLoaded) {
-              setConnectionsLoading(true);
-              try {
-                const result = await getUserConnections(id);
-                setUserConnections((result || []).map((p: any) => ({
-                  id: p.id, name: p.name || "Unknown", avatar: p.avatar || "?",
-                  avatarUrl: p.avatar_url || undefined, color: p.color || "bg-primary", location: p.location || "",
-                })));
-                setConnectionsLoaded(true);
-              } finally {
-                setConnectionsLoading(false);
-              }
-            }
-          }}>
-            <TabsList className="w-full rounded-none border-b border-border bg-transparent h-11">
-              <TabsTrigger value="posts" className="flex-1 rounded-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:shadow-none">
-                Posts ({posts.length})
-              </TabsTrigger>
-              <TabsTrigger value="connections" className="flex-1 rounded-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:shadow-none">
-                Connections ({connectionCount})
-              </TabsTrigger>
-            </TabsList>
+          {/* Sticky icon tab bar */}
+          <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b border-border">
+            <div className="flex">
+              {TABS.map(({ id: tabId, Icon }) => (
+                <button
+                  key={tabId}
+                  onClick={() => switchTab(tabId)}
+                  className={`flex-1 flex flex-col items-center justify-center py-3 gap-1 relative transition-colors ${
+                    activeTab === tabId ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}>
+                  <Icon className={`h-5 w-5 ${activeTab === tabId ? "stroke-[2]" : "stroke-[1.75]"}`} />
+                  {activeTab === tabId && (
+                    <span className="w-8 h-[2px] bg-foreground rounded-full absolute bottom-0" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
 
-            <TabsContent value="posts" className="p-0">
-              {posts.length === 0 ? (
+          {/* Posts tab */}
+          {activeTab === "posts" && (
+            <div>
+              {postsLoading && posts.length === 0 ? (
+                <div className="p-4"><FeedSkeleton count={3} /></div>
+              ) : posts.length === 0 ? (
                 <div className="text-center py-10 text-muted-foreground text-sm">No posts yet</div>
               ) : (
                 <div className="divide-y divide-border">
                   {posts.map(post => (
-                    <div key={post.id} className="px-5 py-4">
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${TAG_COLORS[post.tag] ?? "bg-muted text-muted-foreground"}`}>
-                          {post.tag}
-                        </span>
-                        <span className="text-xs text-muted-foreground">{post.time}</span>
-                      </div>
-                      <p className="text-sm text-foreground leading-relaxed mb-3">{post.content}</p>
-                      <div className="flex items-center gap-3 text-muted-foreground">
-                        <span className="flex items-center gap-1.5 text-xs">
-                          <Heart className="h-3.5 w-3.5" /> {post.likes}
-                        </span>
-                      </div>
-                    </div>
+                    <PostCard
+                      key={post.id}
+                      post={post}
+                      likedPosts={likedPosts}
+                      savedPosts={savedPosts}
+                      onLike={handleLike}
+                      onSave={handleSave}
+                      onComment={() => {}}
+                      onDelete={() => {}}
+                      onEdit={() => {}}
+                      onHide={() => {}}
+                      onReport={() => {}}
+                      onShare={() => {}}
+                    />
                   ))}
+                  {postsHasMore && (
+                    <div ref={postsEndRef} className="py-4 flex justify-center">
+                      {postsLoading && (
+                        <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
-            </TabsContent>
+            </div>
+          )}
 
-            <TabsContent value="connections" className="p-0">
+          {/* Connections tab */}
+          {activeTab === "connections" && (
+            <div>
               {connectionsLoading ? (
                 <div className="flex items-center justify-center py-10">
                   <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
                 </div>
-              ) : userConnections.length === 0 && connectionsLoaded ? (
+              ) : userConnections.length === 0 ? (
                 <div className="text-center py-10 text-muted-foreground text-sm">No connections yet</div>
               ) : (
                 <div className="divide-y divide-border">
@@ -549,8 +654,7 @@ export default function UserProfile() {
                     <button
                       key={c.id}
                       onClick={() => navigate(`/profile/${c.id}`)}
-                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-muted transition-colors text-left"
-                    >
+                      className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-muted transition-colors text-left">
                       <div className={`h-10 w-10 rounded-full shrink-0 flex items-center justify-center text-white font-semibold overflow-hidden ${c.avatarUrl ? "" : c.color}`}>
                         {c.avatarUrl
                           ? <img src={c.avatarUrl} alt={c.avatar} className="w-full h-full object-cover" />
@@ -564,13 +668,13 @@ export default function UserProfile() {
                   ))}
                 </div>
               )}
-            </TabsContent>
-
-          </Tabs>
+            </div>
+          )}
         </div>
 
       </div>
 
+      {/* Avatar lightbox */}
       {avatarLightbox && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-sm"
           onClick={() => setAvatarLightbox(false)}>
@@ -591,7 +695,7 @@ export default function UserProfile() {
         </div>
       )}
 
-      {/* Report Profile Dialog */}
+      {/* Report dialog */}
       <Dialog open={reportOpen} onOpenChange={v => !v && closeReport()}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -628,9 +732,8 @@ export default function UserProfile() {
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={closeReport}>Cancel</Button>
-                <Button onClick={handleReport} disabled={!reportReason || reportSubmitting}
-                  className="bg-destructive hover:bg-destructive/90 text-destructive-foreground">
-                  {reportSubmitting ? "Submitting…" : "Submit report"}
+                <Button onClick={handleReport} disabled={!reportReason || reportSubmitting}>
+                  {reportSubmitting ? "Submitting..." : "Submit Report"}
                 </Button>
               </DialogFooter>
             </>
