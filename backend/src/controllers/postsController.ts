@@ -38,16 +38,6 @@ export const createCommentSchema = z.object({
   parentId: z.string().uuid().optional().nullable(),
 });
 
-// ── Feed constants ────────────────────────────────────────────────────────────
-
-const FRESH_WINDOW_MS   = 4  * 3_600_000; // Layer 1: 0–4 h  → strict chrono
-const RANKED_WINDOW_MS  = 24 * 3_600_000; // Layer 2: 4–24 h → ranked
-const CANDIDATE_POOL    = PAGE_SIZE * 4;   // 60 candidates for Layer 2
-
-const ENGAGEMENT_WEIGHT   = 10;
-const RELATIONSHIP_WEIGHT = 5;
-const SEEN_PENALTY        = 3;
-
 // ── Feed ─────────────────────────────────────────────────────────────────────
 
 export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
@@ -64,160 +54,45 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
     ...(blockerRes.data ?? []).map((r: any) => r.blocker_id),
   ]);
 
-  const POST_SELECT = `
-    id, user_id, content, tag, image_urls, video_url,
-    created_at, likes, comment_count,
-    profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
-  `;
+  let postsQuery = supabaseAdmin
+    .from("posts")
+    .select(`
+      id, user_id, content, tag, image_urls, video_url,
+      created_at, likes, comment_count,
+      profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
+    `)
+    .order("created_at", { ascending: false })
+    .limit(PAGE_SIZE + 1);
 
-  // ── LOAD MORE: cursor present — plain chronological ──────────────────────────
   if (cursor) {
-    const [postsRes, likesRes, savedPostsRes] = await Promise.all([
-      supabaseAdmin.from("posts").select(POST_SELECT)
-        .lt("created_at", cursor)
-        .order("created_at", { ascending: false })
-        .limit(PAGE_SIZE + 1),
-      supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
-      supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
-    ]);
-
-    if (postsRes.error) { res.status(500).json({ success: false, error: postsRes.error.message }); return; }
-
-    const posts = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
-    const hasMore = posts.length > PAGE_SIZE;
-    const page = posts.slice(0, PAGE_SIZE);
-    const pageIds = new Set(page.map((p: any) => p.id));
-    const likedSet = new Set((likesRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
-    const savedSet = new Set((savedPostsRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
-
-    res.setHeader("Cache-Control", "no-store");
-    res.json({
-      success: true,
-      data: {
-        posts: page.map((p: any) => ({ ...p, isLiked: likedSet.has(p.id), isSaved: savedSet.has(p.id), isOwn: p.user_id === userId })),
-        collabs: [],
-        hasMore,
-        nextCursor: page.length > 0 ? page[page.length - 1].created_at : null,
-      },
-    });
-    return;
+    postsQuery = postsQuery.lt("created_at", cursor);
   }
 
-  // ── INITIAL LOAD: two-layer feed ─────────────────────────────────────────────
-  const now = Date.now();
-  const freshCutoff  = new Date(now - FRESH_WINDOW_MS).toISOString();
-  const rankedCutoff = new Date(now - RANKED_WINDOW_MS).toISOString();
-
-  const [layer1Res, layer2Res, likesRes, savedPostsRes, seenRes] = await Promise.all([
-    // Layer 1: 0–4 h, strict chrono, no limit (likely small)
-    supabaseAdmin.from("posts").select(POST_SELECT)
-      .gte("created_at", freshCutoff)
-      .order("created_at", { ascending: false }),
-    // Layer 2: 4–24 h, candidate pool for ranking
-    supabaseAdmin.from("posts").select(POST_SELECT)
-      .lt("created_at", freshCutoff)
-      .gte("created_at", rankedCutoff)
-      .order("created_at", { ascending: false })
-      .limit(CANDIDATE_POOL),
-    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId).limit(500),
-    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId).limit(500),
-    supabaseAdmin.from("feed_impressions").select("post_id")
-      .eq("user_id", userId)
-      .gte("shown_at", new Date(now - 7 * 24 * 3_600_000).toISOString())
-      .limit(500),
+  const [postsRes, likesRes, savedPostsRes] = await Promise.all([
+    postsQuery,
+    supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
+    supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
   ]);
 
-  if (layer1Res.error) { res.status(500).json({ success: false, error: layer1Res.error.message }); return; }
-  if (layer2Res.error) { res.status(500).json({ success: false, error: layer2Res.error.message }); return; }
+  if (postsRes.error) { res.status(500).json({ success: false, error: postsRes.error.message }); return; }
 
-  const layer1 = (layer1Res.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
-  const layer2Candidates = (layer2Res.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
-
-  // Relationship signal: how many posts per author this user has liked
-  const allLikedPostIds = new Set((likesRes.data ?? []).map((r: any) => r.post_id));
-  const authorLikeCounts = new Map<string, number>();
-  for (const p of [...layer1, ...layer2Candidates]) {
-    if (allLikedPostIds.has(p.id)) {
-      authorLikeCounts.set(p.user_id, (authorLikeCounts.get(p.user_id) ?? 0) + 1);
-    }
-  }
-
-  // Save counts per Layer 2 post (saves × 3 in engagement formula)
-  const layer2Ids = layer2Candidates.map((p: any) => p.id);
-  const saveCountMap = new Map<string, number>();
-  if (layer2Ids.length > 0) {
-    const { data: savesData } = await supabaseAdmin
-      .from("saved_posts").select("post_id").in("post_id", layer2Ids);
-    for (const r of savesData ?? []) {
-      saveCountMap.set(r.post_id, (saveCountMap.get(r.post_id) ?? 0) + 1);
-    }
-  }
-
-  const seenPostIds = new Set<string>((seenRes.data ?? []).map((r: any) => r.post_id));
-
-  // Rank Layer 2: engagement + relationship - seen penalty
-  const layer2Ranked = layer2Candidates
-    .map((p: any) => {
-      const saves = saveCountMap.get(p.id) ?? 0;
-      const engagement = (p.likes ?? 0) + (p.comment_count ?? 0) * 2 + saves * 3;
-      const engagementScore = Math.log(1 + engagement) * ENGAGEMENT_WEIGHT;
-      const interactionCount = Math.min(authorLikeCounts.get(p.user_id) ?? 0, 10);
-      const relationshipScore = interactionCount * RELATIONSHIP_WEIGHT;
-      const seenPenalty = seenPostIds.has(p.id) ? SEEN_PENALTY : 0;
-      return { ...p, _score: engagementScore + relationshipScore - seenPenalty };
-    })
-    .sort((a: any, b: any) => b._score - a._score)
-    .map(({ _score, ...p }: any) => p);
-
-  // Combine: Layer 1 (chrono) then Layer 2 (ranked), take PAGE_SIZE
-  const combined = [...layer1, ...layer2Ranked];
-  const page = combined.slice(0, PAGE_SIZE);
-  const hasMore = combined.length > PAGE_SIZE;
-
-  // nextCursor = min(created_at) in page so load-more never skips posts
-  const nextCursor = page.length > 0
-    ? page.reduce((min: string, p: any) => p.created_at < min ? p.created_at : min, page[0].created_at)
-    : null;
+  const posts = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
+  const hasMore = posts.length > PAGE_SIZE;
+  const page = posts.slice(0, PAGE_SIZE);
 
   const pageIds = new Set(page.map((p: any) => p.id));
   const likedSet = new Set((likesRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
   const savedSet = new Set((savedPostsRes.data ?? []).filter((r: any) => pageIds.has(r.post_id)).map((r: any) => r.post_id));
 
-  res.setHeader("Cache-Control", "no-store");
-  res.json({
-    success: true,
-    data: {
-      posts: page.map((p: any) => ({ ...p, isLiked: likedSet.has(p.id), isSaved: savedSet.has(p.id), isOwn: p.user_id === userId })),
-      collabs: [],
-      hasMore,
-      nextCursor,
-    },
-  });
-}
-
-// ── Record feed impressions ───────────────────────────────────────────────────
-
-export async function recordImpressions(req: AuthRequest, res: Response): Promise<void> {
-  const userId = req.user.id;
-  const { postIds } = req.body as { postIds?: string[] };
-
-  if (!Array.isArray(postIds) || postIds.length === 0) {
-    res.json({ success: true, data: null });
-    return;
-  }
-
-  const rows = postIds.slice(0, 60).map(post_id => ({
-    user_id: userId,
-    post_id,
-    shown_at: new Date().toISOString(),
+  const enrichedPosts = page.map((p: any) => ({
+    ...p,
+    isLiked: likedSet.has(p.id),
+    isSaved: savedSet.has(p.id),
+    isOwn: p.user_id === userId,
   }));
 
-  supabaseAdmin
-    .from("feed_impressions")
-    .upsert(rows, { onConflict: "user_id,post_id" })
-    .then(() => {}, () => {});
-
-  res.json({ success: true, data: null });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ success: true, data: { posts: enrichedPosts, collabs: [], hasMore } });
 }
 
 // ── Discover ─────────────────────────────────────────────────────────────────
