@@ -43,7 +43,7 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   // ── Step 1: Exact match by stable localStorage UUID ────────────────────────
   const { data: exact } = await supabaseAdmin
     .from("user_devices")
-    .select("id")
+    .select("id, last_seen")
     .eq("user_id", userId)
     .eq("device_hash", deviceId)
     .maybeSingle();
@@ -51,20 +51,26 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   let deviceDbId: string | null = null;
   let isNewDevice = false;
 
+  // For a known device seen within the last hour, just update last_seen and return.
+  // Skips history row, notification, and security alert — prevents notification spam
+  // when the user opens new tabs or reloads the page.
+  const RESEEN_GRACE_MS = 60 * 60 * 1000; // 1 hour
   if (exact) {
-    deviceDbId = exact.id;
-    // Core: always update last_seen; also reset signed_out if they're logging back in
-    await supabaseAdmin
-      .from("user_devices")
-      .update({ last_seen: now, browser, os, device_type: deviceType })
-      .eq("id", exact.id);
-    // Extended: device_name, last_ip_address — fire-and-forget (migration-054 columns)
+    const lastSeenMs = exact.last_seen ? new Date(exact.last_seen).getTime() : 0;
+    const recentlySeen = Date.now() - lastSeenMs < RESEEN_GRACE_MS;
+
     supabaseAdmin
       .from("user_devices")
-      .update({ device_name: primaryLabel, last_ip_address: ip })
+      .update({ last_seen: now, browser, os, device_type: deviceType, device_name: primaryLabel, last_ip_address: ip })
       .eq("id", exact.id)
       .then(() => {}, () => {});
 
+    if (recentlySeen) {
+      res.json({ success: true, data: { deviceHash: deviceId } });
+      return;
+    }
+
+    deviceDbId = exact.id;
   } else {
     // ── Step 2: New device — always insert a fresh row ────────────────────────
     // No soft-matching: it caused cross-user contamination when two people shared
