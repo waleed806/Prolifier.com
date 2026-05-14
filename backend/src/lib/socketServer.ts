@@ -357,6 +357,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         .single();
 
       if (error || !row) {
+        console.error("[dm:send] Supabase insert failed:", JSON.stringify(error));
         socket.emit("error", `Failed to send message: ${error?.message ?? error?.code ?? "unknown"}`);
         return;
       }
