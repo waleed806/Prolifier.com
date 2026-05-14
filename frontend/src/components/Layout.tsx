@@ -235,7 +235,12 @@ export default function Layout({ children }: { children: ReactNode }) {
             sessionClearedRef.current.delete("/messages");
             setMsgCount(c => c + 1);
           }
-        } else if (t !== "match") {
+        } else if (t === "match") {
+          if (!window.location.pathname.startsWith("/match")) {
+            sessionClearedRef.current.delete("/match");
+            setMatchCount(c => c + 1);
+          }
+        } else {
           if (!window.location.pathname.startsWith("/notifications")) {
             sessionClearedRef.current.delete("/notifications");
             setNotifCount(c => c + 1);
