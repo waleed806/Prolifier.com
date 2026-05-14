@@ -357,7 +357,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         .single();
 
       if (error || !row) {
-        socket.emit("error", "Failed to send message");
+        socket.emit("error", `Failed to send message: ${error?.message ?? error?.code ?? "unknown"}`);
         return;
       }
 
