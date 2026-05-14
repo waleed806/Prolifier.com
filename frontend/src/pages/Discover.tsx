@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Search, MapPin, UserPlus, Check, X, UserCheck, ShieldOff } from "lucide-react";
+import { Search, MapPin, UserPlus, Check, X, UserCheck, ShieldOff, MessageCircle } from "lucide-react";
 import Layout from "@/components/Layout";
 import { toast } from "@/hooks/use-toast";
 import { useUser } from "@/context/UserContext";
@@ -546,9 +546,10 @@ export default function Discover() {
                               size="sm"
                               variant="outline"
                               className="flex-1 gap-1.5 text-xs h-9"
-                              onClick={() => navigate(`/profile/${p.id}`)}
+                              onClick={() => navigate(`/messages?with=${p.id}`)}
                             >
-                              View Profile
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              Message
                             </Button>
                             <Button
                               size="sm"

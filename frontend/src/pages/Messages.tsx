@@ -1290,7 +1290,7 @@ export default function Messages() {
   // ── Timestamp + tick row ──────────────────────────────────────────────────
   const Meta = ({ m, isMe }: { m: Message; isMe: boolean }) => (
     <div style={{ display:"flex", alignItems:"center", justifyContent:"flex-end", gap:3,
-      padding:"2px 10px 6px", fontSize:11, color: isMe ? "rgba(255,255,255,.65)" : "rgba(0,0,0,.4)", whiteSpace:"nowrap" }}>
+      padding:"2px 10px 6px", fontSize:11, color: isMe ? "rgba(255,255,255,.65)" : "hsl(var(--muted-foreground))", whiteSpace:"nowrap" }}>
       {m.edited && <span style={{ fontStyle:"italic", opacity:.8 }}>edited ·</span>}
       <span>{fmtTime(m.created_at)}</span>
       {isMe && (m.read
@@ -1318,7 +1318,7 @@ export default function Messages() {
     const SENT_BG  = "hsl(var(--primary))";
     const RECV_BG  = "hsl(var(--muted))";
     const bgColor  = isMe ? SENT_BG : RECV_BG;
-    const textColor = isMe ? "hsl(var(--primary-foreground))" : "hsl(var(--foreground))";
+    const textColor = isMe ? "white" : "hsl(var(--foreground))";
 
     // Uniform rounded corners — no tail, no directional pointer
     const radius = "18px";
