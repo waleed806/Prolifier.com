@@ -460,7 +460,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
         if (cached) {
           setUser(cached);
           setLoading(false);
-          syncProfile(userId, email, metadata);
+          setProfileSyncing(true);
+          syncProfile(userId, email, metadata).finally(() => setProfileSyncing(false));
         } else {
           setLoading(true);
           await syncProfile(userId, email, metadata);
