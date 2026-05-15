@@ -23,7 +23,8 @@ jobs:
           script: |
             set -e
             cd ${{ secrets.EC2_PATH }}
-            git pull origin main
+            git fetch origin main
+            git reset --hard origin/main
             npm install --production=false
             npm run build
             # Recreate .env from GitHub secrets on every deploy
