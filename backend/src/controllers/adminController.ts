@@ -403,7 +403,7 @@ export async function getUserDetail(req: AuthRequest, res: Response): Promise<vo
   if (profileErr || !profile) { res.status(404).json({ success: false, error: "User not found" }); return; }
 
   const [postsRes, reportsRes, connectionsRes, actionsRes, loginRes] = await Promise.all([
-    supabaseAdmin.from("posts").select("*", { count: "exact", head: true }).eq("user_id", id).is("deleted_at", null),
+    supabaseAdmin.from("posts").select("*", { count: "exact", head: true }).eq("user_id", id),
     supabaseAdmin.from("reports").select("id, reason, status, created_at").eq("target_id", id).order("created_at", { ascending: false }).limit(15),
     supabaseAdmin.from("connections").select("*", { count: "exact", head: true }).or(`requester_id.eq.${id},receiver_id.eq.${id}`).eq("status", "accepted"),
     supabaseAdmin.from("admin_actions").select("id, action, reason, created_at, admin:admin_id(name)").eq("target_id", id).order("created_at", { ascending: false }).limit(25),

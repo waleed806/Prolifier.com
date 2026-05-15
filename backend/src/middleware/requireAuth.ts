@@ -68,8 +68,9 @@ function getCachedProfile(userId: string): CachedProfile | null {
 }
 
 function setCachedProfile(userId: string, role: string, accountStatus: string): void {
-  // Use the shorter TTL when account is banned so unban is also reflected quickly
-  const ttl = accountStatus === "banned" ? BAN_CACHE_TTL_MS : ROLE_CACHE_TTL_MS;
+  // Use the shorter TTL when account is banned or suspended so status changes propagate quickly
+  const restricted = accountStatus === "banned" || accountStatus === "suspended";
+  const ttl = restricted ? BAN_CACHE_TTL_MS : ROLE_CACHE_TTL_MS;
   profileCache.set(userId, { role, accountStatus, expiresAt: Date.now() + ttl });
   // Prevent unbounded growth — evict expired entries if cache exceeds 10k
   if (profileCache.size > 10_000) {
@@ -153,8 +154,12 @@ export async function requireAuth(
     cached = { role, accountStatus, expiresAt: 0 };
   }
 
-  // Reject banned accounts at the API boundary
+  // Reject banned or suspended accounts at the API boundary
   if (cached.accountStatus === "banned") {
+    res.status(403).json({ success: false, error: "Your account has been banned." });
+    return;
+  }
+  if (cached.accountStatus === "suspended") {
     res.status(403).json({ success: false, error: "Your account has been suspended." });
     return;
   }

@@ -243,7 +243,7 @@ function UserDetailSheet({
           </div>
         ) : detail ? (
           <Tabs defaultValue="overview" className="flex-1 flex flex-col min-h-0">
-            <TabsList className="mx-5 mt-4 mb-0 grid grid-cols-3 h-8">
+            <TabsList className="mx-5 mt-4 mb-0 grid grid-cols-3">
               <TabsTrigger value="overview"   className="text-xs">Overview</TabsTrigger>
               <TabsTrigger value="moderation" className="text-xs">Moderation</TabsTrigger>
               <TabsTrigger value="security"   className="text-xs">Security</TabsTrigger>
@@ -469,9 +469,9 @@ export default function AdminUsers() {
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
 
-  // Auto-refresh every 30s
+  // Auto-refresh every 5s
   useEffect(() => {
-    const id = setInterval(fetchUsers, 30_000);
+    const id = setInterval(fetchUsers, 5_000);
     return () => clearInterval(id);
   }, [fetchUsers]);
 
