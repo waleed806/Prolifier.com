@@ -31,6 +31,7 @@ export type CurrentUser = {
   roles: string[];
   role: string;
   accountStatus: string;
+  suspendedUntil: string | null;
   github: string;
   website: string;
   twitter: string;
@@ -60,6 +61,7 @@ const DEFAULT_USER: CurrentUser = {
   roles: [],
   role: "user",
   accountStatus: "active",
+  suspendedUntil: null,
   github: "",
   website: "",
   twitter: "",
@@ -163,6 +165,7 @@ function profileFromRow(userId: string, email: string, row: any): CurrentUser {
     roles: row.roles || [],
     role: row.role || "user",
     accountStatus: row.account_status || "active",
+    suspendedUntil: row.suspended_until || null,
     github: row.github || "",
     website: row.website || "",
     twitter: row.twitter || "",
@@ -547,7 +550,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         if (row.account_status === "banned") {
           setUser(prev => ({ ...prev, accountStatus: "banned" }));
         } else if (row.account_status === "suspended") {
-          setUser(prev => ({ ...prev, accountStatus: "suspended", suspendedUntil: row.suspended_until ?? null, suspensionReason: row.suspension_reason ?? null }));
+          setUser(prev => ({ ...prev, accountStatus: "suspended", suspendedUntil: row.suspended_until ?? null }));
         }
         // Also pick up role changes (verified tick without refresh)
         if (row.role && row.role !== user.role) {

@@ -95,24 +95,16 @@ const SuspendedScreen = () => {
           {isBanned ? "Account Banned" : "Account Suspended"}
         </h1>
 
-        {isBanned ? (
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            Your account has been permanently banned from Prolifier.
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          {isBanned
+            ? "Violation of community guidelines."
+            : "Due to violation of community guidelines."}
+        </p>
+
+        {!isBanned && until && !expired && (
+          <p className="text-sm font-medium text-destructive">
+            Until {until.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}
           </p>
-        ) : (
-          <>
-            {until && !expired && (
-              <p className="text-sm font-medium text-destructive">
-                Until {until.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-              </p>
-            )}
-            {user.suspensionReason && (
-              <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-left">
-                <p className="text-xs font-medium text-muted-foreground mb-0.5">Reason</p>
-                <p className="text-sm text-foreground">{user.suspensionReason}</p>
-              </div>
-            )}
-          </>
         )}
 
         <p className="text-sm text-muted-foreground">
@@ -140,8 +132,8 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
 }
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { session, loading, user, profileComplete } = useUser();
-  if (loading || (session && !user.id)) return <PageLoader />;
+  const { session, loading, profileSyncing, user, profileComplete } = useUser();
+  if (loading || profileSyncing || (session && !user.id)) return <PageLoader />;
   if (!session) return <Navigate to="/" replace />;
   if (user.deletedAt) return <Navigate to="/recover" replace />;
   if (user.accountStatus === "banned" || user.accountStatus === "suspended") return <SuspendedScreen />;
