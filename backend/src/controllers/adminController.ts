@@ -305,24 +305,14 @@ export async function resolveReport(req: AuthRequest, res: Response): Promise<vo
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function toAvatarUrl(avatar: string | null): string | null {
-  if (!avatar) return null;
-  if (avatar.startsWith("http")) return avatar;
-  // Only treat as a storage path if it looks like a file path, not a short initial/emoji
-  if (avatar.includes("/") || /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(avatar)) {
-    const base = process.env.SUPABASE_URL ?? "";
-    return `${base}/storage/v1/object/public/avatars/${avatar}`;
-  }
-  return null;
-}
 
 function buildUsersQuery(
   search: string, status: string, offset: number, limit: number,
   fullSelect: boolean,
 ) {
   const cols = fullSelect
-    ? "id, name, avatar, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at, deleted_at"
-    : "id, name, avatar, color, role, account_status, last_active, profile_complete, created_at, deleted_at";
+    ? "id, name, avatar, avatar_url, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at, deleted_at"
+    : "id, name, avatar, avatar_url, color, role, account_status, last_active, profile_complete, created_at, deleted_at";
 
   let q = supabaseAdmin
     .from("profiles")
@@ -377,7 +367,7 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
 
   const items = (data || []).map((u: any) => ({
     ...u,
-    avatar_url:      toAvatarUrl(u.avatar),
+    avatar_url:      u.avatar_url ?? null,
     suspended_until: u.suspended_until ?? null,
     messaging_muted: u.messaging_muted ?? false,
     postsCount:      postCounts[u.id]   || 0,
@@ -394,7 +384,7 @@ export async function getUserDetail(req: AuthRequest, res: Response): Promise<vo
 
   let profileResult = await supabaseAdmin
     .from("profiles")
-    .select("id, name, avatar, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at")
+    .select("id, name, avatar, avatar_url, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at")
     .eq("id", id)
     .single();
 
@@ -402,13 +392,13 @@ export async function getUserDetail(req: AuthRequest, res: Response): Promise<vo
   if (profileResult.error?.code === "42703") {
     profileResult = await supabaseAdmin
       .from("profiles")
-      .select("id, name, avatar, color, role, account_status, last_active, profile_complete, created_at")
+      .select("id, name, avatar, avatar_url, color, role, account_status, last_active, profile_complete, created_at")
       .eq("id", id)
       .single();
   }
 
   const { data: profileRaw, error: profileErr } = profileResult;
-  const profile = profileRaw ? { ...profileRaw, suspended_until: profileRaw.suspended_until ?? null, messaging_muted: profileRaw.messaging_muted ?? false } : null;
+  const profile = profileRaw ? { ...profileRaw, avatar_url: profileRaw.avatar_url ?? null, suspended_until: profileRaw.suspended_until ?? null, messaging_muted: profileRaw.messaging_muted ?? false } : null;
 
   if (profileErr || !profile) { res.status(404).json({ success: false, error: "User not found" }); return; }
 
@@ -424,7 +414,6 @@ export async function getUserDetail(req: AuthRequest, res: Response): Promise<vo
     success: true,
     data: {
       ...profile,
-      avatar_url:       toAvatarUrl(profile.avatar),
       postsCount:       postsRes.count       ?? 0,
       connectionsCount: connectionsRes.count  ?? 0,
       recentReports:    reportsRes.data       ?? [],
