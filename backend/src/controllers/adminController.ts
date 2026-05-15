@@ -308,8 +308,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function toAvatarUrl(avatar: string | null): string | null {
   if (!avatar) return null;
   if (avatar.startsWith("http")) return avatar;
-  const base = process.env.SUPABASE_URL ?? "";
-  return `${base}/storage/v1/object/public/avatars/${avatar}`;
+  // Only treat as a storage path if it looks like a file path, not a short initial/emoji
+  if (avatar.includes("/") || /\.(jpg|jpeg|png|webp|gif|avif)$/i.test(avatar)) {
+    const base = process.env.SUPABASE_URL ?? "";
+    return `${base}/storage/v1/object/public/avatars/${avatar}`;
+  }
+  return null;
 }
 
 function buildUsersQuery(
