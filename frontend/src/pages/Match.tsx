@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Users, ChevronLeft,
+  Users, ChevronLeft, ChevronRight,
   X, Check, Send, Shuffle, Settings2, MoreHorizontal,
 } from "lucide-react";
 import Layout from "@/components/Layout";
