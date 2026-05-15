@@ -82,7 +82,7 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
   const socketRef = useRef<AppSocket | null>(null);
   const connectedRef = useRef(false);
   const prevGroupRef = useRef<string | null>(null);
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState(() => !!(globalThis as any).__appSocket?.connected);
 
   // Always use latest callbacks without re-running effects
   const cbRef = useRef(options);

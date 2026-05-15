@@ -48,7 +48,9 @@ export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
 
   const socketRef = useRef<AppSocket | null>(null);
   const prevDmRef = useRef<string | null>(null);
-  const [connected, setConnected] = useState(false);
+  // Lazy init: read the singleton's current connected state so the first render
+  // is already correct and the banner never flickers on mount.
+  const [connected, setConnected] = useState(() => !!(globalThis as any).__appSocket?.connected);
 
   // Always use latest callbacks without re-running effects
   const cbRef = useRef(options);
