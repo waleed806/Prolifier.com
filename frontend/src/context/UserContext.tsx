@@ -78,6 +78,8 @@ interface UserContextValue {
   session: Session | null;
   authUser: User | null;
   loading: boolean;
+  /** True while a background DB sync is in-flight after a cache hit — AdminRoute waits on this */
+  profileSyncing: boolean;
   profileComplete: boolean;
   // NEW: shared block set — avoids re-fetching blocks on every page
   blockedIds: Set<string>;
@@ -92,6 +94,7 @@ const UserContext = createContext<UserContextValue>({
   session: null,
   authUser: null,
   loading: true,
+  profileSyncing: false,
   profileComplete: false,
   blockedIds: new Set(),
   updateUser: async () => {},
@@ -190,6 +193,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [session, setSession]   = useState<Session | null>(null);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [loading, setLoading]   = useState(true);
+  const [profileSyncing, setProfileSyncing] = useState(false);
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   const syncVersionRef = useRef(0);
 
@@ -378,7 +382,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
         logger.setUserId(userId);
         setUser(cached);
         setLoading(false);
-        syncProfile(userId, email, metadata);
+        // profileSyncing stays true until the DB returns the real role — AdminRoute waits on it
+        setProfileSyncing(true);
+        syncProfile(userId, email, metadata).finally(() => setProfileSyncing(false));
       } else {
         syncProfile(userId, email, metadata).finally(() => setLoading(false));
       }
@@ -694,13 +700,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
     session,
     authUser,
     loading,
+    profileSyncing,
     profileComplete: user.profileSetupDone,
     blockedIds,
     updateUser,
     completeProfileSetup,
     recoverAccount,
     signOut,
-  }), [user, session, authUser, loading, blockedIds, updateUser, completeProfileSetup, recoverAccount, signOut]);
+  }), [user, session, authUser, loading, profileSyncing, blockedIds, updateUser, completeProfileSetup, recoverAccount, signOut]);
 
   return (
     <UserContext.Provider value={contextValue}>

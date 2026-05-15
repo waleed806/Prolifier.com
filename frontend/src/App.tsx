@@ -98,8 +98,9 @@ const SuspendedScreen = () => {
 
 // Requires admin or moderator role — redirects others to /feed
 function AdminRoute({ children }: { children: React.ReactNode }) {
-  const { session, loading, user } = useUser();
-  if (loading || (session && !user.id)) return <PageLoader />;
+  const { session, loading, profileSyncing, user } = useUser();
+  // Wait for both the initial load AND the background DB sync (which sets the real role)
+  if (loading || profileSyncing || (session && !user.id)) return <PageLoader />;
   if (!session) return <Navigate to="/" replace />;
   if (!["admin", "moderator"].includes(user.role)) return <Navigate to="/feed" replace />;
   return <>{children}</>;
