@@ -300,46 +300,163 @@ export async function resolveReport(req: AuthRequest, res: Response): Promise<vo
 
 // ── User list ─────────────────────────────────────────────────────────────────
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
-  const search = ((req.query.search as string) || "").slice(0, 100);
-  const page = Math.max(1, parseInt((req.query.page as string) || "1"));
-  const limit = 25;
-  const offset = (page - 1) * limit;
+  const search     = ((req.query.search as string) || "").slice(0, 100);
+  const status     = (req.query.status  as string) || "all";
+  const page       = Math.max(1, parseInt((req.query.page as string) || "1"));
+  const limit      = 25;
+  const offset     = (page - 1) * limit;
 
   let query = supabaseAdmin
     .from("profiles")
     .select(
-      "id, name, avatar, color, role, account_status, created_at, deleted_at",
+      "id, name, avatar, color, role, account_status, suspended_until, verified, messaging_muted, last_active, created_at, deleted_at",
       { count: "exact" }
     )
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
-  if (search) query = (query as any).ilike("name", `%${search}%`);
+  if (search) {
+    if (UUID_RE.test(search)) {
+      query = (query as any).eq("id", search);
+    } else {
+      query = (query as any).ilike("name", `%${search}%`);
+    }
+  }
+
+  if (status !== "all") query = (query as any).eq("account_status", status);
 
   const { data, error, count } = await query;
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  // Post counts + report counts in parallel
   const userIds = (data || []).map((u: any) => u.id);
   const [postsRes, reportsRes] = await Promise.all([
-    supabaseAdmin.from("posts").select("user_id").in("user_id", userIds).is("deleted_at", null),
-    supabaseAdmin.from("reports").select("target_id").in("target_id", userIds),
+    userIds.length ? supabaseAdmin.from("posts").select("user_id").in("user_id", userIds).is("deleted_at", null) : Promise.resolve({ data: [] }),
+    userIds.length ? supabaseAdmin.from("reports").select("target_id").in("target_id", userIds) : Promise.resolve({ data: [] }),
   ]);
 
   const postCounts: Record<string, number> = {};
   const reportCounts: Record<string, number> = {};
-  for (const p of postsRes.data || []) postCounts[p.user_id] = (postCounts[p.user_id] || 0) + 1;
-  for (const r of reportsRes.data || []) reportCounts[r.target_id] = (reportCounts[r.target_id] || 0) + 1;
+  for (const p of (postsRes as any).data || []) postCounts[p.user_id] = (postCounts[p.user_id] || 0) + 1;
+  for (const r of (reportsRes as any).data || []) reportCounts[r.target_id] = (reportCounts[r.target_id] || 0) + 1;
 
   const users = (data || []).map((u: any) => ({
     ...u,
-    suspended_until: null,
-    postsCount: postCounts[u.id] || 0,
+    postsCount:   postCounts[u.id]   || 0,
     reportsCount: reportCounts[u.id] || 0,
   }));
 
   res.json({ success: true, data: users, total: count });
+}
+
+// ── User detail ───────────────────────────────────────────────────────────────
+
+export async function getUserDetail(req: AuthRequest, res: Response): Promise<void> {
+  const { id } = req.params;
+
+  const { data: profile, error: profileErr } = await supabaseAdmin
+    .from("profiles")
+    .select("id, name, avatar, color, role, account_status, suspended_until, verified, messaging_muted, last_active, created_at")
+    .eq("id", id)
+    .single();
+
+  if (profileErr || !profile) { res.status(404).json({ success: false, error: "User not found" }); return; }
+
+  const [postsRes, reportsRes, connectionsRes, actionsRes, loginRes] = await Promise.all([
+    supabaseAdmin.from("posts").select("*", { count: "exact", head: true }).eq("user_id", id).is("deleted_at", null),
+    supabaseAdmin.from("reports").select("id, reason, status, created_at").eq("target_id", id).order("created_at", { ascending: false }).limit(15),
+    supabaseAdmin.from("connections").select("*", { count: "exact", head: true }).or(`requester_id.eq.${id},receiver_id.eq.${id}`).eq("status", "accepted"),
+    supabaseAdmin.from("admin_actions").select("id, action, reason, created_at, admin:admin_id(name)").eq("target_id", id).order("created_at", { ascending: false }).limit(25),
+    supabaseAdmin.from("login_history").select("id, ip_address, country, city, browser, os, device_type, created_at").eq("user_id", id).order("created_at", { ascending: false }).limit(10),
+  ]);
+
+  res.json({
+    success: true,
+    data: {
+      ...profile,
+      postsCount:       postsRes.count       ?? 0,
+      connectionsCount: connectionsRes.count  ?? 0,
+      recentReports:    reportsRes.data       ?? [],
+      adminActions:     actionsRes.data       ?? [],
+      loginHistory:     loginRes.data         ?? [],
+    },
+  });
+}
+
+// ── Force logout ──────────────────────────────────────────────────────────────
+
+export async function forceLogout(req: AuthRequest, res: Response): Promise<void> {
+  const { id } = req.params;
+
+  if (id === req.user.id) { res.status(400).json({ success: false, error: "Cannot force logout yourself" }); return; }
+
+  const { error } = await (supabaseAdmin.auth.admin as any).signOut(id, "global");
+  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  invalidateRoleCache(id);
+
+  await supabaseAdmin.from("admin_actions").insert({
+    admin_id: req.user.id, target_id: id, action: "force_logout",
+    reason: (req.body.reason as string | undefined) ?? null,
+  }).catch(() => {});
+
+  res.json({ success: true, data: null });
+}
+
+// ── Reset password ────────────────────────────────────────────────────────────
+
+export async function resetPassword(req: AuthRequest, res: Response): Promise<void> {
+  const { id } = req.params;
+
+  const { data: authData } = await supabaseAdmin.auth.admin.getUserById(id);
+  const email = authData?.user?.email;
+  if (!email) { res.status(404).json({ success: false, error: "User email not found" }); return; }
+
+  const { error } = await supabaseAdmin.auth.resetPasswordForEmail(email);
+  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  await supabaseAdmin.from("admin_actions").insert({
+    admin_id: req.user.id, target_id: id, action: "reset_password", reason: null,
+  }).catch(() => {});
+
+  res.json({ success: true, data: null });
+}
+
+// ── Toggle verification ───────────────────────────────────────────────────────
+
+export async function toggleVerification(req: AuthRequest, res: Response): Promise<void> {
+  const { id } = req.params;
+  const { verified } = req.body as { verified: boolean };
+
+  const { error } = await supabaseAdmin.from("profiles").update({ verified: !!verified }).eq("id", id);
+  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  await supabaseAdmin.from("admin_actions").insert({
+    admin_id: req.user.id, target_id: id,
+    action: verified ? "verified" : "unverified", reason: null,
+  }).catch(() => {});
+
+  res.json({ success: true, data: { verified: !!verified } });
+}
+
+// ── Toggle messaging mute ─────────────────────────────────────────────────────
+
+export async function toggleMessagingMute(req: AuthRequest, res: Response): Promise<void> {
+  const { id } = req.params;
+  const { muted } = req.body as { muted: boolean };
+
+  const { error } = await supabaseAdmin.from("profiles").update({ messaging_muted: !!muted }).eq("id", id);
+  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  await supabaseAdmin.from("admin_actions").insert({
+    admin_id: req.user.id, target_id: id,
+    action: muted ? "mute_messaging" : "unmute_messaging",
+    reason: (req.body.reason as string | undefined) ?? null,
+  }).catch(() => {});
+
+  res.json({ success: true, data: { messaging_muted: !!muted } });
 }
 
 // ── Dashboard stats ───────────────────────────────────────────────────────────

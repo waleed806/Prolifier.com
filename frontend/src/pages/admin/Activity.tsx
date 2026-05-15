@@ -26,9 +26,27 @@ function timeAgo(iso: string) {
 }
 
 const actionColors: Record<string, string> = {
-  banned:    "bg-red-500",
-  suspended: "bg-amber-500",
-  active:    "bg-emerald-500",
+  banned:          "bg-red-500",
+  suspended:       "bg-amber-500",
+  active:          "bg-emerald-500",
+  force_logout:    "bg-blue-500",
+  reset_password:  "bg-violet-500",
+  verified:        "bg-primary",
+  unverified:      "bg-muted-foreground",
+  mute_messaging:  "bg-yellow-500",
+  unmute_messaging:"bg-emerald-400",
+};
+
+const actionLabels: Record<string, string> = {
+  banned:          "banned",
+  suspended:       "suspended",
+  active:          "reactivated",
+  force_logout:    "force logged out",
+  reset_password:  "sent password reset to",
+  verified:        "verified",
+  unverified:      "removed verification from",
+  mute_messaging:  "muted messaging for",
+  unmute_messaging:"unmuted messaging for",
 };
 
 export default function AdminActivity() {
@@ -75,7 +93,7 @@ export default function AdminActivity() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm">
                         <span className="font-medium">{log.admin?.name ?? "Admin"}</span>{" "}
-                        <span className="text-muted-foreground capitalize">{log.action}</span>{" "}
+                        <span className="text-muted-foreground">{actionLabels[log.action] ?? log.action}</span>{" "}
                         <span className="font-medium">{log.target?.name ?? "unknown user"}</span>
                       </p>
                       {log.reason && <p className="text-xs text-muted-foreground truncate">{log.reason}</p>}
