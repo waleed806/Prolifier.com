@@ -306,13 +306,13 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
   const search     = ((req.query.search as string) || "").slice(0, 100);
   const status     = (req.query.status  as string) || "all";
   const page       = Math.max(1, parseInt((req.query.page as string) || "1"));
-  const limit      = 25;
+  const limit      = 15;
   const offset     = (page - 1) * limit;
 
   let query = supabaseAdmin
     .from("profiles")
     .select(
-      "id, name, avatar, color, role, account_status, suspended_until, verified, messaging_muted, last_active, created_at, deleted_at",
+      "id, name, avatar, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at, deleted_at",
       { count: "exact" }
     )
     .order("created_at", { ascending: false })
@@ -342,13 +342,13 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
   for (const p of (postsRes as any).data || []) postCounts[p.user_id] = (postCounts[p.user_id] || 0) + 1;
   for (const r of (reportsRes as any).data || []) reportCounts[r.target_id] = (reportCounts[r.target_id] || 0) + 1;
 
-  const users = (data || []).map((u: any) => ({
+  const items = (data || []).map((u: any) => ({
     ...u,
     postsCount:   postCounts[u.id]   || 0,
     reportsCount: reportCounts[u.id] || 0,
   }));
 
-  res.json({ success: true, data: users, total: count });
+  res.json({ success: true, data: { items, total: count ?? 0 } });
 }
 
 // ── User detail ───────────────────────────────────────────────────────────────
@@ -358,7 +358,7 @@ export async function getUserDetail(req: AuthRequest, res: Response): Promise<vo
 
   const { data: profile, error: profileErr } = await supabaseAdmin
     .from("profiles")
-    .select("id, name, avatar, color, role, account_status, suspended_until, verified, messaging_muted, last_active, created_at")
+    .select("id, name, avatar, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at")
     .eq("id", id)
     .single();
 
@@ -422,23 +422,6 @@ export async function resetPassword(req: AuthRequest, res: Response): Promise<vo
   }).catch(() => {});
 
   res.json({ success: true, data: null });
-}
-
-// ── Toggle verification ───────────────────────────────────────────────────────
-
-export async function toggleVerification(req: AuthRequest, res: Response): Promise<void> {
-  const { id } = req.params;
-  const { verified } = req.body as { verified: boolean };
-
-  const { error } = await supabaseAdmin.from("profiles").update({ verified: !!verified }).eq("id", id);
-  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
-
-  await supabaseAdmin.from("admin_actions").insert({
-    admin_id: req.user.id, target_id: id,
-    action: verified ? "verified" : "unverified", reason: null,
-  }).catch(() => {});
-
-  res.json({ success: true, data: { verified: !!verified } });
 }
 
 // ── Toggle messaging mute ─────────────────────────────────────────────────────
@@ -557,7 +540,7 @@ export async function getActivity(req: AuthRequest, res: Response): Promise<void
     .range(offset, offset + limit - 1);
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
-  res.json({ success: true, data, total: count });
+  res.json({ success: true, data: { items: data ?? [], total: count ?? 0 } });
 }
 
 // ── Notices CRUD ──────────────────────────────────────────────────────────────

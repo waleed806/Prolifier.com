@@ -1,5 +1,5 @@
 -- Migration 063 — User moderation fields
--- Adds verified, messaging_muted, suspended_until to profiles
+-- Adds messaging_muted, suspended_until to profiles
 -- Fixes account_status constraint to allow 'suspended'
 
 -- Fix constraint to allow 'suspended' status
@@ -12,10 +12,8 @@ ALTER TABLE public.profiles
 
 -- New columns
 ALTER TABLE public.profiles
-  ADD COLUMN IF NOT EXISTS verified          boolean     NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS messaging_muted   boolean     NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS suspended_until   timestamptz;
+  ADD COLUMN IF NOT EXISTS messaging_muted boolean     NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS suspended_until timestamptz;
 
--- Indexes for admin queries
+-- Index for admin queries
 CREATE INDEX IF NOT EXISTS profiles_account_status_idx ON public.profiles (account_status);
-CREATE INDEX IF NOT EXISTS profiles_verified_idx        ON public.profiles (verified);

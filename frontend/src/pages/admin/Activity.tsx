@@ -60,7 +60,7 @@ export default function AdminActivity() {
     setLoading(true);
     try {
       const res = await apiGet<any>(`/api/admin/activity?page=${page}`);
-      setLogs(res.data ?? res);
+      setLogs(res.items ?? res.data ?? res);
       setTotal(res.total ?? 0);
     } catch (e: any) {
       toast({ title: "Failed to load activity", description: e.message, variant: "destructive" });
