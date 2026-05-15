@@ -196,10 +196,12 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const [profileSyncing, setProfileSyncing] = useState(false);
   const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   const syncVersionRef = useRef(0);
+  // Set to userId after the first successful DB-confirmed profile fetch.
+  // Lets the SIGNED_IN re-fire guard skip resetting an already-confirmed user.
+  const profileConfirmedForRef = useRef<string>("");
 
   const syncProfile = async (userId: string, email: string, metadata?: Record<string, any>) => {
     const thisVersion = ++syncVersionRef.current;
-    // console.log(`[UserContext] syncProfile start uid=${userId} v=${thisVersion}`);
 
     // Guarantees user.id is always populated so "session && !user.id" never blocks the UI.
     // Called on any error path where we exit without processing a DB row.
@@ -210,6 +212,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
       });
     };
 
+    let syncSucceeded = false;
+
     try {
       const { data: row, error: rowError } = await (supabase as any)
         .from("profiles")
@@ -219,6 +223,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
       if (thisVersion !== syncVersionRef.current) {
         // A newer syncProfile call is in-flight and will handle state — bail silently.
+        // Do NOT clear profileSyncing here; the winning call's finally block does it.
         console.log(`[UserContext] syncProfile stale v=${thisVersion}, ignoring`);
         return;
       }
@@ -264,6 +269,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         // Write to cache so the next new tab doesn't cold-start from scratch
         writeCache(minimalUser);
         setUser(minimalUser);
+        syncSucceeded = true;
         return;
       }
 
@@ -275,6 +281,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         writeCache(next);
         return next;
       });
+      syncSucceeded = true;
 
       // Touch last_active on every session load (fire-and-forget)
       (supabase.from("profiles") as any)
@@ -294,7 +301,15 @@ export function UserProvider({ children }: { children: ReactNode }) {
       }
     } catch (err: unknown) {
       console.error(`[UserContext] syncProfile unexpected error:`, (err as any)?.message ?? err);
-      ensureMinimalUser();
+      if (thisVersion === syncVersionRef.current) ensureMinimalUser();
+    } finally {
+      // Only the winning (latest) call clears profileSyncing and marks confirmation.
+      // Stale calls bail early and must NOT clear it — otherwise they'd unblock
+      // AdminRoute before the winning call has set the real role.
+      if (thisVersion === syncVersionRef.current) {
+        if (syncSucceeded) profileConfirmedForRef.current = userId;
+        setProfileSyncing(false);
+      }
     }
   };
 
@@ -382,9 +397,10 @@ export function UserProvider({ children }: { children: ReactNode }) {
         logger.setUserId(userId);
         setUser(cached);
         setLoading(false);
-        // profileSyncing stays true until the DB returns the real role — AdminRoute waits on it
+        // profileSyncing stays true until the DB returns the real role — AdminRoute waits on it.
+        // syncProfile's finally block clears it once the winning call completes.
         setProfileSyncing(true);
-        syncProfile(userId, email, metadata).finally(() => setProfileSyncing(false));
+        syncProfile(userId, email, metadata);
       } else {
         syncProfile(userId, email, metadata).finally(() => setLoading(false));
       }
@@ -401,6 +417,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
           setUser(DEFAULT_USER);
           setBlockedIds(new Set());
           setLoading(false);
+          profileConfirmedForRef.current = "";
           return;
         }
 
@@ -453,15 +470,25 @@ export function UserProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        // SIGNED_IN: show cache instantly, always re-validate from DB
+        // SIGNED_IN: show cache instantly, always re-validate from DB.
+        // Guard: if this event fires AFTER we already have a DB-confirmed user for this
+        // userId (e.g. Supabase re-fires SIGNED_IN on token validation 1-2s after load),
+        // skip resetting user state with the role-stripped cache — that's the flicker.
+        const alreadyConfirmed = profileConfirmedForRef.current === userId;
         const cached = readCache(userId);
         setBlockedIds(loadBlockedIdsFromStorage(userId));
 
-        if (cached) {
+        if (alreadyConfirmed) {
+          // User already loaded from DB — just refresh silently in the background.
+          // Don't reset user (avoids wiping real role with cache-forced "user"),
+          // don't set profileSyncing (avoids AdminRoute showing a PageLoader flash).
+          setLoading(false);
+          syncProfile(userId, email, metadata);
+        } else if (cached) {
           setUser(cached);
           setLoading(false);
           setProfileSyncing(true);
-          syncProfile(userId, email, metadata).finally(() => setProfileSyncing(false));
+          syncProfile(userId, email, metadata);
         } else {
           setLoading(true);
           await syncProfile(userId, email, metadata);
@@ -689,6 +716,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     if (authUser) localStorage.removeItem(cacheKey(authUser.id));
     sessionStorage.removeItem("prolifier_login_tracked");
+    profileConfirmedForRef.current = "";
     await supabase.auth.signOut();
     setUser(DEFAULT_USER);
     setSession(null);

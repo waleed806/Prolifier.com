@@ -1,6 +1,8 @@
 import { Server as HttpServer } from "http";
 import { Server as SocketServer } from "socket.io";
+import { createAdapter } from "@socket.io/redis-adapter";
 import { supabaseAdmin } from "./supabase";
+import { getRedis } from "./redis";
 import * as presence from "./presenceStore";
 import type {
   ClientToServerEvents,
@@ -29,13 +31,18 @@ type AppSocket = import("socket.io").Socket<
 >;
 
 // ── Idempotency cache ─────────────────────────────────────────────────────────
-// Prevents duplicate DB inserts when a client retries a send.
-// Key = clientId (UUID), Value = persisted message id.
-// Bounded to last 10 000 entries; entries expire after 10 minutes.
+// Primary: Redis SET dedup:{clientId} EX 600 (shared across instances).
+// Fallback: in-memory Map (single-instance, 10 min TTL, 10 k entry cap).
 const seen = new Map<string, { msgId: string; expiresAt: number }>();
 const DEDUP_TTL = 10 * 60 * 1000;
+const DEDUP_TTL_SECONDS = 600;
 
-function markSeen(clientId: string, msgId: string) {
+async function markSeen(clientId: string, msgId: string): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.setex(`dedup:${clientId}`, DEDUP_TTL_SECONDS, msgId);
+    return;
+  }
   seen.set(clientId, { msgId, expiresAt: Date.now() + DEDUP_TTL });
   if (seen.size > 10_000) {
     const now = Date.now();
@@ -46,7 +53,11 @@ function markSeen(clientId: string, msgId: string) {
   }
 }
 
-function alreadySeen(clientId: string): string | null {
+async function alreadySeen(clientId: string): Promise<string | null> {
+  const redis = getRedis();
+  if (redis) {
+    return redis.get(`dedup:${clientId}`);
+  }
   const entry = seen.get(clientId);
   if (!entry) return null;
   if (Date.now() > entry.expiresAt) { seen.delete(clientId); return null; }
@@ -80,8 +91,6 @@ async function authenticate(socket: AppSocket, next: (err?: Error) => void) {
 }
 
 // ── Helper — broadcast message:updated from Supabase Realtime fallback ────────
-// Called externally when Supabase fires a CDC event that bypasses Socket.IO
-// (e.g. admin direct DB edits). Keeps all clients consistent.
 let _io: SocketServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData> | null = null;
 
 export function broadcastFromDb(groupId: string, event: keyof ServerToClientEvents, payload: any) {
@@ -109,7 +118,6 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         },
         credentials: true,
       },
-      // Prefer WebSocket, fall back to polling only when WS is unavailable
       transports: ["websocket", "polling"],
       pingInterval: 25_000,
       pingTimeout: 20_000,
@@ -118,29 +126,37 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
   _io = io;
 
-  // ── Auth middleware applies to every connection
+  // Attach Redis adapter when REDIS_URL is configured so multiple Node instances
+  // share rooms and events. Falls back to the default in-memory adapter silently.
+  const redisClient = getRedis();
+  if (redisClient) {
+    const pubClient = redisClient;
+    const subClient = redisClient.duplicate();
+    io.adapter(createAdapter(pubClient, subClient));
+    console.log("[Socket.IO] Redis adapter enabled");
+  }
+
+  // Auth middleware applies to every connection
   io.use((socket, next) => authenticate(socket as AppSocket, next));
 
   io.on("connection", (rawSocket) => {
     const socket = rawSocket as AppSocket;
     const { userId, name, color, avatarUrl, role } = socket.data;
 
-    // Auto-join personal room so server can push user-specific events (login alerts etc.)
+    // Auto-join personal room so server can push user-specific events
     socket.join(`user:${userId}`);
 
     // ── group:join ─────────────────────────────────────────────────────────
-    socket.on("group:join", (groupId) => {
+    socket.on("group:join", async (groupId) => {
       socket.join(`group:${groupId}`);
       const user: PresenceUser = { userId, name, color, avatarUrl, role: role ?? null } as any;
-      presence.userJoined(groupId, user);
+      await presence.userJoined(groupId, user);
 
-      // Send the new user the current presence snapshot
       socket.emit("presence:snapshot", {
         groupId,
-        users: presence.getGroupPresence(groupId),
+        users: await presence.getGroupPresence(groupId),
       });
 
-      // Broadcast the join to everyone else in the room
       socket.to(`group:${groupId}`).emit("presence:update", {
         groupId,
         user,
@@ -149,9 +165,9 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
     });
 
     // ── group:leave ────────────────────────────────────────────────────────
-    socket.on("group:leave", (groupId) => {
+    socket.on("group:leave", async (groupId) => {
       socket.leave(`group:${groupId}`);
-      presence.userLeft(groupId, userId);
+      await presence.userLeft(groupId, userId);
       io.to(`group:${groupId}`).emit("presence:update", {
         groupId,
         user: { userId, name, color, avatarUrl, role: role ?? null } as any,
@@ -163,20 +179,18 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
     socket.on("message:send", async (payload: MessageSendPayload) => {
       const { clientId, groupId, text, mediaUrl, mediaType, mediaUrls, replyToId, mediaWidth, mediaHeight } = payload;
 
-      // Guard: must be in the room (joined the group)
       if (!socket.rooms.has(`group:${groupId}`)) {
         socket.emit("error", "Join the group before sending messages");
         return;
       }
 
-      // Character limit validation
       if (text && text.trim().length > 1500) {
         socket.emit("error", "Message exceeds maximum character limit");
         return;
       }
 
-      // Idempotency: if we already processed this clientId, re-ack without re-inserting
-      const existingId = alreadySeen(clientId);
+      // Idempotency: re-ack without re-inserting if this clientId was already processed
+      const existingId = await alreadySeen(clientId);
       if (existingId) {
         const { data: existing } = await supabaseAdmin
           .from("group_messages")
@@ -189,7 +203,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         return;
       }
 
-      // ── Broadcast immediately (before DB write) so sender and others see it instantly
+      // Broadcast optimistic to room peers before DB write so there's zero UI latency
       const optimisticMsg: WsMessage = {
         id: clientId,
         group_id: groupId,
@@ -212,11 +226,9 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         author_role: role ?? null,
       };
 
-      // Broadcast to everyone in the room EXCEPT the sender
-      // (sender already has the optimistic message in UI)
       socket.to(`group:${groupId}`).emit("message:new", optimisticMsg);
 
-      // ── Persist to DB
+      // Persist — include client_message_id for DB-level deduplication
       const { data: row, error } = await supabaseAdmin
         .from("group_messages")
         .insert({
@@ -233,16 +245,34 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
           edited: false,
           unsent: false,
           removed_by_admin: false,
+          client_message_id: clientId,
         })
         .select("*")
         .single();
 
-      if (error || !row) {
+      if (error) {
+        // 23505 = unique_violation — duplicate clientId hit the DB constraint.
+        // This happens when the in-memory/Redis dedup cache expired (>10 min offline)
+        // but the DB already has the row. Re-ack the original row.
+        if ((error as any).code === "23505") {
+          const { data: dup } = await supabaseAdmin
+            .from("group_messages")
+            .select("*")
+            .eq("client_message_id", clientId)
+            .single();
+          if (dup) {
+            await markSeen(clientId, dup.id);
+            socket.emit("message:ack", { clientId, message: dbRowToWsMsg(dup, socket.data) });
+          }
+          return;
+        }
         socket.emit("error", "Failed to send message");
         return;
       }
 
-      markSeen(clientId, row.id);
+      if (!row) { socket.emit("error", "Failed to send message"); return; }
+
+      await markSeen(clientId, row.id);
 
       // Update group's last_message_at (fire-and-forget)
       supabaseAdmin
@@ -253,14 +283,12 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
       const confirmedMsg = dbRowToWsMsg(row, socket.data);
 
-      // Ack back to sender with the real DB id/created_at
       socket.emit("message:ack", { clientId, message: confirmedMsg });
 
-      // Broadcast the confirmed message to all room members so they can replace
-      // the temp UUID (clientId) with the real DB id (new_id).
+      // Tell receivers to swap temp UUID → real DB id so their state is consistent
       socket.to(`group:${groupId}`).emit("message:updated", {
-        id: clientId,     // temp id to find the message in receiver's state
-        new_id: row.id,   // real DB id — receiver must update m.id to this
+        id: clientId,
+        new_id: row.id,
         group_id: groupId,
         text: confirmedMsg.text,
         edited: false,
@@ -272,12 +300,10 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
     // ── group:read ─────────────────────────────────────────────────────────
     socket.on("group:read", async (groupId) => {
       const now = new Date().toISOString();
-      // Upsert server-side read receipt
       supabaseAdmin
         .from("group_last_read")
         .upsert({ user_id: userId, group_id: groupId, last_read_at: now }, { onConflict: "user_id,group_id" })
         .then(() => {});
-      // Confirm to the client that this group's unread count is now 0
       socket.emit("unread:update", { groupId, count: 0 });
     });
 
@@ -304,14 +330,13 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
     socket.on("dm:send", async (payload: DmSendPayload) => {
       const { clientId, receiverId, text, mediaUrl, mediaType, mediaUrls, replyToId, replyToText, mediaWidth, mediaHeight } = payload;
 
-      // Character limit validation
       if (text && text.trim().length > 1500) {
         socket.emit("error", "Message exceeds maximum character limit");
         return;
       }
 
       // Idempotency
-      const existingId = alreadySeen(clientId);
+      const existingId = await alreadySeen(clientId);
       if (existingId) {
         const { data: existing } = await supabaseAdmin
           .from("messages").select("*").eq("id", existingId).single();
@@ -321,7 +346,6 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
       const room = dmRoom(userId, receiverId);
 
-      // Broadcast optimistic to receiver instantly
       const optimistic: WsDmMessage = {
         id: clientId,
         sender_id: userId,
@@ -339,7 +363,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
       };
       socket.to(room).emit("dm:new", optimistic);
 
-      // Persist to DB
+      // Persist — include client_message_id for DB-level deduplication
       const { data: row, error } = await supabaseAdmin
         .from("messages")
         .insert({
@@ -352,23 +376,35 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
           reply_to_id: replyToId || null,
           media_width: mediaWidth || null,
           media_height: mediaHeight || null,
+          client_message_id: clientId,
         })
         .select("*")
         .single();
 
-      if (error || !row) {
+      if (error) {
+        if ((error as any).code === "23505") {
+          const { data: dup } = await supabaseAdmin
+            .from("messages")
+            .select("*")
+            .eq("client_message_id", clientId)
+            .single();
+          if (dup) {
+            await markSeen(clientId, dup.id);
+            socket.emit("dm:ack", { clientId, message: dbRowToDmMsg(dup) });
+          }
+          return;
+        }
         socket.emit("error", "Failed to send message");
         return;
       }
 
-      markSeen(clientId, row.id);
+      if (!row) { socket.emit("error", "Failed to send message"); return; }
+
+      await markSeen(clientId, row.id);
 
       const confirmed = dbRowToDmMsg(row);
 
-      // Ack sender with real DB id
       socket.emit("dm:ack", { clientId, message: confirmed });
-
-      // Tell receiver to replace UUID temp id with real DB id
       socket.to(room).emit("dm:updated", { id: clientId, new_id: row.id });
 
       // Notification — fire-and-forget, skip if receiver muted the sender
@@ -393,7 +429,6 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
     // ── dm:read ────────────────────────────────────────────────────────────
     socket.on("dm:read", (otherId) => {
-      // Mark DB rows as read (fire-and-forget)
       supabaseAdmin
         .from("messages")
         .update({ read: true })
@@ -401,7 +436,6 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         .eq("receiver_id", userId)
         .eq("read", false)
         .then(() => {});
-      // Mark message notifications from this sender as read
       supabaseAdmin
         .from("notifications")
         .update({ read: true })
@@ -409,7 +443,6 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         .eq("type", "message")
         .eq("actor_id", otherId)
         .then(() => {});
-      // Tell sender their messages were read
       socket.to(dmRoom(userId, otherId)).emit("dm:read", { fromId: userId });
     });
 
@@ -423,8 +456,8 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
     });
 
     // ── disconnect ─────────────────────────────────────────────────────────
-    socket.on("disconnect", () => {
-      const affectedGroups = presence.userDisconnected(userId);
+    socket.on("disconnect", async () => {
+      const affectedGroups = await presence.userDisconnected(userId);
       for (const groupId of affectedGroups) {
         io.to(`group:${groupId}`).emit("presence:update", {
           groupId,
@@ -440,7 +473,6 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/** Consistent DM room name — sort ensures both parties join the same room */
 function dmRoom(a: string, b: string): string {
   return `dm:${[a, b].sort().join(":")}`;
 }

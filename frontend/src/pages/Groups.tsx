@@ -652,14 +652,18 @@ export default function Groups() {
       // real ID) is silently ignored even if it arrives after the ack.
       knownMsgIdsRef.current.delete(clientId);
       knownMsgIdsRef.current.add(msg.id);
-      setMessages(prev => prev.map(m =>
-        m.id === clientId ? {
-          ...m,
-          id: msg.id,
-          created_at: msg.created_at,
-          _status: "sent" as const,
-        } : m
-      ));
+      setMessages(prev => {
+        const updated = prev.map(m =>
+          m.id === clientId ? {
+            ...m,
+            id: msg.id,
+            created_at: msg.created_at,
+            _status: "sent" as const,
+          } : m
+        );
+        // Re-sort so the ACKed message lands at its server-confirmed position
+        return [...updated].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      });
     }, []),
 
     onMessageUpdated: useCallback((partial) => {

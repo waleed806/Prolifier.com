@@ -38,7 +38,8 @@ export function getSharedSocket(token: string): AppSocket {
     transports: ["websocket", "polling"],
     reconnection: true,
     reconnectionDelay: 1000,
-    reconnectionDelayMax: 5000,
+    reconnectionDelayMax: 10_000,
+    randomizationFactor: 0.5,
     reconnectionAttempts: Infinity,
   });
 
