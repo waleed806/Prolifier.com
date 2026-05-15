@@ -1324,7 +1324,7 @@ const PostCard = memo(function PostCard({ post, likedPosts, savedPosts, onLike, 
         {post.video && <div className="px-5 pb-3"><SmartVideo src={post.video} /></div>}
         <div className="flex items-center gap-1 border-t border-border px-3 py-2">
           <button onClick={()=>onLike(post.id)} className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg transition-colors ${isLiked?"text-rose-500 bg-rose-50":"text-muted-foreground hover:bg-muted"}`}>
-            <Heart className={`h-4 w-4 ${isLiked?"fill-current":""}`}/> {post.likes}
+            <Heart className={`h-4 w-4 ${isLiked?"fill-current":""}`}/> {Math.max(0, post.likes)}
           </button>
           <button onClick={()=>onComment(post)} className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg text-muted-foreground hover:bg-muted transition-colors">
             <MessageCircle className="h-4 w-4"/> {post.commentCount}
@@ -1693,7 +1693,7 @@ export default function Feed() {
 
     // Optimistic update — instant feedback on every tap
     setLikedPosts(p => { const n = new Set(p); desired ? n.add(id) : n.delete(id); persistLiked(n); return n; });
-    setPosts(p => p.map(x => x.id === id ? { ...x, likes: was ? x.likes - 1 : x.likes + 1 } : x));
+    setPosts(p => p.map(x => x.id === id ? { ...x, likes: Math.max(0, was ? x.likes - 1 : x.likes + 1) } : x));
     patchFeedCacheLike(id, desired);
 
     // Cancel any previous pending API call for this post, schedule new one
@@ -1711,15 +1711,23 @@ export default function Feed() {
       if (finalDesired === serverState) return;
 
       try {
-        if (finalDesired) {
-          await likePost(id);
-        } else {
-          await unlikePost(id);
+        const result = finalDesired ? await likePost(id) : await unlikePost(id);
+        // Sync the authoritative count from the server
+        if (result?.likes != null) {
+          setPosts(p => p.map(x => x.id === id ? { ...x, likes: result.likes! } : x));
         }
-      } catch {
-        // Revert to server state on failure
+      } catch (err: any) {
+        if (err?.message === "Already liked") {
+          // 409: we thought it wasn't liked but it was — keep optimistic state, sync count if available
+          setLikedPosts(p => { const n = new Set(p); n.add(id); persistLiked(n); return n; });
+          if (err?.likes != null) {
+            setPosts(p => p.map(x => x.id === id ? { ...x, likes: err.likes } : x));
+          }
+          return;
+        }
+        // Genuine error — revert to server state
         setLikedPosts(p => { const n = new Set(p); serverState ? n.add(id) : n.delete(id); persistLiked(n); return n; });
-        setPosts(p => p.map(x => x.id === id ? { ...x, likes: finalDesired ? x.likes - 1 : x.likes + 1 } : x));
+        setPosts(p => p.map(x => x.id === id ? { ...x, likes: Math.max(0, finalDesired ? x.likes - 1 : x.likes + 1) } : x));
         patchFeedCacheLike(id, serverState);
       }
     }, 300);

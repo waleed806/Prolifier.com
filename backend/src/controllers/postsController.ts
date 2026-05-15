@@ -449,12 +449,13 @@ export async function likePost(req: AuthRequest, res: Response): Promise<void> {
     .insert({ user_id: userId, post_id: id });
 
   if (error?.code === "23505") { // duplicate — already liked
-    res.status(409).json({ success: false, error: "Already liked" });
+    const { data: existing } = await supabaseAdmin.from("posts").select("likes").eq("id", id).single();
+    res.status(409).json({ success: false, error: "Already liked", likes: existing?.likes ?? null });
     return;
   }
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  // posts.likes is updated atomically by the on_post_like DB trigger — no manual update needed.
+  const { data: updated } = await supabaseAdmin.from("posts").select("likes").eq("id", id).single();
 
   if (post.user_id !== userId) {
     const { data: liker } = await supabaseAdmin.from("profiles").select("name").eq("id", userId).single();
@@ -468,7 +469,7 @@ export async function likePost(req: AuthRequest, res: Response): Promise<void> {
     }).then(() => {}, () => {});
   }
 
-  res.json({ success: true, data: null });
+  res.json({ success: true, data: { likes: updated?.likes ?? null } });
 }
 
 export async function unlikePost(req: AuthRequest, res: Response): Promise<void> {
@@ -483,8 +484,8 @@ export async function unlikePost(req: AuthRequest, res: Response): Promise<void>
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  // posts.likes is decremented atomically by the on_post_like DB trigger — no manual update needed.
-  res.json({ success: true, data: null });
+  const { data: updated } = await supabaseAdmin.from("posts").select("likes").eq("id", id).single();
+  res.json({ success: true, data: { likes: updated?.likes ?? null } });
 }
 
 export async function savePost(req: AuthRequest, res: Response): Promise<void> {

@@ -147,7 +147,12 @@ async function handleResponse<T>(res: Response): Promise<T> {
   if (res.status === 403 && json.error === "Your account has been suspended.") {
     notifySuspended();
   }
-  if (!json.success) throw new Error(json.error ?? "Request failed");
+  if (!json.success) {
+    const err = new Error(json.error ?? "Request failed") as any;
+    // Attach any extra fields from the error body so callers can read them (e.g. likes on 409)
+    Object.assign(err, json);
+    throw err;
+  }
   return json.data as T;
 }
 

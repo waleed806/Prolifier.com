@@ -43,8 +43,8 @@ export const deletePost = (id: string) => apiDelete(`/api/feed/posts/${id}`);
 
 // ── Likes ─────────────────────────────────────────────────────────────────────
 
-export const likePost   = (id: string) => apiPost(`/api/feed/posts/${id}/like`);
-export const unlikePost = (id: string) => apiDelete(`/api/feed/posts/${id}/like`);
+export const likePost   = (id: string) => apiPost<{ likes: number | null }>(`/api/feed/posts/${id}/like`);
+export const unlikePost = (id: string) => apiDelete<{ likes: number | null }>(`/api/feed/posts/${id}/like`);
 
 // ── Saves ──────────────────────────────────────────────────────────────────────
 
