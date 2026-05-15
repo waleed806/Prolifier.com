@@ -9,7 +9,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuLabel
 } from "@/components/ui/dropdown-menu";
 import {
   Heart, MessageCircle, MapPin, Search, Plus, Send, MoreHorizontal,
@@ -2078,11 +2078,28 @@ export default function Feed() {
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant={activePostTag !== "All" ? "default" : "outline"} size="icon" className="h-10 w-10 shrink-0">
+                <Button
+                  variant={activePostTag !== "All" || feedSort !== "relevant" ? "default" : "outline"}
+                  size="icon"
+                  className="h-10 w-10 shrink-0"
+                >
                   <SlidersHorizontal className="h-4 w-4"/>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-2 py-1.5">
+                  Sort by
+                </DropdownMenuLabel>
+                {(["relevant", "newest"] as const).map(s => (
+                  <DropdownMenuItem key={s} onClick={() => setFeedSort(s)} className="flex items-center gap-2">
+                    {feedSort === s ? <Check className="h-3.5 w-3.5 shrink-0"/> : <span className="h-3.5 w-3.5 shrink-0"/>}
+                    {s === "relevant" ? "Relevant" : "Newest"}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-2 py-1.5">
+                  Category
+                </DropdownMenuLabel>
                 {["All", ...POST_TAGS].map(t => (
                   <DropdownMenuItem key={t} onClick={() => setActivePostTag(t)} className="flex items-center gap-2">
                     {activePostTag === t ? <Check className="h-3.5 w-3.5 shrink-0"/> : <span className="h-3.5 w-3.5 shrink-0"/>}
@@ -2091,22 +2108,6 @@ export default function Feed() {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
-          </div>
-
-          {/* Sort toggle */}
-          <div className="flex gap-1.5">
-            <button
-              onClick={() => setFeedSort("relevant")}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${feedSort === "relevant" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
-            >
-              Relevant
-            </button>
-            <button
-              onClick={() => setFeedSort("newest")}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${feedSort === "newest" ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"}`}
-            >
-              Newest
-            </button>
           </div>
 
           {loading ? <FeedSkeleton /> : filteredPosts.length === 0 ? (
