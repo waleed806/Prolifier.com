@@ -302,48 +302,77 @@ export async function resolveReport(req: AuthRequest, res: Response): Promise<vo
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
-  const search     = ((req.query.search as string) || "").slice(0, 100);
-  const status     = (req.query.status  as string) || "all";
-  const page       = Math.max(1, parseInt((req.query.page as string) || "1"));
-  const limit      = 15;
-  const offset     = (page - 1) * limit;
+function buildUsersQuery(
+  search: string, status: string, offset: number, limit: number,
+  fullSelect: boolean,
+) {
+  const cols = fullSelect
+    ? "id, name, avatar, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at, deleted_at"
+    : "id, name, avatar, color, role, account_status, last_active, profile_complete, created_at, deleted_at";
 
-  let query = supabaseAdmin
+  let q = supabaseAdmin
     .from("profiles")
-    .select(
-      "id, name, avatar, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at, deleted_at",
-      { count: "exact" }
-    )
+    .select(cols, { count: "exact" })
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
   if (search) {
-    if (UUID_RE.test(search)) {
-      query = (query as any).eq("id", search);
-    } else {
-      query = (query as any).ilike("name", `%${search}%`);
-    }
+    q = UUID_RE.test(search) ? (q as any).eq("id", search) : (q as any).ilike("name", `%${search}%`);
+  }
+  if (status !== "all") q = (q as any).eq("account_status", status);
+  return q;
+}
+
+export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
+  const search = ((req.query.search as string) || "").slice(0, 100);
+  const status = (req.query.status  as string) || "all";
+  const page   = Math.max(1, parseInt((req.query.page as string) || "1"));
+  const limit  = 15;
+  const offset = (page - 1) * limit;
+
+  // Try with migration-063 columns first; fall back gracefully if not yet applied.
+  let result = await buildUsersQuery(search, status, offset, limit, true);
+
+  if (result.error?.code === "42703") {
+    // Migration 063 not yet run — retry without the new optional columns.
+    result = await buildUsersQuery(search, status, offset, limit, false);
   }
 
-  if (status !== "all") query = (query as any).eq("account_status", status);
-
-  const { data, error, count } = await query;
+  const { data, error, count } = result;
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
   const userIds = (data || []).map((u: any) => u.id);
+
+  // Use COUNT via filter rather than fetching all rows — much faster on large tables.
   const [postsRes, reportsRes] = await Promise.all([
-    userIds.length ? supabaseAdmin.from("posts").select("user_id").in("user_id", userIds).is("deleted_at", null) : Promise.resolve({ data: [] }),
-    userIds.length ? supabaseAdmin.from("reports").select("target_id").in("target_id", userIds) : Promise.resolve({ data: [] }),
+    userIds.length
+      ? supabaseAdmin.rpc("count_posts_by_users", { user_ids: userIds }).then(
+          r => r,
+          // fallback to row-fetch if RPC doesn't exist yet
+          () => supabaseAdmin.from("posts").select("user_id").in("user_id", userIds).is("deleted_at", null),
+        )
+      : Promise.resolve({ data: [] }),
+    userIds.length
+      ? supabaseAdmin.from("reports").select("target_id").in("target_id", userIds)
+      : Promise.resolve({ data: [] }),
   ]);
 
   const postCounts: Record<string, number> = {};
   const reportCounts: Record<string, number> = {};
-  for (const p of (postsRes as any).data || []) postCounts[p.user_id] = (postCounts[p.user_id] || 0) + 1;
-  for (const r of (reportsRes as any).data || []) reportCounts[r.target_id] = (reportCounts[r.target_id] || 0) + 1;
+  for (const p of (postsRes as any).data || []) {
+    // RPC returns { user_id, cnt } rows; row-fetch returns { user_id } rows.
+    const uid = p.user_id;
+    const n   = typeof p.cnt === "number" ? p.cnt : 1;
+    postCounts[uid] = (postCounts[uid] || 0) + n;
+  }
+  for (const r of (reportsRes as any).data || []) {
+    reportCounts[r.target_id] = (reportCounts[r.target_id] || 0) + 1;
+  }
 
   const items = (data || []).map((u: any) => ({
     ...u,
+    suspended_until:  u.suspended_until  ?? null,
+    messaging_muted:  u.messaging_muted  ?? false,
     postsCount:   postCounts[u.id]   || 0,
     reportsCount: reportCounts[u.id] || 0,
   }));
@@ -356,11 +385,23 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
 export async function getUserDetail(req: AuthRequest, res: Response): Promise<void> {
   const { id } = req.params;
 
-  const { data: profile, error: profileErr } = await supabaseAdmin
+  let profileResult = await supabaseAdmin
     .from("profiles")
     .select("id, name, avatar, color, role, account_status, suspended_until, messaging_muted, last_active, profile_complete, created_at")
     .eq("id", id)
     .single();
+
+  // Fallback if migration 063 columns don't exist yet
+  if (profileResult.error?.code === "42703") {
+    profileResult = await supabaseAdmin
+      .from("profiles")
+      .select("id, name, avatar, color, role, account_status, last_active, profile_complete, created_at")
+      .eq("id", id)
+      .single();
+  }
+
+  const { data: profileRaw, error: profileErr } = profileResult;
+  const profile = profileRaw ? { ...profileRaw, suspended_until: profileRaw.suspended_until ?? null, messaging_muted: profileRaw.messaging_muted ?? false } : null;
 
   if (profileErr || !profile) { res.status(404).json({ success: false, error: "User not found" }); return; }
 
@@ -397,10 +438,12 @@ export async function forceLogout(req: AuthRequest, res: Response): Promise<void
 
   invalidateRoleCache(id);
 
-  await supabaseAdmin.from("admin_actions").insert({
-    admin_id: req.user.id, target_id: id, action: "force_logout",
-    reason: (req.body.reason as string | undefined) ?? null,
-  }).catch(() => {});
+  try {
+    await supabaseAdmin.from("admin_actions").insert({
+      admin_id: req.user.id, target_id: id, action: "force_logout",
+      reason: (req.body.reason as string | undefined) ?? null,
+    });
+  } catch { /* non-critical log */ }
 
   res.json({ success: true, data: null });
 }
@@ -417,9 +460,11 @@ export async function resetPassword(req: AuthRequest, res: Response): Promise<vo
   const { error } = await supabaseAdmin.auth.resetPasswordForEmail(email);
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  await supabaseAdmin.from("admin_actions").insert({
-    admin_id: req.user.id, target_id: id, action: "reset_password", reason: null,
-  }).catch(() => {});
+  try {
+    await supabaseAdmin.from("admin_actions").insert({
+      admin_id: req.user.id, target_id: id, action: "reset_password", reason: null,
+    });
+  } catch { /* non-critical log */ }
 
   res.json({ success: true, data: null });
 }
@@ -433,11 +478,13 @@ export async function toggleMessagingMute(req: AuthRequest, res: Response): Prom
   const { error } = await supabaseAdmin.from("profiles").update({ messaging_muted: !!muted }).eq("id", id);
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  await supabaseAdmin.from("admin_actions").insert({
-    admin_id: req.user.id, target_id: id,
-    action: muted ? "mute_messaging" : "unmute_messaging",
-    reason: (req.body.reason as string | undefined) ?? null,
-  }).catch(() => {});
+  try {
+    await supabaseAdmin.from("admin_actions").insert({
+      admin_id: req.user.id, target_id: id,
+      action: muted ? "mute_messaging" : "unmute_messaging",
+      reason: (req.body.reason as string | undefined) ?? null,
+    });
+  } catch { /* non-critical log */ }
 
   res.json({ success: true, data: { messaging_muted: !!muted } });
 }
