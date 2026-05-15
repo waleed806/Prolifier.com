@@ -11,7 +11,7 @@
  *  - Cleans up listeners on unmount.
  */
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import { getSharedSocket, type AppSocket } from "@/lib/socket";
 import type {
   ClientToServerEvents,
@@ -82,6 +82,7 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
   const socketRef = useRef<AppSocket | null>(null);
   const connectedRef = useRef(false);
   const prevGroupRef = useRef<string | null>(null);
+  const [connected, setConnected] = useState(false);
 
   // Always use latest callbacks without re-running effects
   const cbRef = useRef(options);
@@ -102,13 +103,14 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
 
     const onConnect = () => {
       connectedRef.current = true;
+      setConnected(true);
       // Re-join the active group room after every (re)connect — server creates a new
       // socket instance with empty rooms on each connection.
       if (cbRef.current.activeGroupId) {
         socket.emit("group:join", cbRef.current.activeGroupId);
       }
     };
-    const onDisconnect = () => { connectedRef.current = false; };
+    const onDisconnect = () => { connectedRef.current = false; setConnected(false); };
     const onMessageNew = (msg: Parameters<typeof cbRef.current.onMessage>[0]) => cbRef.current.onMessage(msg);
     const onMessageAck = ({ clientId, message }: { clientId: string; message: Parameters<typeof cbRef.current.onAck>[1] }) => cbRef.current.onAck(clientId, message);
     const onMessageUpdated = (partial: Parameters<typeof cbRef.current.onMessageUpdated>[0]) => cbRef.current.onMessageUpdated(partial);
@@ -133,7 +135,8 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
     socket.on("message:reaction", onMessageReaction);
     socket.on("unread:update", onUnreadUpdate);
 
-    if (!socket.connected) socket.connect();
+    if (socket.connected) { connectedRef.current = true; setConnected(true); }
+    else socket.connect();
 
     return () => {
       socket.off("connect", onConnect);
@@ -193,6 +196,6 @@ export function useGroupSocket(options: UseGroupSocketOptions): UseGroupSocketRe
     startTyping,
     stopTyping,
     markRead,
-    connected: connectedRef.current,
+    connected,
   };
 }

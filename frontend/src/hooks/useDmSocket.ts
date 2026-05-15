@@ -10,7 +10,7 @@
  *  - Cleans up listeners on unmount.
  */
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useState } from "react";
 import { getSharedSocket, type AppSocket } from "@/lib/socket";
 import type { WsDmMessage, DmSendPayload } from "../../../backend/src/lib/socketEvents";
 
@@ -40,6 +40,7 @@ export interface UseDmSocketReturn {
   startTyping: (otherId: string) => void;
   stopTyping: (otherId: string) => void;
   markRead: (otherId: string) => void;
+  connected: boolean;
 }
 
 export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
@@ -47,6 +48,7 @@ export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
 
   const socketRef = useRef<AppSocket | null>(null);
   const prevDmRef = useRef<string | null>(null);
+  const [connected, setConnected] = useState(false);
 
   // Always use latest callbacks without re-running effects
   const cbRef = useRef(options);
@@ -59,6 +61,11 @@ export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
     const socket = getSharedSocket(token);
     socketRef.current = socket;
 
+    const onConnect    = () => setConnected(true);
+    const onDisconnect = () => setConnected(false);
+
+    socket.on("connect",         onConnect);
+    socket.on("disconnect",      onDisconnect);
     socket.on("dm:new",          (msg)     => cbRef.current.onMessage(msg));
     socket.on("dm:ack",          ({ clientId, message }) => cbRef.current.onAck(clientId, message));
     socket.on("dm:updated",      (payload) => cbRef.current.onUpdated(payload));
@@ -66,9 +73,12 @@ export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
     socket.on("dm:typing:start", ()        => cbRef.current.onTypingStart());
     socket.on("dm:typing:stop",  ()        => cbRef.current.onTypingStop());
 
-    if (!socket.connected) socket.connect();
+    if (socket.connected) setConnected(true);
+    else socket.connect();
 
     return () => {
+      socket.off("connect",         onConnect);
+      socket.off("disconnect",      onDisconnect);
       socket.off("dm:new");
       socket.off("dm:ack");
       socket.off("dm:updated");
@@ -115,5 +125,5 @@ export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
     socketRef.current?.emit("dm:read", otherId);
   }, []);
 
-  return { sendDm, startTyping, stopTyping, markRead };
+  return { sendDm, startTyping, stopTyping, markRead, connected };
 }

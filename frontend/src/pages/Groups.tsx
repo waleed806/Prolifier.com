@@ -16,9 +16,11 @@ import {
   Crown, Image, Video, Paperclip,
   Link2, Copy, LogOut, Edit3, Trash2, UserX, MoreHorizontal,
   ShieldOff, RefreshCw, AtSign, ChevronsUp, UserPlus, Bell, SlidersHorizontal, Download, CornerUpLeft, Smile, Flag,
-  ChevronUp, ChevronDown, Maximize2,
+  ChevronUp, ChevronDown, Maximize2, Clock, WifiOff,
 } from "lucide-react";
 import Layout from "@/components/Layout";
+import OfflineBanner from "@/components/OfflineBanner";
+import { addToPendingQueue, removeFromPendingQueue, getPendingQueue } from "@/lib/pendingQueue";
 import { toast } from "@/hooks/use-toast";
 import { useUser } from "@/context/UserContext";
 import { useUploadQueue } from "@/context/UploadQueueContext";
@@ -78,6 +80,8 @@ type GroupMessage = {
   reply_to_id?: string | null;
   reply_to_text?: string | null;
   reply_to_author?: string | null;
+  /** Client-side only: delivery status for own messages */
+  _status?: "sending" | "pending" | "sent" | "failed";
 };
 
 type JoinRequest = {
@@ -414,6 +418,8 @@ export default function Groups() {
   const [editMsgText, setEditMsgText] = useState("");
   const [sending, setSending] = useState(false);
   const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "error">("connecting");
+  // Ack timers: clientId → timeout handle. Cleared on ack; fires → "failed"
+  const ackTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   // Reply-to
   const [replyTo, setReplyTo] = useState<GroupMessage | null>(null);
   // Reactions: messageId → emoji → { count, userIds }
@@ -600,7 +606,7 @@ export default function Groups() {
     ));
   }, [user.id, user.name, user.avatarUrl, user.color]);
 
-  const { sendMessage: socketSend, startTyping, stopTyping, markRead } = useGroupSocket({
+  const { sendMessage: socketSend, startTyping, stopTyping, markRead, connected: socketConnected } = useGroupSocket({
     token: socketToken,
     activeGroupId: view === "group" ? (activeGroup?.id ?? null) : null,
 
@@ -638,6 +644,10 @@ export default function Groups() {
     // Server ack — replace temp UUID with real DB row
     onAck: useCallback((clientId, msg) => {
       setWsStatus("connected");
+      // Clear ack timeout and remove from persistent queue
+      const timer = ackTimersRef.current.get(clientId);
+      if (timer) { clearTimeout(timer); ackTimersRef.current.delete(clientId); }
+      removeFromPendingQueue(clientId);
       // Swap temp ID for real ID in the dedup set so CDC INSERT (which carries the
       // real ID) is silently ignored even if it arrives after the ack.
       knownMsgIdsRef.current.delete(clientId);
@@ -647,6 +657,7 @@ export default function Groups() {
           ...m,
           id: msg.id,
           created_at: msg.created_at,
+          _status: "sent" as const,
         } : m
       ));
     }, []),
@@ -1539,6 +1550,8 @@ export default function Groups() {
     // Register temp ID immediately so Socket.IO / CDC can't add a duplicate
     knownMsgIdsRef.current.add(clientId);
 
+    const isOnline = navigator.onLine;
+
     // Add to UI instantly with the UUID as the temp id
     setMessages(prev => [...prev, {
       id: clientId,
@@ -1560,12 +1573,29 @@ export default function Groups() {
       reply_to_id: replyRef?.id ?? null,
       reply_to_text: replyRef?.text ?? null,
       reply_to_author: replyRef?.author_name ?? null,
+      _status: isOnline ? "sending" : "pending",
     }]);
     setChatInput("");
     // Reset textarea height after clearing input
     if (inputRef.current) { inputRef.current.style.height = "auto"; }
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     inputRef.current?.focus();
+
+    if (!isOnline) {
+      addToPendingQueue({
+        type: "group", clientId, groupId: activeGroup.id,
+        text: trimmed || null, mediaUrl: mediaUrl || null, mediaType: mediaType || null,
+        replyToId: replyRef?.id ?? null, queuedAt: Date.now(),
+      });
+      return;
+    }
+
+    // Start 15s ack timeout — marks failed if server doesn't confirm
+    const ackTimer = setTimeout(() => {
+      ackTimersRef.current.delete(clientId);
+      setMessages(prev => prev.map(m => m.id === clientId ? { ...m, _status: "failed" as const } : m));
+    }, 15_000);
+    ackTimersRef.current.set(clientId, ackTimer);
 
     // Send via Socket.IO — server broadcasts then persists, acks back with real id
     socketSend({
@@ -1577,6 +1607,52 @@ export default function Groups() {
       replyToId: replyRef?.id ?? null,
     });
   };
+
+  // ── Retry a failed group message ─────────────────────────────────────────
+  const retryGroupMessage = useCallback((m: GroupMessage) => {
+    if (!activeGroup || !navigator.onLine) {
+      toast({ title: "No internet connection", variant: "destructive" });
+      return;
+    }
+    setMessages(prev => prev.map(x => x.id === m.id ? { ...x, _status: "sending" as const } : x));
+    const ackTimer = setTimeout(() => {
+      ackTimersRef.current.delete(m.id);
+      setMessages(p => p.map(x => x.id === m.id ? { ...x, _status: "failed" as const } : x));
+    }, 15_000);
+    ackTimersRef.current.set(m.id, ackTimer);
+    socketSend({
+      clientId: m.id, groupId: activeGroup.id,
+      text: m.text, mediaUrl: m.media_url, mediaType: m.media_type,
+      mediaUrls: null, replyToId: m.reply_to_id ?? null,
+    });
+  }, [socketSend, activeGroup]);
+
+  // ── Process offline queue when connection is restored ─────────────────────
+  useEffect(() => {
+    const processQueue = () => {
+      if (!navigator.onLine || !activeGroup) return;
+      const pending = getPendingQueue().filter(item => item.type === "group" && item.groupId === activeGroup.id);
+      if (pending.length === 0) return;
+      setMessages(prev => prev.map(m =>
+        m._status === "pending" ? { ...m, _status: "sending" as const } : m
+      ));
+      for (const item of pending) {
+        if (item.type !== "group") continue;
+        const ackTimer = setTimeout(() => {
+          ackTimersRef.current.delete(item.clientId);
+          setMessages(p => p.map(m => m.id === item.clientId ? { ...m, _status: "failed" as const } : m));
+        }, 15_000);
+        ackTimersRef.current.set(item.clientId, ackTimer);
+        socketSend({
+          clientId: item.clientId, groupId: item.groupId,
+          text: item.text, mediaUrl: item.mediaUrl, mediaType: item.mediaType,
+          mediaUrls: null, replyToId: item.replyToId ?? null,
+        });
+      }
+    };
+    window.addEventListener("online", processQueue);
+    return () => window.removeEventListener("online", processQueue);
+  }, [socketSend, activeGroup]);
 
   // ── File upload ──────────────────────────────────────────────────────────
   const uploadQueue = useUploadQueue();
@@ -2338,6 +2414,9 @@ export default function Groups() {
                 <div className="flex items-center gap-1.5 mb-1 mr-1">
                   {m.edited && <span className="text-[10px] text-muted-foreground italic">edited ·</span>}
                   <span className="text-[10px] text-muted-foreground">{fmtTime(m.created_at)}</span>
+                  {m._status === "pending" && <Clock style={{ width:11, height:11, opacity:.5 }} className="text-muted-foreground" />}
+                  {m._status === "sending" && <Check style={{ width:12, height:12, opacity:.5 }} className="text-muted-foreground" />}
+                  {m._status === "failed"  && <WifiOff style={{ width:11, height:11 }} className="text-destructive" />}
                   <span className="text-xs font-semibold text-foreground">You</span>
                 </div>
               )}
@@ -2447,6 +2526,14 @@ export default function Groups() {
                         </button>
                       ))}
                     </div>
+                  )}
+                  {/* Retry button for failed messages */}
+                  {m._status === "failed" && (
+                    <button
+                      onClick={() => retryGroupMessage(m)}
+                      className="flex items-center gap-1 mt-1 text-[11px] text-destructive hover:opacity-70 transition-opacity">
+                      <RefreshCw className="h-3 w-3" /> Tap to retry
+                    </button>
                   )}
                 </div>
               )}
@@ -3321,6 +3408,7 @@ export default function Groups() {
   if (view === "group" && activeGroup) {
     return (
       <Layout>
+        <OfflineBanner isSocketConnected={socketConnected} />
         {msgMenuId !== null && <div className="fixed inset-0 z-30" onClick={() => setMsgMenuId(null)} />}
         {reactionPickerMsgId !== null && <div className="fixed inset-0 z-40" onClick={() => setReactionPickerMsgId(null)} />}
         {showShare && <ShareLinkModal group={activeGroup} onClose={() => setShowShare(false)} />}

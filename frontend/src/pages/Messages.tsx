@@ -13,8 +13,10 @@ import {
   Search, Send, ArrowLeft, Image, Video, Paperclip,
   X, Play, Pause, Mic, StopCircle, RefreshCw, Check, CheckCheck,
   Flag, Trash2, Reply, MessageCircle, MoreHorizontal,
-  Smile, Download, Maximize2, ChevronUp, ChevronDown, Edit3,
+  Smile, Download, Maximize2, ChevronUp, ChevronDown, Edit3, Clock, WifiOff,
 } from "lucide-react";
+import OfflineBanner from "@/components/OfflineBanner";
+import { addToPendingQueue, removeFromPendingQueue, getPendingQueue } from "@/lib/pendingQueue";
 import Layout from "@/components/Layout";
 import { toast } from "@/hooks/use-toast";
 import { useUser } from "@/context/UserContext";
@@ -52,6 +54,8 @@ type Message = {
   edited?: boolean;
   unsent?: boolean;
   isMatchIntro?: boolean;
+  /** Client-side only: delivery status for own messages */
+  _status?: "sending" | "pending" | "sent" | "failed";
 };
 
 // Capture pixel dimensions from a video File before upload
@@ -360,6 +364,9 @@ export default function Messages() {
     return () => subscription.unsubscribe();
   }, []);
 
+  // Ack timers: clientId → timeout handle. Cleared when ack arrives; fires → "failed"
+  const ackTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
   // Typing indicator — true when the other user is typing
   const [peerTyping, setPeerTyping] = useState(false);
   const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -367,7 +374,7 @@ export default function Messages() {
   const myTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Socket.IO DM hook ────────────────────────────────────────────────────
-  const { sendDm, startTyping: dmStartTyping, stopTyping: dmStopTyping, markRead: dmMarkRead } = useDmSocket({
+  const { sendDm, startTyping: dmStartTyping, stopTyping: dmStopTyping, markRead: dmMarkRead, connected: dmConnected } = useDmSocket({
     token: socketToken,
     activeDmId: selectedId,
 
@@ -408,9 +415,13 @@ export default function Messages() {
     }, []),
 
     onAck: useCallback((clientId, msg) => {
-      // Replace temp UUID with real DB id
+      // Clear ack timeout and remove from persistent queue
+      const timer = ackTimersRef.current.get(clientId);
+      if (timer) { clearTimeout(timer); ackTimersRef.current.delete(clientId); }
+      removeFromPendingQueue(clientId);
+      // Replace temp UUID with real DB id and mark as sent
       setMessages(prev => prev.map(m =>
-        m.id === clientId ? { ...m, id: msg.id, created_at: msg.created_at } : m
+        m.id === clientId ? { ...m, id: msg.id, created_at: msg.created_at, _status: "sent" } : m
       ));
       // Update conversation sidebar with latest message
       setConversations(prev => prev.map(c =>
@@ -987,12 +998,14 @@ export default function Messages() {
 
     const replySnapshot = replyTo ? { replyToId: replyTo.id, replyToText: replyTo.text } : { replyToId: null, replyToText: null };
     const clientId = uuidv4();
+    const isOnline = navigator.onLine;
     const optimistic: Message = {
       id: clientId, sender_id: user.id, text: trimmed || null,
       media_url: mediaUrl || null, media_type: mediaType || null,
       created_at: new Date().toISOString(), read: false,
       reply_to_id: replySnapshot.replyToId,
       reply_to_text: replySnapshot.replyToText,
+      _status: isOnline ? "sending" : "pending",
     };
 
     scrollBehaviorRef.current = "smooth";
@@ -1001,6 +1014,24 @@ export default function Messages() {
     setReplyTo(null);
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     setTimeout(() => inputRef.current?.focus(), 30);
+
+    if (!isOnline) {
+      // Queue for delivery when connection is restored
+      addToPendingQueue({
+        type: "dm", clientId, receiverId: selectedId,
+        text: trimmed || null, mediaUrl: mediaUrl || null, mediaType: mediaType || null,
+        mediaUrls: null, replyToId: replySnapshot.replyToId, replyToText: replySnapshot.replyToText,
+        queuedAt: Date.now(),
+      });
+      return;
+    }
+
+    // Start 15s ack timeout — marks failed if server doesn't confirm
+    const timer = setTimeout(() => {
+      ackTimersRef.current.delete(clientId);
+      setMessages(prev => prev.map(m => m.id === clientId ? { ...m, _status: "failed" } : m));
+    }, 15_000);
+    ackTimersRef.current.set(clientId, timer);
 
     // Fire via Socket.IO — server handles DB insert, notification, and ack
     sendDm({
@@ -1013,6 +1044,55 @@ export default function Messages() {
       ...replySnapshot,
     });
   };
+
+  // ── Retry a failed message ────────────────────────────────────────────
+  const retryMessage = useCallback((m: Message) => {
+    if (!selectedId || !navigator.onLine) {
+      toast({ title: "No internet connection", variant: "destructive" });
+      return;
+    }
+    setMessages(prev => prev.map(x => x.id === m.id ? { ...x, _status: "sending" } : x));
+    const timer = setTimeout(() => {
+      ackTimersRef.current.delete(m.id);
+      setMessages(p => p.map(x => x.id === m.id ? { ...x, _status: "failed" } : x));
+    }, 15_000);
+    ackTimersRef.current.set(m.id, timer);
+    sendDm({
+      clientId: m.id, receiverId: selectedId,
+      text: m.text, mediaUrl: m.media_url, mediaType: m.media_type,
+      mediaUrls: null, replyToId: m.reply_to_id, replyToText: m.reply_to_text,
+    });
+  }, [sendDm, selectedId]);
+
+  // ── Process offline queue when connection is restored ─────────────────
+  useEffect(() => {
+    const processQueue = () => {
+      if (!navigator.onLine) return;
+      const pending = getPendingQueue().filter(item => item.type === "dm");
+      if (pending.length === 0) return;
+      setMessages(prev => {
+        const inState = new Set(prev.map(m => m.id));
+        return prev.map(m =>
+          m._status === "pending" && inState.has(m.id) ? { ...m, _status: "sending" as const } : m
+        );
+      });
+      for (const item of pending) {
+        if (item.type !== "dm") continue;
+        const timer = setTimeout(() => {
+          ackTimersRef.current.delete(item.clientId);
+          setMessages(p => p.map(m => m.id === item.clientId ? { ...m, _status: "failed" as const } : m));
+        }, 15_000);
+        ackTimersRef.current.set(item.clientId, timer);
+        sendDm({
+          clientId: item.clientId, receiverId: item.receiverId,
+          text: item.text, mediaUrl: item.mediaUrl, mediaType: item.mediaType,
+          mediaUrls: item.mediaUrls, replyToId: item.replyToId, replyToText: item.replyToText,
+        });
+      }
+    };
+    window.addEventListener("online", processQueue);
+    return () => window.removeEventListener("online", processQueue);
+  }, [sendDm]);
 
   // ── File upload — instant preview, background upload ────────────────
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>, type: "image" | "video" | "file") => {
@@ -1288,16 +1368,25 @@ export default function Messages() {
   };
 
   // ── Timestamp + tick row ──────────────────────────────────────────────────
-  const Meta = ({ m, isMe }: { m: Message; isMe: boolean }) => (
-    <div style={{ display:"flex", alignItems:"center", justifyContent:"flex-end", gap:3,
-      padding:"2px 10px 6px", fontSize:11, color: isMe ? "rgba(255,255,255,.65)" : "hsl(var(--muted-foreground))", whiteSpace:"nowrap" }}>
-      {m.edited && <span style={{ fontStyle:"italic", opacity:.8 }}>edited ·</span>}
-      <span>{fmtTime(m.created_at)}</span>
-      {isMe && (m.read
-        ? <CheckCheck style={{ width:14, height:14 }} />
-        : <Check style={{ width:14, height:14, opacity:.6 }} />)}
-    </div>
-  );
+  const Meta = ({ m, isMe }: { m: Message; isMe: boolean }) => {
+    const s = m._status;
+    return (
+      <div style={{ display:"flex", alignItems:"center", justifyContent:"flex-end", gap:3,
+        padding:"2px 10px 6px", fontSize:11, color: isMe ? "rgba(255,255,255,.65)" : "hsl(var(--muted-foreground))", whiteSpace:"nowrap" }}>
+        {m.edited && <span style={{ fontStyle:"italic", opacity:.8 }}>edited ·</span>}
+        <span>{fmtTime(m.created_at)}</span>
+        {isMe && (
+          s === "pending" ? <Clock style={{ width:12, height:12, opacity:.55 }} /> :
+          s === "sending" ? <Check style={{ width:14, height:14, opacity:.5 }} /> :
+          s === "failed"  ? <WifiOff style={{ width:12, height:12, color:"rgba(255,80,80,.9)" }} /> :
+          // "sent" or legacy messages (no _status)
+          m.read
+            ? <CheckCheck style={{ width:14, height:14, color: isMe ? "#a8d8f0" : "#53bdeb" }} />
+            : <CheckCheck style={{ width:14, height:14, opacity:.6 }} />
+        )}
+      </div>
+    );
+  };
 
   const renderMessage = (m: Message) => {
     const isMe = m.sender_id === user.id;
@@ -1669,6 +1758,7 @@ export default function Messages() {
 
   return (
     <Layout>
+      <OfflineBanner isSocketConnected={dmConnected} />
       <input ref={imageRef} type="file" accept="image/*" multiple className="hidden" onChange={e => handleFileInput(e, "image")} />
       <input ref={videoRef} type="file" accept="video/mp4,video/quicktime,.mp4,.mov" className="hidden" onChange={e => handleFileInput(e, "video")} />
       <input ref={fileRef} type="file" className="hidden" onChange={e => handleFileInput(e, "file")} />
@@ -1940,6 +2030,15 @@ export default function Messages() {
                             }) : undefined}
                           >
                             {renderMessage(m)}
+                            {m.sender_id === user.id && m._status === "failed" && (
+                              <div className="flex justify-end pr-3 pb-1 -mt-1">
+                                <button
+                                  onClick={() => retryMessage(m)}
+                                  className="flex items-center gap-1 text-xs text-destructive hover:opacity-70 transition-opacity">
+                                  <RefreshCw className="h-3 w-3" /> Tap to retry
+                                </button>
+                              </div>
+                            )}
                           </div>
                         );
                       });
