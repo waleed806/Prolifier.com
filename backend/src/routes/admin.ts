@@ -9,6 +9,7 @@ import {
   getUsers, getStats, getPosts, getActivity,
   getNotices, createNotice, updateNotice, deleteNotice,
   createNoticeSchema, updateNoticeSchema,
+  getMaintenance, setMaintenance,
 } from "../controllers/adminController";
 import { getAllFeedback } from "../controllers/feedbackController";
 
@@ -36,5 +37,7 @@ router.post("/notices",                          validate(createNoticeSchema), c
 router.patch("/notices/:id",                     validate(updateNoticeSchema), updateNotice as any);
 router.delete("/notices/:id",                    deleteNotice as any);
 router.get("/feedback",                          getAllFeedback as any);
+router.get("/maintenance",                       getMaintenance as any);
+router.put("/maintenance",                       setMaintenance as any);
 
 export default router;

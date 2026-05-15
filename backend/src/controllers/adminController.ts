@@ -511,3 +511,28 @@ export async function deleteNotice(req: AuthRequest, res: Response): Promise<voi
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: null });
 }
+
+// ── Maintenance mode ──────────────────────────────────────────────────────────
+
+export async function getMaintenance(_req: AuthRequest, res: Response): Promise<void> {
+  const { data, error } = await supabaseAdmin
+    .from("site_settings")
+    .select("value")
+    .eq("key", "maintenance")
+    .single();
+  if (error && error.code !== "PGRST116") {
+    res.status(500).json({ success: false, error: error.message }); return;
+  }
+  const value = data?.value ?? { enabled: false, description: "" };
+  res.json({ success: true, data: value });
+}
+
+export async function setMaintenance(req: AuthRequest, res: Response): Promise<void> {
+  const { enabled, description } = req.body as { enabled: boolean; description: string };
+  const value = { enabled: !!enabled, description: (description ?? "").slice(0, 500) };
+  const { error } = await supabaseAdmin
+    .from("site_settings")
+    .upsert({ key: "maintenance", value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+  res.json({ success: true, data: value });
+}

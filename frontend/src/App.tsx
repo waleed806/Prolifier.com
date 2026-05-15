@@ -7,14 +7,16 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { UserProvider, useUser } from "@/context/UserContext";
 import { UploadQueueProvider } from "@/context/UploadQueueContext";
+import { MaintenanceOverlay } from "@/components/MaintenanceOverlay";
 
 // Admin pages
-const AdminDashboard = lazyWithReload(() => import("./pages/admin/Dashboard"));
-const AdminUsers     = lazyWithReload(() => import("./pages/admin/Users"));
-const AdminPosts     = lazyWithReload(() => import("./pages/admin/Posts"));
-const AdminReports   = lazyWithReload(() => import("./pages/admin/Reports"));
-const AdminActivity  = lazyWithReload(() => import("./pages/admin/Activity"));
-const AdminFeedbacks = lazyWithReload(() => import("./pages/admin/Feedbacks"));
+const AdminDashboard   = lazyWithReload(() => import("./pages/admin/Dashboard"));
+const AdminUsers       = lazyWithReload(() => import("./pages/admin/Users"));
+const AdminPosts       = lazyWithReload(() => import("./pages/admin/Posts"));
+const AdminReports     = lazyWithReload(() => import("./pages/admin/Reports"));
+const AdminActivity    = lazyWithReload(() => import("./pages/admin/Activity"));
+const AdminFeedbacks   = lazyWithReload(() => import("./pages/admin/Feedbacks"));
+const AdminMaintenance = lazyWithReload(() => import("./pages/admin/Maintenance"));
 
 // Wraps lazy() and auto-reloads once when a chunk fails to load after a deploy.
 function lazyWithReload(fn: () => Promise<{ default: any }>) {
@@ -174,8 +176,9 @@ function AppRoutes() {
         <Route path="/admin/users"    element={<AdminRoute><AdminUsers /></AdminRoute>} />
         <Route path="/admin/posts"    element={<AdminRoute><AdminPosts /></AdminRoute>} />
         <Route path="/admin/reports"  element={<AdminRoute><AdminReports /></AdminRoute>} />
-        <Route path="/admin/activity"   element={<AdminRoute><AdminActivity /></AdminRoute>} />
-        <Route path="/admin/feedbacks"  element={<AdminRoute><AdminFeedbacks /></AdminRoute>} />
+        <Route path="/admin/activity"     element={<AdminRoute><AdminActivity /></AdminRoute>} />
+        <Route path="/admin/feedbacks"    element={<AdminRoute><AdminFeedbacks /></AdminRoute>} />
+        <Route path="/admin/maintenance"  element={<AdminRoute><AdminMaintenance /></AdminRoute>} />
 
         <Route path="*"              element={<NotFound />} />
       </Routes>
@@ -191,6 +194,10 @@ const App = () => (
           <TooltipProvider>
             <Toaster />
             <Sonner />
+            {/* Maintenance overlay — renders for all non-admin users when enabled.
+                Mounted outside BrowserRouter so it covers everything including
+                the router itself and cannot be escaped via navigation. */}
+            <MaintenanceOverlay />
             <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <AppRoutes />
             </BrowserRouter>

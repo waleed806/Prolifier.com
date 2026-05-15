@@ -2,27 +2,22 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useUser } from "@/context/UserContext";
 import { Button } from "@/components/ui/button";
 import {
-  LayoutDashboard, Users, FileText, Flag, Activity, LogOut, ShieldCheck, MessageSquare,
+  LayoutDashboard, Users, Flag, Activity, ShieldCheck, MessageSquare, Wrench, ArrowLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { to: "/admin",             label: "Dashboard", icon: LayoutDashboard },
-  { to: "/admin/users",       label: "Users",     icon: Users },
-  { to: "/admin/posts",       label: "Posts",     icon: FileText },
-  { to: "/admin/reports",     label: "Reports",   icon: Flag },
-  { to: "/admin/activity",    label: "Activity",  icon: Activity },
-  { to: "/admin/feedbacks",   label: "Feedbacks", icon: MessageSquare },
+  { to: "/admin",             label: "Dashboard",   icon: LayoutDashboard },
+  { to: "/admin/users",       label: "Users",       icon: Users },
+  { to: "/admin/reports",     label: "Reports",     icon: Flag },
+  { to: "/admin/activity",    label: "Activity",    icon: Activity },
+  { to: "/admin/feedbacks",   label: "Feedbacks",   icon: MessageSquare },
+  { to: "/admin/maintenance", label: "Maintenance", icon: Wrench },
 ];
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { user, signOut } = useUser();
+  const { user } = useUser();
   const navigate = useNavigate();
-
-  const handleSignOut = async () => {
-    await signOut();
-    navigate("/");
-  };
 
   return (
     <div className="min-h-screen flex bg-background">
@@ -54,14 +49,26 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             </NavLink>
           ))}
         </nav>
-        <div className="px-3 py-3 border-t border-border space-y-2">
-          <div className="px-3 py-1">
-            <p className="text-xs font-medium truncate">{user.name}</p>
-            <p className="text-xs text-muted-foreground capitalize">{user.role}</p>
-          </div>
-          <Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground" onClick={handleSignOut}>
-            <LogOut className="mr-2 h-4 w-4" /> Sign Out
+        <div className="px-3 py-3 border-t border-border space-y-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start text-muted-foreground"
+            onClick={() => navigate("/feed")}
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" /> Back to Site
           </Button>
+          <div className="flex items-center gap-2 px-3 py-1">
+            <div className={`h-5 w-5 rounded-full shrink-0 flex items-center justify-center text-[9px] font-bold text-white ${user.color}`}>
+              {user.avatarUrl
+                ? <img src={user.avatarUrl} alt="" className="w-full h-full object-cover rounded-full" />
+                : user.avatar}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium truncate leading-tight">{user.name}</p>
+              <p className="text-[10px] text-muted-foreground capitalize leading-tight">{user.role}</p>
+            </div>
+          </div>
         </div>
       </aside>
 
