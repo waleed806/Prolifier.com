@@ -11,9 +11,10 @@ export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
 // When the backend returns 403 "suspended", we need to update the UserContext
 // immediately. Because client.ts has no access to React context, UserContext
 // registers a callback here that fires on the first 403 suspension response.
-let _onSuspended: (() => void) | null = null;
-export function setOnSuspended(cb: () => void): void { _onSuspended = cb; }
-function notifySuspended(): void { _onSuspended?.(); }
+export interface SuspensionData { suspended_until: string | null; reason: string | null; }
+let _onSuspended: ((data: SuspensionData) => void) | null = null;
+export function setOnSuspended(cb: (data: SuspensionData) => void): void { _onSuspended = cb; }
+function notifySuspended(data: SuspensionData): void { _onSuspended?.(data); }
 
 // ── Keep-alive ping — prevents Render free-tier backend from sleeping ─────────
 // WHY: Render free tier sleeps after 15 min of inactivity. The wake-up takes
@@ -145,7 +146,7 @@ async function handleResponse<T>(res: Response): Promise<T> {
   // Notify UserContext so the UI switches to SuspendedScreen immediately,
   // regardless of whether the Supabase realtime channel fired.
   if (res.status === 403 && json.error === "Your account has been suspended.") {
-    notifySuspended();
+    notifySuspended({ suspended_until: json.suspended_until ?? null, reason: json.reason ?? null });
   }
   if (!json.success) {
     const err = new Error(json.error ?? "Request failed") as any;

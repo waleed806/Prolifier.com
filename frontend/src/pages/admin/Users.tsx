@@ -469,12 +469,6 @@ export default function AdminUsers() {
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
 
-  // Auto-refresh every 5s
-  useEffect(() => {
-    const id = setInterval(fetchUsers, 5_000);
-    return () => clearInterval(id);
-  }, [fetchUsers]);
-
   const openDrawer = (user: AdminUser) => { setDrawerUserId(user.id); setDrawerOpen(true); };
 
   // ── Moderation actions ────────────────────────────────────────────────────────
@@ -489,9 +483,15 @@ export default function AdminUsers() {
       await apiPatch(`/api/admin/users/${suspendTarget.id}/status`, {
         status: "suspended", durationDays, reason: suspendReason.trim() || undefined,
       });
+      const untilMs = suspendDuration === "custom" && customDate
+        ? new Date(customDate).getTime()
+        : Date.now() + durationDays * 86_400_000;
+      const suspendedUntil = new Date(untilMs).toISOString();
+      setUsers(prev => prev.map(u =>
+        u.id === suspendTarget.id ? { ...u, account_status: "suspended", suspended_until: suspendedUntil } : u
+      ));
       toast({ title: "User Suspended", description: `${suspendTarget.name} has been suspended.` });
       setSuspendTarget(null); setSuspendDuration("24h"); setCustomDate(""); setSuspendReason("");
-      fetchUsers();
     } catch (e: any) {
       toast({ title: "Failed to suspend", description: e.message, variant: "destructive" });
     } finally { setSuspending(false); }
@@ -502,9 +502,11 @@ export default function AdminUsers() {
     setBanning(true);
     try {
       await apiPatch(`/api/admin/users/${banTarget.id}/status`, { status: "banned", reason: banReason.trim() });
+      setUsers(prev => prev.map(u =>
+        u.id === banTarget.id ? { ...u, account_status: "banned" } : u
+      ));
       toast({ title: "User Banned", variant: "destructive" });
       setBanTarget(null); setBanReason("");
-      fetchUsers();
     } catch (e: any) {
       toast({ title: "Failed to ban", description: e.message, variant: "destructive" });
     } finally { setBanning(false); }
@@ -517,6 +519,9 @@ export default function AdminUsers() {
     try {
       if (type === "activate") {
         await apiPatch(`/api/admin/users/${user.id}/status`, { status: "active" });
+        setUsers(prev => prev.map(u =>
+          u.id === user.id ? { ...u, account_status: "active", suspended_until: null } : u
+        ));
         toast({ title: user.account_status === "banned" ? "User Unbanned" : "Suspension Removed" });
       } else if (type === "force_logout") {
         await apiPost(`/api/admin/users/${user.id}/force-logout`, { reason: confirmReason.trim() || undefined });
@@ -525,7 +530,7 @@ export default function AdminUsers() {
         await apiPost(`/api/admin/users/${user.id}/reset-password`, {});
         toast({ title: "Password Reset Sent", description: `Reset email sent to ${user.name}.` });
       }
-      setConfirm(null); setConfirmReason(""); fetchUsers();
+      setConfirm(null); setConfirmReason("");
     } catch (e: any) {
       toast({ title: "Action failed", description: e.message, variant: "destructive" });
     } finally { setProcessing(false); }
@@ -836,7 +841,7 @@ export default function AdminUsers() {
             <div className="space-y-2">
               <Label>Reason <span className="text-muted-foreground text-xs">(optional)</span></Label>
               <Textarea value={suspendReason} onChange={e => setSuspendReason(e.target.value)}
-                placeholder="Reason for suspension…" rows={2} className="resize-none text-sm" />
+                placeholder="Violation of community guidelines" rows={2} className="resize-none text-sm" />
             </div>
           </div>
           <DialogFooter>

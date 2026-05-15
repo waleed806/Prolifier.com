@@ -160,7 +160,18 @@ export async function requireAuth(
     return;
   }
   if (cached.accountStatus === "suspended") {
-    res.status(403).json({ success: false, error: "Your account has been suspended." });
+    // Fetch suspension details so the client can show time remaining + reason
+    const [profileRes, actionRes] = await Promise.all([
+      supabaseAdmin.from("profiles").select("suspended_until").eq("id", userId).single(),
+      supabaseAdmin.from("admin_actions").select("reason").eq("target_id", userId)
+        .eq("action", "suspended").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    res.status(403).json({
+      success: false,
+      error: "Your account has been suspended.",
+      suspended_until: profileRes.data?.suspended_until ?? null,
+      reason: actionRes.data?.reason ?? null,
+    });
     return;
   }
 

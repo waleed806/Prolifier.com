@@ -74,7 +74,9 @@ const PageLoader = () => (
 );
 
 const SuspendedScreen = () => {
-  const { signOut } = useUser();
+  const { signOut, user } = useUser();
+  const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
+  const expired = until ? until < new Date() : false;
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <div className="max-w-sm w-full text-center space-y-4">
@@ -84,8 +86,19 @@ const SuspendedScreen = () => {
           </svg>
         </div>
         <h1 className="text-xl font-bold text-foreground">Account Suspended</h1>
+        {until && !expired && (
+          <p className="text-sm font-medium text-destructive">
+            Until {until.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+          </p>
+        )}
+        {user.suspensionReason && (
+          <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-left">
+            <p className="text-xs font-medium text-muted-foreground mb-0.5">Reason</p>
+            <p className="text-sm text-foreground">{user.suspensionReason}</p>
+          </div>
+        )}
         <p className="text-sm text-muted-foreground leading-relaxed">
-          Your account has been suspended. Kindly contact us at prolifiersupport@gmail.com
+          For appeals, contact us at prolifiersupport@gmail.com
         </p>
         <button
           onClick={async () => { await signOut(); }}
@@ -113,7 +126,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   if (loading || (session && !user.id)) return <PageLoader />;
   if (!session) return <Navigate to="/" replace />;
   if (user.deletedAt) return <Navigate to="/recover" replace />;
-  if (user.accountStatus === "banned") return <SuspendedScreen />;
+  if (user.accountStatus === "banned" || user.accountStatus === "suspended") return <SuspendedScreen />;
   if (!profileComplete) return <Navigate to="/setup" replace />;
   return <>{children}</>;
 }
@@ -137,7 +150,7 @@ function SetupRoute({ children }: { children: React.ReactNode }) {
 function AuthRoute({ children }: { children: React.ReactNode }) {
   const { session, loading, profileComplete, user } = useUser();
   if (loading) return <PageLoader />;
-  if (session && user.id && user.accountStatus === "banned") return <SuspendedScreen />;
+  if (session && user.id && (user.accountStatus === "banned" || user.accountStatus === "suspended")) return <SuspendedScreen />;
   if (session) return <Navigate to={profileComplete ? "/feed" : "/setup"} replace />;
   return <>{children}</>;
 }
