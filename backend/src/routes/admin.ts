@@ -10,7 +10,7 @@ import {
   getNotices, createNotice, updateNotice, deleteNotice,
   createNoticeSchema, updateNoticeSchema,
   getMaintenance, setMaintenance,
-  getUserDetail, forceLogout, resetPassword, toggleMessagingMute,
+  getUserDetail, forceLogout, resetPassword,
 } from "../controllers/adminController";
 import { getAllFeedback } from "../controllers/feedbackController";
 
@@ -33,7 +33,6 @@ router.get("/users",                             getUsers as any);
 router.get("/users/:id",                         getUserDetail as any);
 router.post("/users/:id/force-logout",           forceLogout as any);
 router.post("/users/:id/reset-password",         resetPassword as any);
-router.patch("/users/:id/messaging-mute",       toggleMessagingMute as any);
 router.get("/stats",                             getStats as any);
 router.get("/posts",                             getPosts as any);
 router.get("/activity",                          getActivity as any);

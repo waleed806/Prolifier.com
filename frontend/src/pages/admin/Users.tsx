@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   Search, MoreHorizontal, Ban, ShieldOff, ShieldCheck, Clock, AlertTriangle,
-  ChevronLeft, ChevronRight, VolumeX, Volume2, LogOut, KeyRound,
+  ChevronLeft, ChevronRight, LogOut, KeyRound, RefreshCw,
   ExternalLink, Flag, User as UserIcon, Wifi, WifiOff,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -30,9 +30,9 @@ import { cn } from "@/lib/utils";
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface AdminUser {
-  id: string; name: string; avatar: string; color: string;
+  id: string; name: string; avatar: string; avatar_url: string | null; color: string;
   role: string; account_status: string; suspended_until: string | null;
-  messaging_muted: boolean; last_active: string | null; profile_complete: boolean;
+  last_active: string | null; profile_complete: boolean;
   created_at: string; postsCount: number; reportsCount: number;
 }
 
@@ -95,7 +95,6 @@ function getRiskFlags(user: AdminUser) {
   else if (user.reportsCount >= 3) flags.push({ label: "Many reports", cls: "text-orange-500 bg-orange-500/10 border-orange-500/20" });
   const ageDays = (Date.now() - new Date(user.created_at).getTime()) / 86400000;
   if (ageDays < 7)                 flags.push({ label: "New account",  cls: "text-blue-500 bg-blue-500/10 border-blue-500/20" });
-  if (user.messaging_muted)        flags.push({ label: "Msg muted",    cls: "text-yellow-600 bg-yellow-500/10 border-yellow-500/20" });
   return flags;
 }
 
@@ -114,13 +113,11 @@ function getPageNumbers(cur: number, total: number): (number | "…")[] {
 const ACTION_LABELS: Record<string, string> = {
   active: "reactivated", suspended: "suspended", banned: "banned",
   force_logout: "force logged out", reset_password: "sent password reset to",
-  mute_messaging: "muted messaging for", unmute_messaging: "unmuted messaging for",
 };
 
 const actionDotColors: Record<string, string> = {
   active: "bg-emerald-500", suspended: "bg-amber-500", banned: "bg-red-500",
   force_logout: "bg-blue-500", reset_password: "bg-violet-500",
-  mute_messaging: "bg-yellow-500", unmute_messaging: "bg-emerald-400",
 };
 
 // ── ConfirmDialog ─────────────────────────────────────────────────────────────
@@ -213,9 +210,10 @@ function UserDetailSheet({
               </div>
             </div>
           ) : (
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 pr-8">
               <div className="flex items-center gap-3">
                 <Avatar className="h-10 w-10 shrink-0">
+                  <AvatarImage src={detail.avatar_url ?? undefined} />
                   <AvatarFallback className={cn("text-xs font-bold text-white", detail.color || "bg-primary")}>
                     {detail.avatar || "?"}
                   </AvatarFallback>
@@ -244,7 +242,7 @@ function UserDetailSheet({
               <TabsTrigger value="security"   className="text-xs">Security</TabsTrigger>
             </TabsList>
 
-            <ScrollArea className="flex-1 mt-3">
+            <ScrollArea className="flex-1 mt-3 overflow-hidden">
 
               {/* ── Overview ── */}
               <TabsContent value="overview" className="px-5 pb-5 mt-0 space-y-4">
@@ -274,11 +272,6 @@ function UserDetailSheet({
                     );
                   })()} />
                   <DetailRow label="Profile"    value={detail.profile_complete ? "Completed" : <span className="text-blue-500">Setup in progress</span>} />
-                  <DetailRow label="Messaging"  value={
-                    detail.messaging_muted
-                      ? <span className="flex items-center gap-1 text-yellow-600"><VolumeX className="h-3.5 w-3.5" /> Muted</span>
-                      : <span className="flex items-center gap-1 text-emerald-500"><Volume2 className="h-3.5 w-3.5" /> Active</span>
-                  } />
                   {detail.account_status === "suspended" && detail.suspended_until && (
                     <DetailRow label="Until" value={
                       <span className="text-amber-500">
@@ -293,10 +286,14 @@ function UserDetailSheet({
                 <Separator />
 
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" className="text-xs gap-1.5" asChild>
-                    <a href={`/profile/${detail.id}`} target="_blank" rel="noopener noreferrer">
-                      <ExternalLink className="h-3 w-3" /> View Profile
-                    </a>
+                  <Button size="sm" variant="outline" className="text-xs gap-1.5" onClick={() => {
+                    if (!detail.profile_complete) {
+                      toast({ title: "Profile not created", description: `${detail.name} hasn't completed their profile setup yet.`, variant: "destructive" });
+                      return;
+                    }
+                    window.open(`/profile/${detail.id}`, "_blank");
+                  }}>
+                    <ExternalLink className="h-3 w-3" /> Visit Profile
                   </Button>
                   {detail.account_status !== "banned" && (
                     <Button size="sm" variant="outline" className="text-xs gap-1.5"
@@ -444,7 +441,7 @@ export default function AdminUsers() {
 
   // Generic confirm
   const [confirm, setConfirm] = useState<{
-    type: "activate" | "force_logout" | "reset_password" | "mute" | "unmute";
+    type: "activate" | "force_logout" | "reset_password";
     user: AdminUser;
   } | null>(null);
   const [confirmReason, setConfirmReason] = useState("");
@@ -464,6 +461,12 @@ export default function AdminUsers() {
   }, [page, search, statusFilter]);
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
+
+  // Auto-refresh every 30s
+  useEffect(() => {
+    const id = setInterval(fetchUsers, 30_000);
+    return () => clearInterval(id);
+  }, [fetchUsers]);
 
   const openDrawer = (user: AdminUser) => { setDrawerUserId(user.id); setDrawerOpen(true); };
 
@@ -514,12 +517,6 @@ export default function AdminUsers() {
       } else if (type === "reset_password") {
         await apiPost(`/api/admin/users/${user.id}/reset-password`, {});
         toast({ title: "Password Reset Sent", description: `Reset email sent to ${user.name}.` });
-      } else if (type === "mute") {
-        await apiPatch(`/api/admin/users/${user.id}/messaging-mute`, { muted: true, reason: confirmReason.trim() || undefined });
-        toast({ title: "Messaging Muted" });
-      } else if (type === "unmute") {
-        await apiPatch(`/api/admin/users/${user.id}/messaging-mute`, { muted: false });
-        toast({ title: "Messaging Unmuted" });
       }
       setConfirm(null); setConfirmReason(""); fetchUsers();
     } catch (e: any) {
@@ -565,6 +562,9 @@ export default function AdminUsers() {
               <span className="text-xs text-muted-foreground whitespace-nowrap ml-auto">
                 {total} user{total !== 1 ? "s" : ""}
               </span>
+              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={fetchUsers} title="Refresh">
+                <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+              </Button>
             </div>
           </CardHeader>
 
@@ -600,7 +600,8 @@ export default function AdminUsers() {
                     const { label: activeLabel, online } = formatLastActive(user.last_active);
                     const ds    = getDisplayStatus(user);
                     const flags = getRiskFlags(user);
-                    const isSelf = user.id === me.id;
+                    const isSelf        = user.id === me.id;
+                    const isAdminTarget = user.role === "admin";
 
                     return (
                       <TableRow
@@ -612,6 +613,7 @@ export default function AdminUsers() {
                         <TableCell>
                           <div className="flex items-center gap-2.5">
                             <Avatar className="h-8 w-8 shrink-0">
+                              <AvatarImage src={user.avatar_url ?? undefined} />
                               <AvatarFallback className={cn("text-xs font-bold text-white", user.color || "bg-primary")}>
                                 {user.avatar || "?"}
                               </AvatarFallback>
@@ -697,32 +699,26 @@ export default function AdminUsers() {
                               <DropdownMenuItem onClick={() => openDrawer(user)}>
                                 <UserIcon className="mr-2 h-4 w-4" /> View Details
                               </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => window.open(`/profile/${user.id}`, "_blank")}>
-                                <ExternalLink className="mr-2 h-4 w-4" /> View Profile
+                              <DropdownMenuItem onClick={() => {
+                                if (!user.profile_complete) {
+                                  toast({ title: "Profile not created", description: `${user.name} hasn't completed their profile setup yet.`, variant: "destructive" });
+                                  return;
+                                }
+                                window.open(`/profile/${user.id}`, "_blank");
+                              }}>
+                                <ExternalLink className="mr-2 h-4 w-4" /> Visit Profile
                               </DropdownMenuItem>
 
                               <DropdownMenuSeparator />
 
-                              {user.messaging_muted ? (
-                                <DropdownMenuItem onClick={() => { setConfirm({ type: "unmute", user }); setConfirmReason(""); }}>
-                                  <Volume2 className="mr-2 h-4 w-4" /> Unmute Messaging
-                                </DropdownMenuItem>
-                              ) : (
-                                <DropdownMenuItem disabled={isSelf} onClick={() => { setConfirm({ type: "mute", user }); setConfirmReason(""); }}>
-                                  <VolumeX className="mr-2 h-4 w-4" /> Mute Messaging
-                                </DropdownMenuItem>
-                              )}
-
-                              <DropdownMenuSeparator />
-
                               {user.account_status !== "active" && (
-                                <DropdownMenuItem disabled={isSelf} onClick={() => { setConfirm({ type: "activate", user }); setConfirmReason(""); }}>
+                                <DropdownMenuItem disabled={isSelf || isAdminTarget} onClick={() => { setConfirm({ type: "activate", user }); setConfirmReason(""); }}>
                                   <ShieldCheck className="mr-2 h-4 w-4" />
                                   {user.account_status === "banned" ? "Unban User" : "Remove Suspension"}
                                 </DropdownMenuItem>
                               )}
                               {user.account_status !== "banned" && (
-                                <DropdownMenuItem disabled={isSelf} onClick={() => { setSuspendTarget(user); setSuspendDuration("24h"); setCustomDate(""); setSuspendReason(""); }}>
+                                <DropdownMenuItem disabled={isSelf || isAdminTarget} onClick={() => { setSuspendTarget(user); setSuspendDuration("24h"); setCustomDate(""); setSuspendReason(""); }}>
                                   <ShieldOff className="mr-2 h-4 w-4" />
                                   {user.account_status === "suspended" ? "Change Suspension" : "Suspend User"}
                                 </DropdownMenuItem>
@@ -730,7 +726,7 @@ export default function AdminUsers() {
 
                               <DropdownMenuSeparator />
 
-                              <DropdownMenuItem disabled={isSelf} onClick={() => { setConfirm({ type: "force_logout", user }); setConfirmReason(""); }}>
+                              <DropdownMenuItem disabled={isSelf || isAdminTarget} onClick={() => { setConfirm({ type: "force_logout", user }); setConfirmReason(""); }}>
                                 <LogOut className="mr-2 h-4 w-4" /> Force Logout
                               </DropdownMenuItem>
                               <DropdownMenuItem disabled={isSelf} onClick={() => { setConfirm({ type: "reset_password", user }); setConfirmReason(""); }}>
@@ -741,7 +737,7 @@ export default function AdminUsers() {
 
                               {user.account_status !== "banned" && (
                                 <DropdownMenuItem
-                                  disabled={isSelf}
+                                  disabled={isSelf || isAdminTarget}
                                   className="text-destructive focus:text-destructive"
                                   onClick={() => { setBanTarget(user); setBanReason(""); }}
                                 >
@@ -881,8 +877,6 @@ export default function AdminUsers() {
           activate:       { title: `Reactivate ${confirm.user.name}`, description: "This restores the user's full access.", confirmLabel: "Reactivate" },
           force_logout:   { title: `Force Logout ${confirm.user.name}`, description: "All active sessions will be terminated immediately.", confirmLabel: "Force Logout", confirmVariant: "destructive", showReason: true },
           reset_password: { title: `Reset Password for ${confirm.user.name}`, description: "A password reset link will be emailed to the user.", confirmLabel: "Send Reset Email" },
-          mute:           { title: `Mute Messaging for ${confirm.user.name}`, description: "This user will not be able to send messages.", confirmLabel: "Mute", showReason: true },
-          unmute:         { title: `Unmute ${confirm.user.name}`, description: "This user will be able to send messages again.", confirmLabel: "Unmute" },
         };
         const cfg = cfgs[confirm.type];
         return (

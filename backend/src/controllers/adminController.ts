@@ -41,13 +41,16 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
 
   if (body.status === "banned") {
     updatePayload.deleted_at = new Date().toISOString();
-    // Disable Supabase auth login for this user
     await supabaseAdmin.auth.admin.updateUserById(targetId, { ban_duration: "876600h" }).catch(() => {});
+    // Kick all active sessions immediately
+    await (supabaseAdmin.auth.admin as any).signOut(targetId, "global").catch(() => {});
   }
 
   if (body.status === "suspended" && body.durationDays) {
     const until = new Date(Date.now() + body.durationDays * 86_400_000).toISOString();
     updatePayload.suspended_until = until;
+    // Kick all active sessions immediately
+    await (supabaseAdmin.auth.admin as any).signOut(targetId, "global").catch(() => {});
   }
 
   if (body.status === "active") {
@@ -302,6 +305,13 @@ export async function resolveReport(req: AuthRequest, res: Response): Promise<vo
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function toAvatarUrl(avatar: string | null): string | null {
+  if (!avatar) return null;
+  if (avatar.startsWith("http")) return avatar;
+  const base = process.env.SUPABASE_URL ?? "";
+  return `${base}/storage/v1/object/public/avatars/${avatar}`;
+}
+
 function buildUsersQuery(
   search: string, status: string, offset: number, limit: number,
   fullSelect: boolean,
@@ -343,14 +353,9 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
 
   const userIds = (data || []).map((u: any) => u.id);
 
-  // Use COUNT via filter rather than fetching all rows — much faster on large tables.
   const [postsRes, reportsRes] = await Promise.all([
     userIds.length
-      ? supabaseAdmin.rpc("count_posts_by_users", { user_ids: userIds }).then(
-          r => r,
-          // fallback to row-fetch if RPC doesn't exist yet
-          () => supabaseAdmin.from("posts").select("user_id").in("user_id", userIds).is("deleted_at", null),
-        )
+      ? supabaseAdmin.from("posts").select("user_id").in("user_id", userIds).is("deleted_at", null)
       : Promise.resolve({ data: [] }),
     userIds.length
       ? supabaseAdmin.from("reports").select("target_id").in("target_id", userIds)
@@ -360,10 +365,7 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
   const postCounts: Record<string, number> = {};
   const reportCounts: Record<string, number> = {};
   for (const p of (postsRes as any).data || []) {
-    // RPC returns { user_id, cnt } rows; row-fetch returns { user_id } rows.
-    const uid = p.user_id;
-    const n   = typeof p.cnt === "number" ? p.cnt : 1;
-    postCounts[uid] = (postCounts[uid] || 0) + n;
+    postCounts[p.user_id] = (postCounts[p.user_id] || 0) + 1;
   }
   for (const r of (reportsRes as any).data || []) {
     reportCounts[r.target_id] = (reportCounts[r.target_id] || 0) + 1;
@@ -371,10 +373,11 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
 
   const items = (data || []).map((u: any) => ({
     ...u,
-    suspended_until:  u.suspended_until  ?? null,
-    messaging_muted:  u.messaging_muted  ?? false,
-    postsCount:   postCounts[u.id]   || 0,
-    reportsCount: reportCounts[u.id] || 0,
+    avatar_url:      toAvatarUrl(u.avatar),
+    suspended_until: u.suspended_until ?? null,
+    messaging_muted: u.messaging_muted ?? false,
+    postsCount:      postCounts[u.id]   || 0,
+    reportsCount:    reportCounts[u.id] || 0,
   }));
 
   res.json({ success: true, data: { items, total: count ?? 0 } });
@@ -417,6 +420,7 @@ export async function getUserDetail(req: AuthRequest, res: Response): Promise<vo
     success: true,
     data: {
       ...profile,
+      avatar_url:       toAvatarUrl(profile.avatar),
       postsCount:       postsRes.count       ?? 0,
       connectionsCount: connectionsRes.count  ?? 0,
       recentReports:    reportsRes.data       ?? [],
