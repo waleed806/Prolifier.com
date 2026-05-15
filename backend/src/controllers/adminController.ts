@@ -49,12 +49,14 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
   if (body.status === "suspended" && body.durationDays) {
     const until = new Date(Date.now() + body.durationDays * 86_400_000).toISOString();
     updatePayload.suspended_until = until;
+    updatePayload.suspension_reason = body.reason ?? null;
     // Kick all active sessions immediately
     await (supabaseAdmin.auth.admin as any).signOut(targetId, "global").catch(() => {});
   }
 
   if (body.status === "active") {
     updatePayload.suspended_until = null;
+    updatePayload.suspension_reason = null;
     // Re-enable auth login
     await supabaseAdmin.auth.admin.updateUserById(targetId, { ban_duration: "none" }).catch(() => {});
   }

@@ -167,6 +167,8 @@ function profileFromRow(userId: string, email: string, row: any): CurrentUser {
     roles: row.roles || [],
     role: row.role || "user",
     accountStatus: row.account_status || "active",
+    suspendedUntil: row.suspended_until || null,
+    suspensionReason: row.suspension_reason || null,
     github: row.github || "",
     website: row.website || "",
     twitter: row.twitter || "",
@@ -524,14 +526,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
     const checkAccountState = async () => {
       const { data, error } = await (supabase as any)
         .from("profiles")
-        .select("account_status, suspended_until")
+        .select("account_status, suspended_until, suspension_reason")
         .eq("id", id)
         .maybeSingle();
       if (error || !data) return;
       if (data.account_status === "banned") {
         setUser(prev => ({ ...prev, accountStatus: "banned" }));
       } else if (data.account_status === "suspended") {
-        setUser(prev => ({ ...prev, accountStatus: "suspended", suspendedUntil: data.suspended_until ?? null }));
+        setUser(prev => ({ ...prev, accountStatus: "suspended", suspendedUntil: data.suspended_until ?? null, suspensionReason: data.suspension_reason ?? null }));
       }
     };
 
@@ -556,7 +558,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
         if (row.account_status === "banned") {
           setUser(prev => ({ ...prev, accountStatus: "banned" }));
         } else if (row.account_status === "suspended") {
-          setUser(prev => ({ ...prev, accountStatus: "suspended", suspendedUntil: row.suspended_until ?? null }));
+          setUser(prev => ({ ...prev, accountStatus: "suspended", suspendedUntil: row.suspended_until ?? null, suspensionReason: row.suspension_reason ?? null }));
         }
         // Also pick up role changes (verified tick without refresh)
         if (row.role && row.role !== user.role) {

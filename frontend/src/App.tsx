@@ -75,36 +75,54 @@ const PageLoader = () => (
 
 const SuspendedScreen = () => {
   const { signOut, user } = useUser();
+  const isBanned = user.accountStatus === "banned";
   const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
   const expired = until ? until < new Date() : false;
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4">
       <div className="max-w-sm w-full text-center space-y-4">
         <div className="h-16 w-16 rounded-full bg-destructive/10 flex items-center justify-center mx-auto">
           <svg className="h-8 w-8 text-destructive" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            {isBanned
+              ? <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+              : <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            }
           </svg>
         </div>
-        <h1 className="text-xl font-bold text-foreground">Account Suspended</h1>
-        {until && !expired && (
-          <p className="text-sm font-medium text-destructive">
-            Until {until.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+
+        <h1 className="text-xl font-bold text-foreground">
+          {isBanned ? "Account Banned" : "Account Suspended"}
+        </h1>
+
+        {isBanned ? (
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Your account has been permanently banned from Prolifier.
           </p>
+        ) : (
+          <>
+            {until && !expired && (
+              <p className="text-sm font-medium text-destructive">
+                Until {until.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </p>
+            )}
+            {user.suspensionReason && (
+              <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-left">
+                <p className="text-xs font-medium text-muted-foreground mb-0.5">Reason</p>
+                <p className="text-sm text-foreground">{user.suspensionReason}</p>
+              </div>
+            )}
+          </>
         )}
-        {user.suspensionReason && (
-          <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-left">
-            <p className="text-xs font-medium text-muted-foreground mb-0.5">Reason</p>
-            <p className="text-sm text-foreground">{user.suspensionReason}</p>
-          </div>
-        )}
-        <p className="text-sm text-muted-foreground leading-relaxed">
+
+        <p className="text-sm text-muted-foreground">
           For appeals, contact us at prolifiersupport@gmail.com
         </p>
         <button
           onClick={async () => { await signOut(); }}
-          className="block w-full text-xs text-muted-foreground hover:text-foreground transition-colors pt-1"
+          className="w-full px-4 py-2.5 text-sm font-medium rounded-lg border border-border bg-background hover:bg-accent text-foreground transition-colors"
         >
-          Sign out
+          Sign Out
         </button>
       </div>
     </div>
