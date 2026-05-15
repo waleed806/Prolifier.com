@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useState, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "@/context/ThemeContext";
 import { useUser } from "@/context/UserContext";
-import { Home, Search, MessageCircle, Users, Bell, Settings, Sun, Moon, MessageSquarePlus, Plus, Handshake } from "lucide-react";
+import { Home, Search, MessageCircle, Users, Bell, Settings, Sun, Moon, MessageSquarePlus, Plus, Handshake, ShieldCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/lib/supabase";
 import { getSharedSocket } from "@/lib/socket";
@@ -494,6 +494,20 @@ export default function Layout({ children }: { children: ReactNode }) {
             <MessageSquarePlus className="h-4 w-4 shrink-0" />
             Feedback
           </Link>
+
+          {["admin", "moderator"].includes(user.role) && (
+            <Link
+              to="/admin"
+              className={`flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 ${
+                pathname.startsWith("/admin")
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              Admin Panel
+            </Link>
+          )}
 
           <button
             onClick={handleNewPost}
