@@ -6,7 +6,7 @@ import {
   updateUserStatus, deleteContent, getReports, resolveReport,
   getModerationFlags, resolveModerationFlag,
   updateUserStatusSchema, resolveReportSchema,
-  getUsers, getStats, getPosts, getActivity,
+  getUsers, getStats, getPosts, getActivity, getDashboard,
   getNotices, createNotice, updateNotice, deleteNotice,
   createNoticeSchema, updateNoticeSchema,
   getMaintenance, setMaintenance,
@@ -34,6 +34,7 @@ router.get("/users/:id",                         getUserDetail as any);
 router.post("/users/:id/force-logout",           forceLogout as any);
 router.post("/users/:id/reset-password",         resetPassword as any);
 router.get("/stats",                             getStats as any);
+router.get("/dashboard",                         getDashboard as any);
 router.get("/posts",                             getPosts as any);
 router.get("/activity",                          getActivity as any);
 router.get("/notices",                           getNotices as any);

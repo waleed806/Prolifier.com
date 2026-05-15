@@ -105,6 +105,10 @@ export function emitToUserExcept(userId: string, exceptSocketId: string, event: 
   _io?.to(`user:${userId}`).except(exceptSocketId).emit(event as any, payload);
 }
 
+export function getOnlineSocketCount(): number {
+  return _io?.sockets.sockets.size ?? 0;
+}
+
 // ── Main init ─────────────────────────────────────────────────────────────────
 
 export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<string>) {

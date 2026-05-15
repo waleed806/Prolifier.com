@@ -3,6 +3,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
 import { invalidateRoleCache } from "../middleware/requireAuth";
+import { getOnlineSocketCount } from "../lib/socketServer";
 
 export const updateUserStatusSchema = z.object({
   status: z.enum(["active", "suspended", "banned"]),
@@ -513,6 +514,107 @@ export async function getStats(_req: AuthRequest, res: Response): Promise<void> 
   };
 
   res.json({ success: true, data: stats });
+}
+
+// ── Dashboard (comprehensive single-call) ─────────────────────────────────────
+
+export async function getDashboard(_req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const now = new Date();
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const todayISO = todayStart.toISOString();
+
+    const sevenDaysAgo = new Date(now);
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+    sevenDaysAgo.setHours(0, 0, 0, 0);
+
+    const safe = (p: PromiseLike<any>): Promise<any> =>
+      Promise.resolve(p).catch(() => ({ count: null, data: null, error: null }));
+
+    const [
+      totalUsersRes,
+      newUsersTodayRes,
+      activeUsersTodayRes,
+      postsTodayRes,
+      dmsTodayRes,
+      groupMsgsTodayRes,
+      pendingReportsRes,
+      bannedRes,
+      suspendedRes,
+      activityRes,
+      reportsRes,
+      growthRes,
+    ] = await Promise.all([
+      safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).is("deleted_at", null)),
+      safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).gte("created_at", todayISO)),
+      safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).gte("last_active", todayISO)),
+      safe(supabaseAdmin.from("posts").select("*", { count: "exact", head: true }).gte("created_at", todayISO)),
+      safe(supabaseAdmin.from("messages").select("*", { count: "exact", head: true }).gte("created_at", todayISO)),
+      safe(supabaseAdmin.from("group_messages").select("*", { count: "exact", head: true }).gte("created_at", todayISO)),
+      safe(supabaseAdmin.from("reports").select("*", { count: "exact", head: true }).eq("status", "pending")),
+      safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).eq("account_status", "banned")),
+      safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).eq("account_status", "suspended")),
+      supabaseAdmin
+        .from("admin_actions")
+        .select("id, action, created_at, admin:admin_id(name), target:target_id(name)")
+        .order("created_at", { ascending: false })
+        .limit(8),
+      supabaseAdmin
+        .from("reports")
+        .select("id, reason, target_type, status, created_at, reporter:reporter_id(name)")
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(6),
+      supabaseAdmin
+        .from("profiles")
+        .select("created_at")
+        .gte("created_at", sevenDaysAgo.toISOString()),
+    ]);
+
+    // Build 7-day growth chart
+    const growthMap: Record<string, number> = {};
+    for (const row of (growthRes.data || [])) {
+      const key = (row.created_at as string).slice(0, 10);
+      growthMap[key] = (growthMap[key] || 0) + 1;
+    }
+    const growth = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(sevenDaysAgo);
+      d.setDate(d.getDate() + i);
+      const key = d.toISOString().slice(0, 10);
+      return {
+        date: d.toLocaleDateString("en-US", { weekday: "short" }),
+        users: growthMap[key] || 0,
+      };
+    });
+
+    res.json({
+      success: true,
+      data: {
+        kpi: {
+          totalUsers:       (totalUsersRes as any).count      ?? 0,
+          newUsersToday:    (newUsersTodayRes as any).count   ?? 0,
+          activeUsersToday: (activeUsersTodayRes as any).count ?? 0,
+          postsToday:       (postsTodayRes as any).count      ?? 0,
+          messagesToday:    ((dmsTodayRes as any).count ?? 0) + ((groupMsgsTodayRes as any).count ?? 0),
+          pendingReports:   (pendingReportsRes as any).count  ?? 0,
+          bannedUsers:      (bannedRes as any).count          ?? 0,
+          suspendedUsers:   (suspendedRes as any).count       ?? 0,
+          onlineUsers:      getOnlineSocketCount(),
+        },
+        growth,
+        recentActivity: activityRes.data ?? [],
+        recentReports:  reportsRes.data  ?? [],
+        health: {
+          database:     !(totalUsersRes as any).error ? "healthy" : "degraded",
+          uptime:       Math.floor(process.uptime()),
+          redisEnabled: !!process.env.REDIS_URL,
+        },
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message ?? "Internal error" });
+  }
 }
 
 // ── Posts list ────────────────────────────────────────────────────────────────
