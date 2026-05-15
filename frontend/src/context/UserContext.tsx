@@ -8,7 +8,7 @@ import { createContext, useContext, useEffect, useState, useRef, ReactNode, useC
 import { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { logger } from "@/lib/logger";
-import { setOnSuspended, type SuspensionData } from "@/api/client";
+import { setOnSuspended } from "@/api/client";
 import { trackLogin } from "@/api/loginHistory";
 import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { toast } from "@/hooks/use-toast";
@@ -31,8 +31,6 @@ export type CurrentUser = {
   roles: string[];
   role: string;
   accountStatus: string;
-  suspendedUntil: string | null;
-  suspensionReason: string | null;
   github: string;
   website: string;
   twitter: string;
@@ -62,8 +60,6 @@ const DEFAULT_USER: CurrentUser = {
   roles: [],
   role: "user",
   accountStatus: "active",
-  suspendedUntil: null,
-  suspensionReason: null,
   github: "",
   website: "",
   twitter: "",
@@ -167,8 +163,6 @@ function profileFromRow(userId: string, email: string, row: any): CurrentUser {
     roles: row.roles || [],
     role: row.role || "user",
     accountStatus: row.account_status || "active",
-    suspendedUntil: row.suspended_until || null,
-    suspensionReason: row.suspension_reason || null,
     github: row.github || "",
     website: row.website || "",
     twitter: row.twitter || "",
@@ -512,13 +506,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
     if (!authUser?.id) return;
     const id = authUser.id;
 
-    setOnSuspended((data: SuspensionData) => {
-      setUser(prev => ({
-        ...prev,
-        accountStatus: "suspended",
-        suspendedUntil: data.suspended_until ?? null,
-        suspensionReason: data.reason ?? null,
-      }));
+    setOnSuspended(() => {
+      setUser(prev => ({ ...prev, accountStatus: "suspended" }));
     });
 
     // Re-check ban state when the tab becomes visible (handles long-backgrounded tabs
@@ -526,14 +515,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
     const checkAccountState = async () => {
       const { data, error } = await (supabase as any)
         .from("profiles")
-        .select("account_status, suspended_until, suspension_reason")
+        .select("account_status")
         .eq("id", id)
         .maybeSingle();
       if (error || !data) return;
       if (data.account_status === "banned") {
         setUser(prev => ({ ...prev, accountStatus: "banned" }));
       } else if (data.account_status === "suspended") {
-        setUser(prev => ({ ...prev, accountStatus: "suspended", suspendedUntil: data.suspended_until ?? null, suspensionReason: data.suspension_reason ?? null }));
+        setUser(prev => ({ ...prev, accountStatus: "suspended" }));
       }
     };
 

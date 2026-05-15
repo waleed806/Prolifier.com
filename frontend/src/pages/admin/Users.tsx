@@ -438,7 +438,6 @@ export default function AdminUsers() {
   const [suspendTarget, setSuspendTarget]     = useState<AdminUser | null>(null);
   const [suspendDuration, setSuspendDuration] = useState<SuspendDuration>("24h");
   const [customDate, setCustomDate]           = useState("");
-  const [suspendReason, setSuspendReason]     = useState("");
   const [suspending, setSuspending]           = useState(false);
 
   // Ban dialog
@@ -481,7 +480,7 @@ export default function AdminUsers() {
         ? Math.max(0.001, (new Date(customDate).getTime() - Date.now()) / 86400000)
         : durationDaysMap[suspendDuration];
       await apiPatch(`/api/admin/users/${suspendTarget.id}/status`, {
-        status: "suspended", durationDays, reason: suspendReason.trim() || undefined,
+        status: "suspended", durationDays,
       });
       const untilMs = suspendDuration === "custom" && customDate
         ? new Date(customDate).getTime()
@@ -491,7 +490,7 @@ export default function AdminUsers() {
         u.id === suspendTarget.id ? { ...u, account_status: "suspended", suspended_until: suspendedUntil } : u
       ));
       toast({ title: "User Suspended", description: `${suspendTarget.name} has been suspended.` });
-      setSuspendTarget(null); setSuspendDuration("24h"); setCustomDate(""); setSuspendReason("");
+      setSuspendTarget(null); setSuspendDuration("24h"); setCustomDate("");
     } catch (e: any) {
       toast({ title: "Failed to suspend", description: e.message, variant: "destructive" });
     } finally { setSuspending(false); }
@@ -808,7 +807,7 @@ export default function AdminUsers() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         onAction={(user, action) => {
-          if (action === "suspend") { setSuspendTarget(user); setSuspendDuration("24h"); setCustomDate(""); setSuspendReason(""); }
+          if (action === "suspend") { setSuspendTarget(user); setSuspendDuration("24h"); setCustomDate(""); }
           if (action === "activate") { setConfirm({ type: "activate", user }); setConfirmReason(""); }
         }}
       />
@@ -838,11 +837,6 @@ export default function AdminUsers() {
                 <Input type="datetime-local" value={customDate} onChange={e => setCustomDate(e.target.value)} />
               </div>
             )}
-            <div className="space-y-2">
-              <Label>Reason <span className="text-muted-foreground text-xs">(optional)</span></Label>
-              <Textarea value={suspendReason} onChange={e => setSuspendReason(e.target.value)}
-                placeholder="Violation of community guidelines" rows={2} className="resize-none text-sm" />
-            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSuspendTarget(null)}>Cancel</Button>
