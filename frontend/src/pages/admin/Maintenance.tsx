@@ -81,18 +81,18 @@ export default function AdminMaintenance() {
             {/* Status card */}
             <Card className={cn(
               "border-2 transition-colors duration-300",
-              enabled ? "border-amber-500/60 bg-amber-500/5" : "border-emerald-500/40 bg-emerald-500/5"
+              enabled ? "border-primary/60 bg-primary/5" : "border-primary/40 bg-primary/5"
             )}>
               <CardContent className="p-5">
                 <div className="flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className={cn(
                       "h-10 w-10 rounded-full flex items-center justify-center shrink-0",
-                      enabled ? "bg-amber-500/20" : "bg-emerald-500/20"
+                      enabled ? "bg-primary/20" : "bg-primary/20"
                     )}>
                       {enabled
-                        ? <Wrench className="h-5 w-5 text-amber-500" />
-                        : <CheckCircle2 className="h-5 w-5 text-emerald-500" />}
+                        ? <Wrench className="h-5 w-5 text-primary" />
+                        : <CheckCircle2 className="h-5 w-5 text-primary" />}
                     </div>
                     <div>
                       <p className="font-semibold text-sm">
@@ -115,7 +115,7 @@ export default function AdminMaintenance() {
                     className={cn(
                       "relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent",
                       "transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      enabled ? "bg-amber-500" : "bg-muted-foreground/30"
+                      enabled ? "bg-primary" : "bg-muted-foreground/30"
                     )}
                   >
                     <span className={cn(
@@ -145,10 +145,10 @@ export default function AdminMaintenance() {
                   onChange={(e) => handleDescriptionChange(e.target.value)}
                   placeholder="e.g. We are performing scheduled maintenance. We will be back in about 30 minutes!"
                   className="resize-none min-h-[100px] text-sm"
-                  maxLength={500}
+                  maxLength={200}
                 />
                 <div className="flex items-center justify-between">
-                  <span className="text-xs text-muted-foreground">{description.length}/500</span>
+                  <span className="text-xs text-muted-foreground">{description.length}/200</span>
                   <Button
                     onClick={handleSave}
                     disabled={saving || !dirty}

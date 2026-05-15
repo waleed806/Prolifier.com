@@ -40,10 +40,12 @@ function AnimatedWrench() {
 }
 
 // Injected once, never removed — even if inspector tries to remove the overlay
-const STYLE_ID = "__maint_style__";
+const STYLE_ID = "__maint_style_v2__";
 const OVERLAY_ID = "__maint_overlay__";
 
 function injectGlobalStyles() {
+  // Remove old versioned style tags if present
+  document.getElementById("__maint_style__")?.remove();
   if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement("style");
   style.id = STYLE_ID;
@@ -90,7 +92,7 @@ function injectGlobalStyles() {
     }
     .wrench-anim {
       animation: __maint_float__ 3s ease-in-out infinite;
-      color: #f59e0b;
+      color: #3b9b7b;
       transform-origin: center;
     }
     .__maint_gear_cw__  { animation: __maint_spin_cw__  18s linear infinite; }
@@ -106,9 +108,9 @@ function injectGlobalStyles() {
     .__maint_dot_3__ { animation: __maint_dot__ 1.4s 0.4s ease-in-out infinite; }
     .__maint_shimmer_bar__ {
       background: linear-gradient(90deg,
-        rgba(245,158,11,0) 0%,
-        rgba(245,158,11,0.35) 50%,
-        rgba(245,158,11,0) 100%);
+        rgba(59,155,123,0) 0%,
+        rgba(59,155,123,0.35) 50%,
+        rgba(59,155,123,0) 100%);
       background-size: 400px 100%;
       animation: __maint_shimmer__ 2.2s linear infinite;
     }
@@ -126,18 +128,18 @@ function buildOverlayHTML(description: string): string {
 
   return `
     <!-- bg gears -->
-    <div style="position:absolute;top:-80px;left:-80px;opacity:0.06;color:#f59e0b;pointer-events:none">
+    <div style="position:absolute;top:-80px;left:-80px;opacity:0.06;color:#3b9b7b;pointer-events:none">
       <svg class="__maint_gear_cw__" width="380" height="380" viewBox="0 0 100 100" fill="currentColor">
         <path d="M43.3 5.8l-3.1 9.4a34.3 34.3 0 0 0-8.3 3.4l-9-4.5-9.2 9.2 4.5 9a34.3 34.3 0 0 0-3.4 8.3L5.4 43.8v13l9.4 3.1a34.3 34.3 0 0 0 3.4 8.3l-4.5 9 9.2 9.2 9-4.5a34.3 34.3 0 0 0 8.3 3.4l3.1 9.4h13l3.1-9.4a34.3 34.3 0 0 0 8.3-3.4l9 4.5 9.2-9.2-4.5-9a34.3 34.3 0 0 0 3.4-8.3l9.4-3.1v-13l-9.4-3.1a34.3 34.3 0 0 0-3.4-8.3l4.5-9-9.2-9.2-9 4.5a34.3 34.3 0 0 0-8.3-3.4L56.3 5.8H43.3zm6.5 26.4A17.8 17.8 0 1 1 32 50a17.8 17.8 0 0 1 17.8-17.8z"/>
       </svg>
     </div>
-    <div style="position:absolute;bottom:-100px;right:-100px;opacity:0.05;color:#f59e0b;pointer-events:none">
+    <div style="position:absolute;bottom:-100px;right:-100px;opacity:0.05;color:#3b9b7b;pointer-events:none">
       <svg class="__maint_gear_ccw__" width="460" height="460" viewBox="0 0 100 100" fill="currentColor">
         <path d="M43.3 5.8l-3.1 9.4a34.3 34.3 0 0 0-8.3 3.4l-9-4.5-9.2 9.2 4.5 9a34.3 34.3 0 0 0-3.4 8.3L5.4 43.8v13l9.4 3.1a34.3 34.3 0 0 0 3.4 8.3l-4.5 9 9.2 9.2 9-4.5a34.3 34.3 0 0 0 8.3 3.4l3.1 9.4h13l3.1-9.4a34.3 34.3 0 0 0 8.3-3.4l9 4.5 9.2-9.2-4.5-9a34.3 34.3 0 0 0 3.4-8.3l9.4-3.1v-13l-9.4-3.1a34.3 34.3 0 0 0-3.4-8.3l4.5-9-9.2-9.2-9 4.5a34.3 34.3 0 0 0-8.3-3.4L56.3 5.8H43.3zm6.5 26.4A17.8 17.8 0 1 1 32 50a17.8 17.8 0 0 1 17.8-17.8z"/>
       </svg>
     </div>
     <!-- small accent gear top-right -->
-    <div style="position:absolute;top:40px;right:60px;opacity:0.08;color:#a78bfa;pointer-events:none">
+    <div style="position:absolute;top:40px;right:60px;opacity:0.08;color:#6ee7b7;pointer-events:none">
       <svg class="__maint_gear_cw__" width="120" height="120" viewBox="0 0 100 100" fill="currentColor" style="animation-duration:10s">
         <path d="M43.3 5.8l-3.1 9.4a34.3 34.3 0 0 0-8.3 3.4l-9-4.5-9.2 9.2 4.5 9a34.3 34.3 0 0 0-3.4 8.3L5.4 43.8v13l9.4 3.1a34.3 34.3 0 0 0 3.4 8.3l-4.5 9 9.2 9.2 9-4.5a34.3 34.3 0 0 0 8.3 3.4l3.1 9.4h13l3.1-9.4a34.3 34.3 0 0 0 8.3-3.4l9 4.5 9.2-9.2-4.5-9a34.3 34.3 0 0 0 3.4-8.3l9.4-3.1v-13l-9.4-3.1a34.3 34.3 0 0 0-3.4-8.3l4.5-9-9.2-9.2-9 4.5a34.3 34.3 0 0 0-8.3-3.4L56.3 5.8H43.3zm6.5 26.4A17.8 17.8 0 1 1 32 50a17.8 17.8 0 0 1 17.8-17.8z"/>
       </svg>
@@ -149,11 +151,11 @@ function buildOverlayHTML(description: string): string {
       z-index:1;
       width:min(480px,90vw);
       background:rgba(15,15,30,0.85);
-      border:1px solid rgba(245,158,11,0.25);
+      border:1px solid rgba(59,155,123,0.25);
       border-radius:20px;
       padding:40px 36px 36px;
       text-align:center;
-      box-shadow:0 0 0 1px rgba(255,255,255,0.04),0 32px 80px rgba(0,0,0,0.6),0 0 60px rgba(245,158,11,0.06);
+      box-shadow:0 0 0 1px rgba(255,255,255,0.04),0 32px 80px rgba(0,0,0,0.6),0 0 60px rgba(59,155,123,0.06);
       backdrop-filter:blur(12px);
     ">
       <!-- shimmer top bar -->
@@ -165,14 +167,14 @@ function buildOverlayHTML(description: string): string {
       <div class="__maint_icon_wrap__" style="
         margin:0 auto 24px;
         width:76px;height:76px;
-        background:rgba(245,158,11,0.12);
-        border:1px solid rgba(245,158,11,0.3);
+        background:rgba(59,155,123,0.12);
+        border:1px solid rgba(59,155,123,0.3);
         border-radius:50%;
         display:flex;align-items:center;justify-content:center;
-        box-shadow:0 0 30px rgba(245,158,11,0.15);
+        box-shadow:0 0 30px rgba(59,155,123,0.15);
       ">
         <svg viewBox="0 0 64 64" fill="none" width="38" height="38" aria-hidden="true">
-          <g style="animation:__maint_float__ 3s ease-in-out infinite;color:#f59e0b;transform-origin:center">
+          <g style="animation:__maint_float__ 3s ease-in-out infinite;color:#3b9b7b;transform-origin:center">
             <path d="M44 8a12 12 0 0 0-11.3 16L10 46.3A5.7 5.7 0 1 0 18 54L40.2 31.4A12 12 0 1 0 44 8zm0 18a6 6 0 1 1 6-6 6 6 0 0 1-6 6z" fill="currentColor"/>
             <circle cx="13.7" cy="50.3" r="2.5" fill="white" opacity="0.5"/>
           </g>
@@ -192,13 +194,13 @@ function buildOverlayHTML(description: string): string {
       <!-- sub label -->
       <div style="
         display:inline-flex;align-items:center;gap:6px;
-        background:rgba(245,158,11,0.12);
-        border:1px solid rgba(245,158,11,0.25);
+        background:rgba(59,155,123,0.12);
+        border:1px solid rgba(59,155,123,0.25);
         border-radius:99px;padding:3px 12px;margin-bottom:20px;
       ">
-        <span style="width:6px;height:6px;border-radius:50%;background:#f59e0b;display:inline-block;
+        <span style="width:6px;height:6px;border-radius:50%;background:#3b9b7b;display:inline-block;
           animation:__maint_pulse__ 1.5s ease-in-out infinite;"></span>
-        <span style="font-size:11px;font-weight:600;color:#f59e0b;letter-spacing:0.5px;text-transform:uppercase;">
+        <span style="font-size:11px;font-weight:600;color:#3b9b7b;letter-spacing:0.5px;text-transform:uppercase;">
           In Progress
         </span>
       </div>
@@ -212,15 +214,19 @@ function buildOverlayHTML(description: string): string {
         font-size:14.5px;
         line-height:1.65;
         color:rgba(255,255,255,0.65);
+        word-break:break-word;
+        overflow-wrap:anywhere;
+        white-space:pre-wrap;
+        max-width:100%;
       ">${safeDesc}</p>
 
       <!-- animated dots row -->
       <div style="display:flex;align-items:center;justify-content:center;gap:16px;">
         <span style="font-size:12px;color:rgba(255,255,255,0.3);letter-spacing:0.3px;">We'll be back soon</span>
         <div style="display:flex;gap:5px;align-items:center;">
-          <span class="__maint_dot_1__" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;"></span>
-          <span class="__maint_dot_2__" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;"></span>
-          <span class="__maint_dot_3__" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;"></span>
+          <span class="__maint_dot_1__" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#3b9b7b;"></span>
+          <span class="__maint_dot_2__" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#3b9b7b;"></span>
+          <span class="__maint_dot_3__" style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#3b9b7b;"></span>
         </div>
       </div>
 
