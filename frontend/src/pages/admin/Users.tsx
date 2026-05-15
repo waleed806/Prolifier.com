@@ -11,7 +11,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetClose } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   Search, MoreHorizontal, Ban, ShieldOff, ShieldCheck, Clock, AlertTriangle,
-  ChevronLeft, ChevronRight, LogOut, KeyRound, RefreshCw,
+  ChevronLeft, ChevronRight, LogOut, KeyRound, RefreshCw, X,
   ExternalLink, Flag, User as UserIcon, Wifi, WifiOff,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -199,7 +199,8 @@ function UserDetailSheet({
 
   return (
     <Sheet open={open} onOpenChange={o => !o && onClose()}>
-      <SheetContent className="w-[480px] sm:max-w-[480px] p-0 flex flex-col">
+      {/* [&>button:last-child]:hidden hides SheetContent's built-in X so we can place our own */}
+      <SheetContent className="w-[480px] sm:max-w-[480px] p-0 flex flex-col [&>button:last-child]:hidden">
         <SheetHeader className="px-5 pt-5 pb-4 border-b border-border">
           {loading || !detail ? (
             <div className="flex items-center gap-3">
@@ -210,22 +211,28 @@ function UserDetailSheet({
               </div>
             </div>
           ) : (
-            <div className="flex items-start justify-between gap-3 pr-8">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <Avatar className="h-10 w-10 shrink-0">
                   <AvatarImage src={detail.avatar_url ?? undefined} />
                   <AvatarFallback className={cn("text-xs font-bold text-white", detail.color || "bg-primary")}>
                     {detail.avatar || "?"}
                   </AvatarFallback>
                 </Avatar>
-                <div>
-                  <SheetTitle className="text-base font-semibold leading-none">{detail.name}</SheetTitle>
+                <div className="min-w-0">
+                  <SheetTitle className="text-base font-semibold leading-none truncate">{detail.name}</SheetTitle>
                   <p className="text-xs text-muted-foreground mt-0.5 capitalize">{detail.role}</p>
                 </div>
               </div>
-              <Badge variant="outline" className={cn("text-xs shrink-0", ds?.cls)}>
-                {ds?.label}
-              </Badge>
+              <div className="flex items-center gap-2 shrink-0">
+                <Badge variant="outline" className={cn("text-xs", ds?.cls)}>
+                  {ds?.label}
+                </Badge>
+                <SheetClose className="rounded-sm opacity-70 hover:opacity-100 transition-opacity">
+                  <X className="h-4 w-4" />
+                  <span className="sr-only">Close</span>
+                </SheetClose>
+              </div>
             </div>
           )}
         </SheetHeader>
