@@ -40,8 +40,8 @@ export const createCommentSchema = z.object({
 
 // ── Feed constants ────────────────────────────────────────────────────────────
 
-const FEED_WINDOW_MS     = 24 * 3_600_000; // single ranked window: 0–24 h
-const CANDIDATE_POOL     = PAGE_SIZE * 6;   // 90 candidates for ranking
+const FEED_WINDOW_MS     = 30 * 24 * 3_600_000; // ranked window: 30 days
+const CANDIDATE_POOL     = PAGE_SIZE * 6;        // 90 candidates for ranking
 
 const ENGAGEMENT_WEIGHT  = 10;
 const ENGAGEMENT_CAP     = 50;  // engagement boosts but doesn't dominate
@@ -132,7 +132,16 @@ export async function getFeed(req: AuthRequest, res: Response): Promise<void> {
 
   if (candidatesRes.error) { res.status(500).json({ success: false, error: candidatesRes.error.message }); return; }
 
-  const candidates = (candidatesRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
+  let candidates = (candidatesRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
+
+  // Fallback: if the time window returned nothing, fetch the most recent posts regardless of age
+  if (candidates.length === 0) {
+    const { data: fallbackData } = await supabaseAdmin
+      .from("posts").select(POST_SELECT)
+      .order("created_at", { ascending: false })
+      .limit(CANDIDATE_POOL);
+    candidates = (fallbackData ?? []).filter((p: any) => !blockedIds.has(p.user_id));
+  }
 
   // Connected user IDs — strongest relationship signal
   const connectedIds = new Set<string>(
