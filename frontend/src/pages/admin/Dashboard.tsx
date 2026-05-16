@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { AdminLayout } from "./AdminLayout";
-import { apiGet } from "@/api/client";
+import { apiGet, apiPost } from "@/api/client";
 import { useUser } from "@/context/UserContext";
 import { getSharedSocket } from "@/lib/socket";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
@@ -15,6 +16,7 @@ import {
   Users, UserCheck, UserPlus, Wifi, FileText, MessageSquare,
   Flag, ShieldAlert, Activity, AlertTriangle, CheckCircle2,
   RefreshCw, ExternalLink, Clock, Server, Database, Zap, Radio,
+  Trash2, ShieldCheck, MemoryStick,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -51,18 +53,24 @@ interface ReportItem {
   reporter: { name: string } | null;
 }
 
-interface DashboardHealth {
-  database: "healthy" | "degraded";
-  uptime: number;
-  redisEnabled: boolean;
-}
-
 interface DashboardData {
   kpi: DashboardKpi;
   growth: GrowthPoint[];
   recentActivity: ActivityItem[];
   recentReports: ReportItem[];
-  health: DashboardHealth;
+  health: { database: "healthy" | "degraded"; uptime: number; redisEnabled: boolean };
+}
+
+interface HealthData {
+  db:    { status: "healthy" | "degraded"; latencyMs: number };
+  redis: { status: "healthy" | "offline" | "disabled"; latencyMs: number | null };
+  ws: {
+    onlineUsers: number;
+    activeSockets: number;
+    activeRooms: number;
+    msgsPerMin: number;
+  };
+  uptime: number;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -88,34 +96,29 @@ function formatUptime(seconds: number): string {
 
 function actionLabel(action: string): string {
   const map: Record<string, string> = {
-    banned: "banned",
-    suspended: "suspended",
-    active: "activated",
-    force_logout: "force logged out",
-    reset_password: "reset password for",
-    mute_messaging: "muted messaging for",
-    unmute_messaging: "unmuted messaging for",
+    banned: "banned", suspended: "suspended", active: "activated",
+    force_logout: "force logged out", reset_password: "reset password for",
+    mute_messaging: "muted messaging for", unmute_messaging: "unmuted messaging for",
+    clear_cache: "cleared cache",
   };
   return map[action] ?? action;
 }
 
 function actionShort(action: string): string {
   const map: Record<string, string> = {
-    banned:           "BAN",
-    suspended:        "SUS",
-    active:           "ACT",
-    force_logout:     "FLO",
-    reset_password:   "PWD",
-    mute_messaging:   "MUT",
-    unmute_messaging: "UNM",
+    banned: "BAN", suspended: "SUS", active: "ACT",
+    force_logout: "FLO", reset_password: "PWD",
+    mute_messaging: "MUT", unmute_messaging: "UNM",
+    clear_cache: "CLR",
   };
   return map[action] ?? action.slice(0, 3).toUpperCase();
 }
 
 function actionColor(action: string): string {
-  if (action === "banned")     return "bg-red-500/15 text-red-400";
-  if (action === "suspended")  return "bg-amber-500/15 text-amber-400";
-  if (action === "active")     return "bg-emerald-500/15 text-emerald-400";
+  if (action === "banned")      return "bg-red-500/15 text-red-400";
+  if (action === "suspended")   return "bg-amber-500/15 text-amber-400";
+  if (action === "active")      return "bg-emerald-500/15 text-emerald-400";
+  if (action === "clear_cache") return "bg-sky-500/15 text-sky-400";
   return "bg-muted text-muted-foreground";
 }
 
@@ -124,6 +127,12 @@ function reportTypeColor(type: string): string {
   if (type === "post")    return "bg-amber-500/10 text-amber-400";
   if (type === "comment") return "bg-orange-500/10 text-orange-400";
   return "bg-muted text-muted-foreground";
+}
+
+function latencyColor(ms: number): string {
+  if (ms < 100) return "text-emerald-500";
+  if (ms < 300) return "text-amber-500";
+  return "text-red-500";
 }
 
 // ── KPI Card ──────────────────────────────────────────────────────────────────
@@ -149,33 +158,6 @@ function KpiCard({
   );
 }
 
-// ── Status Row for Health Panel ───────────────────────────────────────────────
-
-// ── Health Pill (inline status badge) ────────────────────────────────────────
-
-function HealthPill({
-  label, status,
-}: {
-  label: string; status: "healthy" | "degraded" | "offline" | "disabled";
-}) {
-  const dot =
-    status === "healthy"  ? "bg-emerald-500" :
-    status === "degraded" ? "bg-amber-500"   : "bg-zinc-500";
-  const text =
-    status === "healthy"  ? "text-emerald-500" :
-    status === "degraded" ? "text-amber-500"   : "text-muted-foreground";
-
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border bg-muted/40 text-xs">
-      <span className={cn("h-1.5 w-1.5 rounded-full flex-shrink-0", dot)} />
-      <span className="text-muted-foreground">{label}</span>
-      <span className={cn("font-medium", text)}>
-        {status === "healthy" ? "OK" : status === "degraded" ? "Degraded" : status === "disabled" ? "Off" : "Down"}
-      </span>
-    </span>
-  );
-}
-
 // ── Custom Tooltip for Chart ──────────────────────────────────────────────────
 
 function ChartTooltip({ active, payload, label }: any) {
@@ -188,19 +170,152 @@ function ChartTooltip({ active, payload, label }: any) {
   );
 }
 
+// ── Health Row ────────────────────────────────────────────────────────────────
+
+function HealthRow({
+  label, icon: Icon, status, latencyMs, note,
+}: {
+  label: string;
+  icon: any;
+  status: "healthy" | "degraded" | "offline" | "disabled";
+  latencyMs?: number | null;
+  note?: string;
+}) {
+  const dot =
+    status === "healthy"  ? "bg-emerald-500" :
+    status === "degraded" ? "bg-amber-500"   :
+    status === "offline"  ? "bg-red-500"     : "bg-zinc-400";
+
+  const statusText =
+    status === "healthy"  ? "Healthy" :
+    status === "degraded" ? "Degraded" :
+    status === "offline"  ? "Offline" : "Disabled";
+
+  const statusColor =
+    status === "healthy"  ? "text-emerald-500" :
+    status === "degraded" ? "text-amber-500"   :
+    status === "offline"  ? "text-red-500"     : "text-muted-foreground";
+
+  return (
+    <div className="flex items-center gap-3 py-2 border-b border-border/40 last:border-0">
+      <div className="p-1.5 rounded-md bg-muted text-muted-foreground">
+        <Icon className="h-3.5 w-3.5" />
+      </div>
+      <span className="text-sm flex-1">{label}</span>
+      {latencyMs != null && (
+        <span className={cn("text-xs font-mono tabular-nums", latencyColor(latencyMs))}>
+          {latencyMs}ms
+        </span>
+      )}
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+      <div className="flex items-center gap-1.5">
+        <span className={cn("h-2 w-2 rounded-full flex-shrink-0", dot)} />
+        <span className={cn("text-xs font-medium", statusColor)}>{statusText}</span>
+      </div>
+    </div>
+  );
+}
+
+// ── Cache Button ──────────────────────────────────────────────────────────────
+
+const CACHE_ITEMS = [
+  {
+    type: "profile" as const,
+    label: "Profile Cache",
+    desc: "In-memory role & account status cache. Clears after user moderation.",
+  },
+  {
+    type: "token" as const,
+    label: "Token Cache",
+    desc: "In-memory JWT verification cache. Forces re-auth on next request.",
+  },
+  {
+    type: "presence" as const,
+    label: "Presence Cache",
+    desc: "Redis presence & group membership data. Resets group online status.",
+  },
+  {
+    type: "dedup" as const,
+    label: "Dedup Cache",
+    desc: "Message deduplication store. Safe to clear — no messages are deleted.",
+  },
+];
+
+function CacheButton({
+  type, label, desc, onClear,
+}: {
+  type: string; label: string; desc: string; onClear: (type: string) => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [loading,    setLoading]    = useState(false);
+
+  const handleConfirm = async () => {
+    setLoading(true);
+    try {
+      await onClear(type);
+    } finally {
+      setLoading(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <div className="p-3 rounded-lg border border-border bg-muted/20 space-y-2">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium leading-tight">{label}</p>
+          <p className="text-xs text-muted-foreground mt-0.5 leading-snug">{desc}</p>
+        </div>
+        {!confirming && (
+          <Button
+            variant="outline" size="sm"
+            className="h-7 text-xs px-2.5 flex-shrink-0 gap-1.5"
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 className="h-3 w-3" />
+            Clear
+          </Button>
+        )}
+      </div>
+      {confirming && (
+        <div className="flex items-center gap-2 pt-0.5">
+          <span className="text-xs text-amber-500 flex-1">Are you sure?</span>
+          <Button
+            variant="destructive" size="sm"
+            className="h-6 text-xs px-2"
+            onClick={handleConfirm}
+            disabled={loading}
+          >
+            {loading ? "Clearing…" : "Confirm"}
+          </Button>
+          <Button
+            variant="ghost" size="sm"
+            className="h-6 text-xs px-2"
+            onClick={() => setConfirming(false)}
+            disabled={loading}
+          >
+            Cancel
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Main Dashboard ────────────────────────────────────────────────────────────
 
 export default function AdminDashboard() {
   const navigate  = useNavigate();
   const { session } = useUser();
+  const { toast } = useToast();
 
-  const [data,        setData]        = useState<DashboardData | null>(null);
-  const [loading,     setLoading]     = useState(true);
-  const [refreshing,  setRefreshing]  = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [wsStatus,    setWsStatus]    = useState<"healthy" | "offline">("healthy");
+  const [data,         setData]         = useState<DashboardData | null>(null);
+  const [health,       setHealth]       = useState<HealthData | null>(null);
+  const [loading,      setLoading]      = useState(true);
+  const [refreshing,   setRefreshing]   = useState(false);
+  const [lastUpdated,  setLastUpdated]  = useState<Date | null>(null);
+  const [wsStatus,     setWsStatus]     = useState<"healthy" | "offline">("healthy");
 
-  // Track WebSocket connection status from shared socket
   useEffect(() => {
     if (!session?.access_token) return;
     const socket = getSharedSocket(session.access_token);
@@ -215,8 +330,12 @@ export default function AdminDashboard() {
   const fetchData = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
     try {
-      const res = await apiGet<DashboardData>("/api/admin/dashboard");
-      setData(res);
+      const [dashRes, healthRes] = await Promise.all([
+        apiGet<DashboardData>("/api/admin/dashboard"),
+        apiGet<HealthData>("/api/admin/health"),
+      ]);
+      setData(dashRes);
+      setHealth(healthRes);
       setLastUpdated(new Date());
     } finally {
       if (showSpinner) setRefreshing(false);
@@ -229,6 +348,19 @@ export default function AdminDashboard() {
     return () => clearInterval(iv);
   }, [fetchData]);
 
+  const handleClearCache = async (type: string) => {
+    try {
+      const result = await apiPost<{ cleared: number; type: string }>("/api/admin/cache/clear", { type });
+      toast({
+        title: "Cache cleared",
+        description: `${result.cleared} entr${result.cleared === 1 ? "y" : "ies"} removed from ${type} cache.`,
+      });
+      fetchData();
+    } catch (err: any) {
+      toast({ title: "Failed to clear cache", description: err?.message ?? "Unknown error", variant: "destructive" });
+    }
+  };
+
   // Derived security alerts
   const alerts: { msg: string; level: "critical" | "warning" }[] = [];
   if (data) {
@@ -238,19 +370,19 @@ export default function AdminDashboard() {
       alerts.push({ msg: `${data.kpi.pendingReports} pending reports need attention`, level: "warning" });
     if (data.kpi.bannedUsers + data.kpi.suspendedUsers > 50)
       alerts.push({ msg: `${data.kpi.bannedUsers + data.kpi.suspendedUsers} total restricted accounts`, level: "warning" });
-    if (data.health.database === "degraded")
+    if (health?.db.status === "degraded")
       alerts.push({ msg: "Database is reporting errors — monitor closely", level: "critical" });
   }
 
   const kpiCards = [
-    { label: "Total Users",      value: data?.kpi.totalUsers       ?? 0,                                    icon: Users,         color: "text-blue-500"    },
-    { label: "Active Today",     value: data?.kpi.activeUsersToday ?? 0,                                    icon: UserCheck,     color: "text-emerald-500" },
-    { label: "New Today",        value: data?.kpi.newUsersToday    ?? 0,                                    icon: UserPlus,      color: "text-violet-500"  },
-    { label: "Online Now",       value: data?.kpi.onlineUsers      ?? 0,                                    icon: Wifi,          color: "text-sky-500"     },
-    { label: "Posts Today",      value: data?.kpi.postsToday       ?? 0,                                    icon: FileText,      color: "text-amber-500"   },
-    { label: "Messages Today",   value: data?.kpi.messagesToday    ?? 0,                                    icon: MessageSquare, color: "text-teal-500"    },
-    { label: "Pending Reports",  value: data?.kpi.pendingReports   ?? 0,                                    icon: Flag,          color: "text-red-500",    urgent: (data?.kpi.pendingReports ?? 0) >= 8 },
-    { label: "Restricted Users", value: (data?.kpi.bannedUsers ?? 0) + (data?.kpi.suspendedUsers ?? 0),    icon: ShieldAlert,   color: "text-rose-500"    },
+    { label: "Total Users",      value: data?.kpi.totalUsers       ?? 0, icon: Users,         color: "text-blue-500"    },
+    { label: "Active Today",     value: data?.kpi.activeUsersToday ?? 0, icon: UserCheck,     color: "text-emerald-500" },
+    { label: "New Today",        value: data?.kpi.newUsersToday    ?? 0, icon: UserPlus,      color: "text-violet-500"  },
+    { label: "Online Now",       value: data?.kpi.onlineUsers      ?? 0, icon: Wifi,          color: "text-sky-500"     },
+    { label: "Posts Today",      value: data?.kpi.postsToday       ?? 0, icon: FileText,      color: "text-amber-500"   },
+    { label: "Messages Today",   value: data?.kpi.messagesToday    ?? 0, icon: MessageSquare, color: "text-teal-500"    },
+    { label: "Pending Reports",  value: data?.kpi.pendingReports   ?? 0, icon: Flag,          color: "text-red-500",    urgent: (data?.kpi.pendingReports ?? 0) >= 8 },
+    { label: "Restricted Users", value: (data?.kpi.bannedUsers ?? 0) + (data?.kpi.suspendedUsers ?? 0), icon: ShieldAlert, color: "text-rose-500" },
   ];
 
   return (
@@ -279,44 +411,13 @@ export default function AdminDashboard() {
           </Button>
         </div>
 
-        {/* KPI Cards — 4 per row, always rendered */}
+        {/* KPI Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {loading
             ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[88px] rounded-xl" />)
             : kpiCards.map(c => <KpiCard key={c.label} {...c} />)
           }
         </div>
-
-        {/* Platform Health — full-width inline row, always visible */}
-        <Card>
-          <CardContent className="px-5 py-3">
-            {loading ? (
-              <div className="flex gap-3">
-                {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-7 w-28 rounded-full" />)}
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-muted-foreground mr-1 flex items-center gap-1.5">
-                  <Server className="h-3 w-3" /> System
-                </span>
-                <HealthPill label="API Server"  status="healthy" />
-                <HealthPill label="Database"    status={data?.health.database ?? "healthy"} />
-                <HealthPill label="WebSocket"   status={wsStatus} />
-                <HealthPill label="Redis"       status={data?.health.redisEnabled ? "healthy" : "disabled"} />
-                <span className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {formatUptime(data?.health.uptime ?? 0)}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Wifi className="h-3 w-3" />
-                    {(data?.kpi.onlineUsers ?? 0)} online
-                  </span>
-                </span>
-              </div>
-            )}
-          </CardContent>
-        </Card>
 
         {/* Security Alerts */}
         {!loading && alerts.length > 0 && (
@@ -345,7 +446,7 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* User Growth Chart — full width */}
+        {/* User Growth Chart */}
         <Card>
           <CardHeader className="pb-1 pt-4 px-5">
             <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
@@ -378,6 +479,106 @@ export default function AdminDashboard() {
             )}
           </CardContent>
         </Card>
+
+        {/* System Health + Cache Management — 2 col */}
+        <div className="grid lg:grid-cols-2 gap-5">
+
+          {/* System Health */}
+          <Card>
+            <CardHeader className="pb-1 pt-4 px-5">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
+                  <Server className="h-3.5 w-3.5" />
+                  System Health
+                </CardTitle>
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  {formatUptime(health?.uptime ?? data?.health.uptime ?? 0)}
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="px-5 pb-4">
+              {loading ? (
+                <div className="space-y-2">
+                  {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-10 rounded" />)}
+                </div>
+              ) : (
+                <>
+                  <HealthRow
+                    label="API Server"
+                    icon={Zap}
+                    status="healthy"
+                    note="this instance"
+                  />
+                  <HealthRow
+                    label="Database"
+                    icon={Database}
+                    status={health?.db.status ?? "healthy"}
+                    latencyMs={health?.db.latencyMs}
+                  />
+                  <HealthRow
+                    label="Redis"
+                    icon={MemoryStick}
+                    status={health?.redis.status ?? (data?.health.redisEnabled ? "healthy" : "disabled")}
+                    latencyMs={health?.redis.latencyMs}
+                  />
+                  <HealthRow
+                    label="WebSocket"
+                    icon={Radio}
+                    status={wsStatus}
+                  />
+
+                  {/* Realtime connection stats */}
+                  <div className="mt-3 pt-3 border-t border-border/40 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Online users</span>
+                      <span className="font-mono font-medium tabular-nums">{health?.ws.onlineUsers ?? data?.kpi.onlineUsers ?? 0}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Active sockets</span>
+                      <span className="font-mono font-medium tabular-nums">{health?.ws.activeSockets ?? 0}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Active rooms</span>
+                      <span className="font-mono font-medium tabular-nums">{health?.ws.activeRooms ?? 0}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Msgs / min</span>
+                      <span className="font-mono font-medium tabular-nums">{health?.ws.msgsPerMin ?? 0}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Cache Management */}
+          <Card>
+            <CardHeader className="pb-1 pt-4 px-5">
+              <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Cache Management
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-5 pb-4">
+              {loading ? (
+                <div className="space-y-2">
+                  {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-16 rounded-lg" />)}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {CACHE_ITEMS.map(item => (
+                    <CacheButton
+                      key={item.type}
+                      {...item}
+                      onClear={handleClearCache}
+                    />
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
 
         {/* Activity Feed + Moderation Queue */}
         <div className="grid lg:grid-cols-2 gap-5">
@@ -499,7 +700,6 @@ export default function AdminDashboard() {
             </CardContent>
           </Card>
         </div>
-
 
       </div>
     </AdminLayout>

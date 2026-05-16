@@ -11,6 +11,7 @@ import {
   createNoticeSchema, updateNoticeSchema,
   getMaintenance, setMaintenance,
   getUserDetail, forceLogout, resetPassword,
+  getHealth, clearCache, clearCacheSchema,
 } from "../controllers/adminController";
 import { getAllFeedback } from "../controllers/feedbackController";
 
@@ -44,5 +45,7 @@ router.delete("/notices/:id",                    deleteNotice as any);
 router.get("/feedback",                          getAllFeedback as any);
 router.get("/maintenance",                       getMaintenance as any);
 router.put("/maintenance",                       setMaintenance as any);
+router.get("/health",                            getHealth as any);
+router.post("/cache/clear",                      validate(clearCacheSchema), clearCache as any);
 
 export default router;

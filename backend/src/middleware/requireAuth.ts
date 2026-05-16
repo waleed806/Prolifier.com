@@ -87,6 +87,18 @@ export function invalidateRoleCache(userId: string): void {
   profileCache.delete(userId);
 }
 
+export function clearTokenCacheAll(): number {
+  const s = tokenCache.size;
+  tokenCache.clear();
+  return s;
+}
+
+export function clearProfileCacheAll(): number {
+  const s = profileCache.size;
+  profileCache.clear();
+  return s;
+}
+
 /**
  * Verifies the Supabase JWT from the Authorization header.
  * Attaches the decoded user to req.user.

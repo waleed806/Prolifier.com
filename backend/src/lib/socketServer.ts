@@ -37,6 +37,12 @@ const seen = new Map<string, { msgId: string; expiresAt: number }>();
 const DEDUP_TTL = 10 * 60 * 1000;
 const DEDUP_TTL_SECONDS = 600;
 
+// ── Realtime metrics ──────────────────────────────────────────────────────────
+// Map userId → open socket count so we track unique connected users, not tabs.
+const userConnections = new Map<string, number>();
+
+let _messageTimes: number[] = [];
+
 async function markSeen(clientId: string, msgId: string): Promise<void> {
   const redis = getRedis();
   if (redis) {
@@ -109,6 +115,47 @@ export function getOnlineSocketCount(): number {
   return _io?.sockets.sockets.size ?? 0;
 }
 
+export function getOnlineUserCount(): number {
+  return userConnections.size;
+}
+
+export function trackMessage(): void {
+  _messageTimes.push(Date.now());
+  if (_messageTimes.length > 10_000) _messageTimes = _messageTimes.slice(-5_000);
+}
+
+export function getMessagesPerMinute(): number {
+  const cutoff = Date.now() - 60_000;
+  _messageTimes = _messageTimes.filter(t => t > cutoff);
+  return _messageTimes.length;
+}
+
+export function getActiveRoomCount(): number {
+  if (!_io) return 0;
+  let count = 0;
+  for (const room of _io.sockets.adapter.rooms.keys()) {
+    if (room.startsWith("group:") || room.startsWith("dm:")) count++;
+  }
+  return count;
+}
+
+export async function clearDedupCache(): Promise<number> {
+  let cleared = 0;
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const keys = await redis.keys("dedup:*");
+      if (keys.length) {
+        await redis.del(...keys as [string, ...string[]]);
+        cleared += keys.length;
+      }
+    } catch { /* Redis unavailable */ }
+  }
+  cleared += seen.size;
+  seen.clear();
+  return cleared;
+}
+
 // ── Main init ─────────────────────────────────────────────────────────────────
 
 export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<string>) {
@@ -149,6 +196,9 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
     // Auto-join personal room so server can push user-specific events
     socket.join(`user:${userId}`);
+
+    // Track unique connected users (multiple tabs = multiple sockets, 1 user)
+    userConnections.set(userId, (userConnections.get(userId) ?? 0) + 1);
 
     // ── group:join ─────────────────────────────────────────────────────────
     socket.on("group:join", async (groupId) => {
@@ -277,6 +327,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
       if (!row) { socket.emit("error", "Failed to send message"); return; }
 
       await markSeen(clientId, row.id);
+      trackMessage();
 
       // Update group's last_message_at (fire-and-forget)
       supabaseAdmin
@@ -405,6 +456,7 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
       if (!row) { socket.emit("error", "Failed to send message"); return; }
 
       await markSeen(clientId, row.id);
+      trackMessage();
 
       const confirmed = dbRowToDmMsg(row);
 
@@ -461,6 +513,11 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
     // ── disconnect ─────────────────────────────────────────────────────────
     socket.on("disconnect", async () => {
+      // Decrement unique user counter
+      const connCount = (userConnections.get(userId) ?? 1) - 1;
+      if (connCount <= 0) userConnections.delete(userId);
+      else userConnections.set(userId, connCount);
+
       const affectedGroups = await presence.userDisconnected(userId);
       for (const groupId of affectedGroups) {
         io.to(`group:${groupId}`).emit("presence:update", {

@@ -2,8 +2,9 @@ import { Response } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
-import { invalidateRoleCache } from "../middleware/requireAuth";
-import { getOnlineSocketCount } from "../lib/socketServer";
+import { invalidateRoleCache, clearTokenCacheAll, clearProfileCacheAll } from "../middleware/requireAuth";
+import { getOnlineUserCount, getOnlineSocketCount, getActiveRoomCount, getMessagesPerMinute, clearDedupCache } from "../lib/socketServer";
+import { getRedis } from "../lib/redis";
 
 export const updateUserStatusSchema = z.object({
   status: z.enum(["active", "suspended", "banned"]),
@@ -600,7 +601,7 @@ export async function getDashboard(_req: AuthRequest, res: Response): Promise<vo
           pendingReports:   (pendingReportsRes as any).count  ?? 0,
           bannedUsers:      (bannedRes as any).count          ?? 0,
           suspendedUsers:   (suspendedRes as any).count       ?? 0,
-          onlineUsers:      getOnlineSocketCount(),
+          onlineUsers:      getOnlineUserCount(),
         },
         growth,
         recentActivity: activityRes.data ?? [],
@@ -781,4 +782,87 @@ export async function setMaintenance(req: AuthRequest, res: Response): Promise<v
     .upsert({ key: "maintenance", value, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: value });
+}
+
+// ── System health ─────────────────────────────────────────────────────────────
+
+export async function getHealth(_req: AuthRequest, res: Response): Promise<void> {
+  // DB latency
+  const dbStart = Date.now();
+  let dbOk = true;
+  try { await supabaseAdmin.from("profiles").select("id").limit(1); } catch { dbOk = false; }
+  const dbLatencyMs = Date.now() - dbStart;
+
+  // Redis latency
+  let redisLatencyMs: number | null = null;
+  let redisStatus: "healthy" | "offline" | "disabled" = "disabled";
+  const redis = getRedis();
+  if (redis) {
+    const rStart = Date.now();
+    try {
+      await redis.ping();
+      redisLatencyMs = Date.now() - rStart;
+      redisStatus = "healthy";
+    } catch { redisStatus = "offline"; }
+  }
+
+  res.json({
+    success: true,
+    data: {
+      db:    { status: dbOk ? "healthy" : "degraded", latencyMs: dbLatencyMs },
+      redis: { status: redisStatus, latencyMs: redisLatencyMs },
+      ws: {
+        onlineUsers:  getOnlineUserCount(),
+        activeSockets: getOnlineSocketCount(),
+        activeRooms:  getActiveRoomCount(),
+        msgsPerMin:   getMessagesPerMinute(),
+      },
+      uptime: Math.floor(process.uptime()),
+    },
+  });
+}
+
+// ── Cache management ──────────────────────────────────────────────────────────
+
+export const clearCacheSchema = z.object({
+  type: z.enum(["profile", "token", "presence", "dedup"]),
+});
+
+export async function clearCache(req: AuthRequest, res: Response): Promise<void> {
+  const { type } = req.body as z.infer<typeof clearCacheSchema>;
+  let cleared = 0;
+
+  if (type === "profile") {
+    cleared = clearProfileCacheAll();
+  } else if (type === "token") {
+    cleared = clearTokenCacheAll();
+  } else if (type === "presence") {
+    const redis = getRedis();
+    if (redis) {
+      try {
+        const [presenceKeys, userGroupKeys] = await Promise.all([
+          redis.keys("presence:*"),
+          redis.keys("user_groups:*"),
+        ]);
+        const allKeys = [...presenceKeys, ...userGroupKeys];
+        if (allKeys.length) {
+          await redis.del(...allKeys as [string, ...string[]]);
+          cleared = allKeys.length;
+        }
+      } catch { /* Redis unavailable */ }
+    }
+  } else if (type === "dedup") {
+    cleared = await clearDedupCache();
+  }
+
+  try {
+    await supabaseAdmin.from("admin_actions").insert({
+      admin_id: req.user.id,
+      target_id: req.user.id,
+      action: "clear_cache",
+      reason: type,
+    });
+  } catch { /* non-critical */ }
+
+  res.json({ success: true, data: { cleared, type } });
 }
