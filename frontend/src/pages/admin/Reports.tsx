@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Eye, Ban, ShieldOff, ChevronLeft, ChevronRight, AlertTriangle, Trash2, XCircle, ExternalLink, MessageSquare } from "lucide-react";
+import { Eye, Ban, ShieldOff, ChevronLeft, ChevronRight, AlertTriangle, Trash2, XCircle, ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiGet, apiPatch, apiDelete } from "@/api/client";
 
@@ -153,7 +153,7 @@ function ImagePreview({ src }: { src: string }) {
   );
 }
 
-/** Single message bubble shown inside grouped message review. */
+/** Single message bubble — used for both single and grouped message reports. */
 function MessageBubble({
   report, index, selectable, selected, onToggle,
 }: {
@@ -161,12 +161,14 @@ function MessageBubble({
   selectable?: boolean; selected?: boolean; onToggle?: (id: string) => void;
 }) {
   const msg = report.content;
+  const showAuthor = !selectable; // grouped mode shows "Message N" header; single mode shows author
   return (
     <div
       className={`rounded-lg border bg-muted/40 overflow-hidden transition-colors ${
         selected ? "border-destructive/50 bg-destructive/5" : "border-border"
       }`}
     >
+      {/* Header row */}
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-1.5 border-b border-border/50">
         {selectable && (
           <Checkbox
@@ -176,18 +178,29 @@ function MessageBubble({
             aria-label={`Select message ${index + 1}`}
           />
         )}
-        <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
-          Message {index + 1}
-        </span>
+        {showAuthor && msg ? (
+          <>
+            <AuthorAvatar avatar={msg.avatar ?? null} name={msg.author} />
+            <span className="text-sm font-semibold">{msg.author}</span>
+          </>
+        ) : (
+          <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+            Message {index + 1}
+          </span>
+        )}
         {report.reason && (
           <Badge variant="outline" className="text-[10px] py-0 h-4 capitalize ml-auto">
             {report.reason.replace(/_/g, " ")}
           </Badge>
         )}
       </div>
+
+      {/* Body */}
       {msg ? (
-        <>
-          {msg.text && <p className="text-sm px-3 py-2 whitespace-pre-wrap break-words">{msg.text}</p>}
+        <div className="pt-2">
+          {msg.text && (
+            <p className="text-sm px-3 pb-2 whitespace-pre-wrap break-words">{msg.text}</p>
+          )}
           {Array.isArray(msg.images) && msg.images.length > 0 && (
             <div className={`grid gap-2 px-3 pb-3 ${msg.images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
               {msg.images.map((src, i) => <ImagePreview key={i} src={src} />)}
@@ -198,11 +211,13 @@ function MessageBubble({
               <video src={msg.video} controls className="w-full rounded-md max-h-48" />
             </div>
           )}
-        </>
+        </div>
       ) : (
         <p className="text-sm px-3 py-2 text-muted-foreground italic">Content unavailable</p>
       )}
-      {report.details && (
+
+      {/* Reporter note — only shown in grouped mode */}
+      {selectable && report.details && (
         <p className="text-[11px] text-muted-foreground px-3 pb-2 border-t border-border/40 pt-1.5">
           Reporter note: {report.details}
         </p>
@@ -401,8 +416,11 @@ export default function AdminReports() {
             <h1 className="text-2xl font-semibold">Reports</h1>
             <p className="text-muted-foreground text-sm mt-1">Review and resolve user reports</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground whitespace-nowrap">{total} report{total !== 1 ? "s" : ""}</span>
+            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={fetchReports} title="Refresh">
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            </Button>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
               <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -461,7 +479,10 @@ export default function AdminReports() {
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {isGrouped(r)
-                          ? `${r._group!.length} reporters`
+                          ? (() => {
+                              const unique = [...new Set(r._group!.map(g => g.reporter?.name ?? "Unknown"))];
+                              return unique.length === 1 ? unique[0] : `${unique.length} reporters`;
+                            })()
                           : r.reporter?.name ?? "Unknown"}
                       </TableCell>
                       <TableCell>
@@ -535,10 +556,14 @@ export default function AdminReports() {
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">
-                    {isGrouped(reviewing) ? "Reporters" : "Reported By"}
+                    {isGrouped(reviewing)
+                      ? ([...new Set(reviewing._group!.map(g => g.reporter?.name))].length > 1 ? "Reporters" : "Reported By")
+                      : "Reported By"}
                   </p>
                   {isGrouped(reviewing) ? (
-                    <p className="text-sm">{reviewing._group!.map(g => g.reporter?.name ?? "Unknown").join(", ")}</p>
+                    <p className="text-sm">
+                      {[...new Set(reviewing._group!.map(g => g.reporter?.name ?? "Unknown"))].join(", ")}
+                    </p>
                   ) : (
                     <p className="font-medium text-sm">{reviewing.reporter?.name ?? "Unknown"}</p>
                   )}
@@ -618,25 +643,32 @@ export default function AdminReports() {
                   <p className="text-xs text-muted-foreground mb-2">
                     {contentByLabel(reviewing.target_type, reviewing.content.author)}
                   </p>
-                  <div className="rounded-lg border border-border bg-muted/40 overflow-hidden">
-                    <div className="flex items-center gap-2 p-3 pb-2">
-                      <AuthorAvatar avatar={reviewing.content.avatar ?? null} name={reviewing.content.author} />
-                      <span className="text-sm font-medium">{reviewing.content.author}</span>
+
+                  {/* Message types: reuse MessageBubble for consistent look */}
+                  {(reviewing.target_type === "message" || reviewing.target_type === "group_message") ? (
+                    <MessageBubble report={reviewing} index={0} />
+                  ) : (
+                    /* Other content types: generic card */
+                    <div className="rounded-lg border border-border bg-muted/40 overflow-hidden">
+                      <div className="flex items-center gap-2 p-3 pb-2">
+                        <AuthorAvatar avatar={reviewing.content.avatar ?? null} name={reviewing.content.author} />
+                        <span className="text-sm font-medium">{reviewing.content.author}</span>
+                      </div>
+                      {reviewing.content.text && !(reviewing.target_type === "user" || reviewing.target_type === "profile") && (
+                        <p className="text-sm px-3 pb-3 whitespace-pre-wrap break-words">{reviewing.content.text}</p>
+                      )}
+                      {Array.isArray(reviewing.content.images) && reviewing.content.images.length > 0 && (
+                        <div className={`grid gap-2 px-3 pb-3 ${reviewing.content.images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+                          {reviewing.content.images.map((src, i) => <ImagePreview key={i} src={src} />)}
+                        </div>
+                      )}
+                      {reviewing.content.video && (
+                        <div className="px-3 pb-3">
+                          <video src={reviewing.content.video} controls className="w-full rounded-md max-h-64" />
+                        </div>
+                      )}
                     </div>
-                    {reviewing.content.text && !(reviewing.target_type === "user" || reviewing.target_type === "profile") && (
-                      <p className="text-sm px-3 pb-3 whitespace-pre-wrap break-words">{reviewing.content.text}</p>
-                    )}
-                    {Array.isArray(reviewing.content.images) && reviewing.content.images.length > 0 && (
-                      <div className={`grid gap-2 px-3 pb-3 ${reviewing.content.images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
-                        {reviewing.content.images.map((src, i) => <ImagePreview key={i} src={src} />)}
-                      </div>
-                    )}
-                    {reviewing.content.video && (
-                      <div className="px-3 pb-3">
-                        <video src={reviewing.content.video} controls className="w-full rounded-md max-h-64" />
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
               )}
 
