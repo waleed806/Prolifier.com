@@ -581,6 +581,9 @@ export async function forceLogout(req: AuthRequest, res: Response): Promise<void
 
   invalidateRoleCache(id);
 
+  // Push realtime logout to all of the user's connected sockets
+  emitToUser(id, "force:logout", {});
+
   try {
     await supabaseAdmin.from("admin_actions").insert({
       admin_id: req.user.id, target_id: id, action: "force_logout",
