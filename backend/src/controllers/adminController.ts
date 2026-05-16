@@ -371,7 +371,7 @@ export async function resolveReport(req: AuthRequest, res: Response): Promise<vo
 
   const { error } = await supabaseAdmin
     .from("reports")
-    .update({ status: body.resolution, resolved_by: req.user.id, resolved_at: new Date().toISOString() })
+    .update({ status: body.resolution })
     .eq("id", id);
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: { id, resolution: body.resolution } });

@@ -156,16 +156,22 @@ export default function AdminReports() {
   useEffect(() => { fetchReports(); }, [fetchReports]);
   useEffect(() => { setPage(1); }, [statusFilter]);
 
-  const removeFromList = (id: string) => {
-    setReports(prev => prev.filter(r => r.id !== id));
-    setTotal(t => Math.max(0, t - 1));
+  const markResolved = (id: string, resolution: string) => {
+    // If viewing a filtered status (e.g. "pending"), remove from list.
+    // If viewing "all", keep it visible with the updated status badge.
+    if (statusFilter !== "all") {
+      setReports(prev => prev.filter(r => r.id !== id));
+      setTotal(t => Math.max(0, t - 1));
+    } else {
+      setReports(prev => prev.map(r => r.id === id ? { ...r, status: resolution } : r));
+    }
     setReviewing(null);
   };
 
   const resolve = async (id: string, resolution: "dismissed" | "actioned") => {
     try {
       await apiPatch(`/api/admin/reports/${id}/resolve`, { resolution });
-      removeFromList(id);
+      markResolved(id, resolution);
       toast({ title: resolution === "actioned" ? "Report actioned" : "Report dismissed" });
     } catch (e: any) {
       toast({ title: "Failed", description: e.message, variant: "destructive" });
@@ -181,7 +187,7 @@ export default function AdminReports() {
       const table = tableMap[report.target_type];
       if (table) await apiDelete(`/api/admin/content/${table}/${report.target_id}`);
       await apiPatch(`/api/admin/reports/${report.id}/resolve`, { resolution: "actioned" });
-      removeFromList(report.id);
+      markResolved(report.id, "actioned");
       toast({ title: "Content removed", description: "User has been notified." });
     } catch (e: any) {
       toast({ title: "Failed to remove content", description: e.message, variant: "destructive" });
