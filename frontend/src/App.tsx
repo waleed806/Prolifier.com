@@ -97,8 +97,8 @@ const SuspendedScreen = () => {
 
         <p className="text-sm text-muted-foreground leading-relaxed">
           {isBanned
-            ? "Violation of community guidelines."
-            : "Due to violation of community guidelines."}
+            ? "Your account has been permanently banned due to a violation of our community guidelines."
+            : "Your account has been temporarily suspended due to a violation of our community guidelines."}
         </p>
 
         {!isBanned && until && !expired && (
@@ -108,7 +108,9 @@ const SuspendedScreen = () => {
         )}
 
         <p className="text-sm text-muted-foreground">
-          For appeals, contact us at prolifiersupport@gmail.com
+          {isBanned
+            ? <>For appeals or more information, contact our support team at <span className="font-medium text-foreground">prolifiersupport@gmail.com</span></>
+            : <>For questions, contact us at <span className="font-medium text-foreground">prolifiersupport@gmail.com</span></>}
         </p>
         <button
           onClick={async () => { await signOut(); }}
@@ -137,8 +139,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { session, loading, profileSyncing, user, profileComplete } = useUser();
   if (loading || profileSyncing || (session && !user.id)) return <PageLoader />;
   if (!session) return <Navigate to="/" replace />;
-  if (user.deletedAt) return <Navigate to="/recover" replace />;
+  // Check ban/suspend before deletedAt — admin bans must never trigger the deletion recovery flow
   if (user.accountStatus === "banned" || user.accountStatus === "suspended") return <SuspendedScreen />;
+  if (user.deletedAt) return <Navigate to="/recover" replace />;
   if (!profileComplete) return <Navigate to="/setup" replace />;
   return <>{children}</>;
 }
@@ -147,6 +150,8 @@ function RecoverRoute({ children }: { children: React.ReactNode }) {
   const { session, loading, user } = useUser();
   if (loading) return <PageLoader />;
   if (!session) return <Navigate to="/" replace />;
+  // Banned/suspended users must see the suspended screen, not the recovery page
+  if (user.accountStatus === "banned" || user.accountStatus === "suspended") return <SuspendedScreen />;
   if (!user.deletedAt) return <Navigate to="/feed" replace />;
   return <>{children}</>;
 }

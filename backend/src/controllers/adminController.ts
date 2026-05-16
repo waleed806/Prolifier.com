@@ -44,10 +44,10 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
     return;
   }
 
-  // Check target isn't also an admin
+  // Check target isn't also an admin, and get current status to handle unban cleanup
   const { data: targetProfile } = await supabaseAdmin
     .from("profiles")
-    .select("role")
+    .select("role, account_status")
     .eq("id", targetId)
     .single();
 
@@ -59,7 +59,8 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
   const updatePayload: Record<string, unknown> = { account_status: body.status };
 
   if (body.status === "banned") {
-    updatePayload.deleted_at = new Date().toISOString();
+    // Do NOT set deleted_at — that is only for users who request their own account deletion.
+    // Setting it here incorrectly triggers the "account scheduled for deletion" recovery flow.
     await supabaseAdmin.auth.admin.updateUserById(targetId, { ban_duration: "876600h" }).catch(() => {});
     await goTrueSignOut(targetId);
   }
@@ -72,6 +73,11 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
 
   if (body.status === "active") {
     updatePayload.suspended_until = null;
+    // If the user was previously banned, older code may have incorrectly set deleted_at.
+    // Clear it on unban so they aren't stuck on the recovery screen.
+    if (targetProfile?.account_status === "banned") {
+      updatePayload.deleted_at = null;
+    }
     // Re-enable auth login
     await supabaseAdmin.auth.admin.updateUserById(targetId, { ban_duration: "none" }).catch(() => {});
   }
