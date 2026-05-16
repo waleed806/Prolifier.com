@@ -127,8 +127,10 @@ export default function AdminReports() {
   const [statusFilter, setStatusFilter] = useState("pending");
   const [loading, setLoading]           = useState(true);
 
-  const [reviewing, setReviewing]           = useState<Report | null>(null);
+  const [reviewing, setReviewing]             = useState<Report | null>(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [confirmRemove, setConfirmRemove]     = useState(false);
+  const [removingContent, setRemovingContent] = useState(false);
 
   const [banTarget, setBanTarget]   = useState<{ reportId: string; userId: string; name: string } | null>(null);
   const [banReason, setBanReason]   = useState("");
@@ -171,14 +173,21 @@ export default function AdminReports() {
   };
 
   const removeContent = async (report: Report) => {
+    setRemovingContent(true);
     try {
-      const tableMap: Record<string, string> = { post: "posts", comment: "comments", collab: "collabs" };
+      const tableMap: Record<string, string> = {
+        post: "posts", comment: "comments", collab: "collabs", group_message: "group_messages",
+      };
       const table = tableMap[report.target_type];
       if (table) await apiDelete(`/api/admin/content/${table}/${report.target_id}`);
-      await resolve(report.id, "actioned");
-      toast({ title: "Content removed" });
+      await apiPatch(`/api/admin/reports/${report.id}/resolve`, { resolution: "actioned" });
+      removeFromList(report.id);
+      toast({ title: "Content removed", description: "User has been notified." });
     } catch (e: any) {
       toast({ title: "Failed to remove content", description: e.message, variant: "destructive" });
+    } finally {
+      setRemovingContent(false);
+      setConfirmRemove(false);
     }
   };
 
@@ -214,6 +223,7 @@ export default function AdminReports() {
 
   const openReview = (r: Report) => {
     setDetailsExpanded(false);
+    setConfirmRemove(false);
     setReviewing(r);
   };
 
@@ -417,10 +427,28 @@ export default function AdminReports() {
               {/* Action buttons */}
               <div className="border-t border-border pt-4">
                   <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-3">Actions</p>
-                  <div className="flex flex-wrap gap-2">
-                    {(reviewing.target_type === "post" || reviewing.target_type === "comment" || reviewing.target_type === "collab") && (
-                      <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
+
+                  {/* Inline confirm for remove content */}
+                  {confirmRemove && (
+                    <div className="mb-3 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+                      <span className="flex-1 text-destructive font-medium">Remove this content permanently?</span>
+                      <Button size="sm" variant="destructive" className="h-7 px-3 text-xs"
+                        disabled={removingContent}
                         onClick={() => removeContent(reviewing)}>
+                        {removingContent ? "Removing…" : "Confirm"}
+                      </Button>
+                      <Button size="sm" variant="outline" className="h-7 px-3 text-xs"
+                        disabled={removingContent}
+                        onClick={() => setConfirmRemove(false)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-2">
+                    {(reviewing.target_type === "post" || reviewing.target_type === "comment" || reviewing.target_type === "collab" || reviewing.target_type === "group_message") && !confirmRemove && (
+                      <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
+                        onClick={() => setConfirmRemove(true)}>
                         <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove Content
                       </Button>
                     )}

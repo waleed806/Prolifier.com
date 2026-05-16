@@ -35,6 +35,8 @@ const actionColors: Record<string, string> = {
   unverified:      "bg-muted-foreground",
   mute_messaging:  "bg-yellow-500",
   unmute_messaging:"bg-emerald-400",
+  remove_content:  "bg-orange-500",
+  clear_cache:     "bg-slate-500",
 };
 
 const actionLabels: Record<string, string> = {
@@ -47,6 +49,8 @@ const actionLabels: Record<string, string> = {
   unverified:      "removed verification from",
   mute_messaging:  "muted messaging for",
   unmute_messaging:"unmuted messaging for",
+  remove_content:  "removed content from",
+  clear_cache:     "cleared cache",
 };
 
 export default function AdminActivity() {

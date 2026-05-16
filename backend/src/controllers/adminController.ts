@@ -151,6 +151,16 @@ export async function deleteContent(req: AuthRequest, res: Response): Promise<vo
     });
   }
 
+  // Log the action in activity feed
+  try {
+    await supabaseAdmin.from("admin_actions").insert({
+      admin_id: req.user.id,
+      target_id: ownerId ?? req.user.id,
+      action: "remove_content",
+      reason: CONTENT_TYPE_LABEL[type] ?? type,
+    });
+  } catch { /* non-critical */ }
+
   // Notify the content owner via DB + socket push
   if (ownerId) {
     const label = CONTENT_TYPE_LABEL[type] ?? "content";
