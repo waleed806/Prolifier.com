@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Eye, Ban, ShieldOff, ChevronLeft, ChevronRight, AlertTriangle, Trash2, XCircle } from "lucide-react";
+import { Eye, Ban, ShieldOff, ChevronLeft, ChevronRight, AlertTriangle, Trash2, XCircle, ExternalLink } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiGet, apiPatch, apiDelete } from "@/api/client";
 
@@ -452,12 +452,23 @@ export default function AdminReports() {
                   )}
 
                   <div className="flex flex-wrap gap-2">
-                    {(reviewing.target_type === "post" || reviewing.target_type === "comment" || reviewing.target_type === "collab" || reviewing.target_type === "group_message") && !confirmRemove && (
+                    {/* Remove content — for content types only */}
+                    {(reviewing.target_type === "post" || reviewing.target_type === "comment" || reviewing.target_type === "collab" || reviewing.target_type === "group_message" || reviewing.target_type === "message") && !confirmRemove && (
                       <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
                         onClick={() => setConfirmRemove(true)}>
                         <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove Content
                       </Button>
                     )}
+
+                    {/* Visit Profile — for user/profile reports */}
+                    {(reviewing.target_type === "user" || reviewing.target_type === "profile") && reviewing.target_id && (
+                      <Button size="sm" variant="outline" className="text-primary border-primary/30 hover:bg-primary/10"
+                        onClick={() => window.open(`/profile/${reviewing.target_id}`, "_blank")}>
+                        <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Visit Profile
+                      </Button>
+                    )}
+
+                    {/* Suspend + Ban — always shown when there is a subject user */}
                     {reviewing.subject_user_id && (
                       <>
                         <Button size="sm" variant="outline" className="text-amber-600 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
@@ -476,6 +487,7 @@ export default function AdminReports() {
                         </Button>
                       </>
                     )}
+
                     <Button size="sm" variant="outline" className="text-muted-foreground border-border hover:bg-muted"
                       onClick={() => resolve(reviewing.id, "dismissed")}>
                       <XCircle className="mr-1.5 h-3.5 w-3.5" /> Dismiss

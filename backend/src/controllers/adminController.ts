@@ -200,9 +200,9 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
   const { data, error, count } = await query;
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  // Collect all user IDs (reporters + users who are the target when target_type=user)
+  // Collect all user IDs (reporters + users who are the target when target_type=user/profile)
   const reporterIds = (data || []).map((r: any) => r.reporter_id).filter(Boolean);
-  const userTargetIds = (data || []).filter((r: any) => r.target_type === "user").map((r: any) => r.target_id).filter(Boolean);
+  const userTargetIds = (data || []).filter((r: any) => r.target_type === "user" || r.target_type === "profile").map((r: any) => r.target_id).filter(Boolean);
   const allUserIds = [...new Set([...reporterIds, ...userTargetIds])];
 
   const { data: profiles } = allUserIds.length
@@ -222,7 +222,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
   // Fetch content (text + media) for non-user reports
   interface ContentEntry { text: string; images: string[]; video: string | null; authorId?: string }
   const contentMap: Record<string, ContentEntry> = {};
-  const contentReports = (data || []).filter((r: any) => r.target_type !== "user" && r.target_id);
+  const contentReports = (data || []).filter((r: any) => r.target_type !== "user" && r.target_type !== "profile" && r.target_id);
   if (contentReports.length) {
     const byType: Record<string, string[]> = {};
     for (const r of contentReports) {
@@ -251,8 +251,8 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
         if (type === "post")          sel = "id, content, image_urls, video_url, user_id";
         if (type === "collab")        sel = "id, title, description, user_id";
         if (type === "comment")       sel = "id, content, user_id";
-        if (type === "message")       sel = "id, body, media_url, media_type, sender_id";
-        if (type === "group_message") sel = "id, content, media_url, media_type, user_id";
+        if (type === "message")       sel = "id, text, media_url, media_type, sender_id";
+        if (type === "group_message") sel = "id, text, media_url, media_type, user_id";
 
         const { data: rows, error: rowErr } = await supabaseAdmin
           .from(table).select(sel).in("id", ids);
@@ -263,7 +263,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
         }
 
         for (const row of ((rows as any[]) || [])) {
-          const text  = row.content ?? row.body ?? row.title ?? "";
+          const text  = row.text ?? row.content ?? row.body ?? row.title ?? "";
           const images: string[] = [];
           if (Array.isArray(row.image_urls) && row.image_urls.length) {
             images.push(...(row.image_urls.map(toFullUrl).filter(Boolean) as string[]));
@@ -290,7 +290,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
   }
 
   const reports = (data || []).map((r: any) => {
-    const isUserReport = r.target_type === "user";
+    const isUserReport = r.target_type === "user" || r.target_type === "profile";
     const cm = !isUserReport && r.target_id ? contentMap[r.target_id] : null;
     const targetProfile = isUserReport && r.target_id ? profileMap[r.target_id] : null;
     const contentAuthor = cm?.authorId ? profileMap[cm.authorId] : null;
