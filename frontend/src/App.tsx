@@ -10,16 +10,13 @@ import { UploadQueueProvider } from "@/context/UploadQueueContext";
 import { MaintenanceOverlay } from "@/components/MaintenanceOverlay";
 
 // Admin pages
-const AdminDashboard    = lazyWithReload(() => import("./pages/admin/Dashboard"));
-const AdminUsers        = lazyWithReload(() => import("./pages/admin/Users"));
-const AdminPosts        = lazyWithReload(() => import("./pages/admin/Posts"));
-const AdminReports      = lazyWithReload(() => import("./pages/admin/Reports"));
-const AdminActivity     = lazyWithReload(() => import("./pages/admin/Activity"));
-const AdminFeedbacks    = lazyWithReload(() => import("./pages/admin/Feedbacks"));
-const AdminMaintenance  = lazyWithReload(() => import("./pages/admin/Maintenance"));
-const AdminFeatureFlags = lazyWithReload(() => import("./pages/admin/FeatureFlags"));
-const AdminInvestigate  = lazyWithReload(() => import("./pages/admin/Investigate"));
-const AdminSafety       = lazyWithReload(() => import("./pages/admin/Safety"));
+const AdminDashboard   = lazyWithReload(() => import("./pages/admin/Dashboard"));
+const AdminUsers       = lazyWithReload(() => import("./pages/admin/Users"));
+const AdminPosts       = lazyWithReload(() => import("./pages/admin/Posts"));
+const AdminReports     = lazyWithReload(() => import("./pages/admin/Reports"));
+const AdminActivity    = lazyWithReload(() => import("./pages/admin/Activity"));
+const AdminFeedbacks   = lazyWithReload(() => import("./pages/admin/Feedbacks"));
+const AdminMaintenance = lazyWithReload(() => import("./pages/admin/Maintenance"));
 
 // Wraps lazy() and auto-reloads once when a chunk fails to load after a deploy.
 function lazyWithReload(fn: () => Promise<{ default: any }>) {
@@ -205,16 +202,13 @@ function AppRoutes() {
         <Route path="/recover"       element={<RecoverRoute><AccountRecovery /></RecoverRoute>} />
 
         {/* Admin panel — /admin/* only for admin/moderator roles */}
-        <Route path="/admin"                      element={<AdminRoute><AdminDashboard /></AdminRoute>} />
-        <Route path="/admin/users"                element={<AdminRoute><AdminUsers /></AdminRoute>} />
-        <Route path="/admin/posts"                element={<AdminRoute><AdminPosts /></AdminRoute>} />
-        <Route path="/admin/reports"              element={<AdminRoute><AdminReports /></AdminRoute>} />
-        <Route path="/admin/activity"             element={<AdminRoute><AdminActivity /></AdminRoute>} />
-        <Route path="/admin/feedbacks"            element={<AdminRoute><AdminFeedbacks /></AdminRoute>} />
-        <Route path="/admin/maintenance"          element={<AdminRoute><AdminMaintenance /></AdminRoute>} />
-        <Route path="/admin/feature-flags"        element={<AdminRoute><AdminFeatureFlags /></AdminRoute>} />
-        <Route path="/admin/investigate/:id"      element={<AdminRoute><AdminInvestigate /></AdminRoute>} />
-        <Route path="/admin/safety"               element={<AdminRoute><AdminSafety /></AdminRoute>} />
+        <Route path="/admin"          element={<AdminRoute><AdminDashboard /></AdminRoute>} />
+        <Route path="/admin/users"    element={<AdminRoute><AdminUsers /></AdminRoute>} />
+        <Route path="/admin/posts"    element={<AdminRoute><AdminPosts /></AdminRoute>} />
+        <Route path="/admin/reports"  element={<AdminRoute><AdminReports /></AdminRoute>} />
+        <Route path="/admin/activity"     element={<AdminRoute><AdminActivity /></AdminRoute>} />
+        <Route path="/admin/feedbacks"    element={<AdminRoute><AdminFeedbacks /></AdminRoute>} />
+        <Route path="/admin/maintenance"  element={<AdminRoute><AdminMaintenance /></AdminRoute>} />
 
         <Route path="*"              element={<NotFound />} />
       </Routes>

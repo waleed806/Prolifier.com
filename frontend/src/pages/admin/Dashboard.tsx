@@ -16,7 +16,7 @@ import {
   Users, UserCheck, UserPlus, Wifi, FileText, MessageSquare,
   Flag, ShieldAlert, Activity, AlertTriangle, CheckCircle2,
   RefreshCw, ExternalLink, Clock, Server, Database, Zap, Radio,
-  Trash2, ShieldCheck, MemoryStick, Shield, UserSearch,
+  Trash2, ShieldCheck, MemoryStick,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -51,17 +51,6 @@ interface ReportItem {
   status: string;
   created_at: string;
   reporter: { name: string } | null;
-}
-
-interface SuspiciousSignal {
-  id: string;
-  type: string;
-  severity: "warning" | "critical";
-  description: string;
-  detail: string;
-  count: number;
-  detectedAt: string;
-  userId?: string;
 }
 
 interface DashboardData {
@@ -322,7 +311,6 @@ export default function AdminDashboard() {
 
   const [data,         setData]         = useState<DashboardData | null>(null);
   const [health,       setHealth]       = useState<HealthData | null>(null);
-  const [signals,      setSignals]      = useState<SuspiciousSignal[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [refreshing,   setRefreshing]   = useState(false);
   const [lastUpdated,  setLastUpdated]  = useState<Date | null>(null);
@@ -342,14 +330,12 @@ export default function AdminDashboard() {
   const fetchData = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
     try {
-      const [dashRes, healthRes, suspRes] = await Promise.all([
+      const [dashRes, healthRes] = await Promise.all([
         apiGet<DashboardData>("/api/admin/dashboard"),
         apiGet<HealthData>("/api/admin/health"),
-        apiGet<any>("/api/admin/suspicious-activity").catch(() => ({ signals: [] })),
       ]);
       setData(dashRes);
       setHealth(healthRes);
-      setSignals(suspRes.signals ?? suspRes.data?.signals ?? []);
       setLastUpdated(new Date());
     } finally {
       if (showSpinner) setRefreshing(false);
@@ -458,66 +444,6 @@ export default function AdminDashboard() {
               </div>
             ))}
           </div>
-        )}
-
-        {/* Suspicious Activity */}
-        {!loading && signals.length > 0 && (
-          <Card className="border-amber-500/30">
-            <CardHeader className="pb-1 pt-4 px-5">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium flex items-center gap-2 text-amber-500">
-                  <Shield className="h-3.5 w-3.5" />
-                  Suspicious Activity Detected
-                  <Badge variant="outline" className="text-amber-600 border-amber-400 text-[10px] h-4 px-1.5">
-                    {signals.length}
-                  </Badge>
-                </CardTitle>
-                <Button
-                  variant="ghost" size="sm"
-                  className="h-6 text-xs px-2 gap-1 text-muted-foreground"
-                  onClick={() => navigate("/admin/safety")}
-                >
-                  Safety <ExternalLink className="h-3 w-3" />
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="px-5 pb-4">
-              <div className="space-y-2">
-                {signals.slice(0, 5).map(sig => (
-                  <div
-                    key={sig.id}
-                    className={cn(
-                      "flex items-start gap-3 p-2.5 rounded-lg border text-sm",
-                      sig.severity === "critical"
-                        ? "border-red-500/30 bg-red-500/5"
-                        : "border-amber-500/20 bg-amber-500/5"
-                    )}
-                  >
-                    <AlertTriangle className={cn(
-                      "h-3.5 w-3.5 mt-0.5 shrink-0",
-                      sig.severity === "critical" ? "text-red-500" : "text-amber-500"
-                    )} />
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium leading-tight">{sig.description}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{sig.detail}</p>
-                    </div>
-                    {sig.userId && (
-                      <Button
-                        variant="ghost" size="sm"
-                        className="h-6 text-[10px] px-2 shrink-0 gap-1"
-                        onClick={() => navigate(`/admin/investigate/${sig.userId}`)}
-                      >
-                        <UserSearch className="h-3 w-3" /> View
-                      </Button>
-                    )}
-                    <span className="text-[10px] text-muted-foreground shrink-0 mt-0.5">
-                      {timeAgo(sig.detectedAt)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
         )}
 
         {/* User Growth Chart */}
