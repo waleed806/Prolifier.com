@@ -15,7 +15,7 @@ import { apiGet, apiPatch, apiDelete } from "@/api/client";
 
 interface Report {
   id: string; target_id: string; target_type: string; reason: string;
-  details: string | null; status: string; created_at: string;
+  details: string | null; status: string; resolution_action: string | null; created_at: string;
   subject_user_id: string | null;
   subject_name: string | null;
   reporter: { id: string; name: string } | null;
@@ -219,9 +219,9 @@ export default function AdminReports() {
     setReviewing(null);
   };
 
-  const resolveAll = async (rep: Report, resolution: "dismissed" | "actioned", label?: string) => {
+  const resolveAll = async (rep: Report, resolution: "dismissed" | "actioned", resolutionAction?: string, label?: string) => {
     try {
-      await apiPatch(`/api/admin/reports/${rep.id}/resolve`, { resolution });
+      await apiPatch(`/api/admin/reports/${rep.id}/resolve`, { resolution, resolution_action: resolutionAction });
       markResolved(rep.id, resolution, label ?? (resolution === "dismissed" ? "Dismissed" : "Actioned"));
       toast({ title: resolution === "actioned" ? "Report actioned" : "Report dismissed" });
     } catch (e: any) {
@@ -242,7 +242,7 @@ export default function AdminReports() {
     try {
       const table = resolveTable(report);
       if (table) await apiDelete(`/api/admin/content/${table}/${report.target_id}`);
-      await apiPatch(`/api/admin/reports/${report.id}/resolve`, { resolution: "actioned" });
+      await apiPatch(`/api/admin/reports/${report.id}/resolve`, { resolution: "actioned", resolution_action: "content_removed" });
       markResolved(report.id, "actioned", "Content Removed");
       toast({ title: "Content removed", description: "User has been notified." });
     } catch (e: any) {
@@ -258,7 +258,7 @@ export default function AdminReports() {
     setBanning(true);
     try {
       await apiPatch(`/api/admin/users/${banTarget.userId}/status`, { status: "banned", reason: banReason.trim() });
-      await apiPatch(`/api/admin/reports/${banTarget.reportId}/resolve`, { resolution: "actioned" });
+      await apiPatch(`/api/admin/reports/${banTarget.reportId}/resolve`, { resolution: "actioned", resolution_action: "banned" });
       markResolved(banTarget.reportId, "actioned", "Banned");
       setBanTarget(null); setBanReason("");
       toast({ title: "User banned", variant: "destructive" });
@@ -273,7 +273,7 @@ export default function AdminReports() {
     try {
       const durationDays = durationMs[suspendDuration] / 86400000;
       await apiPatch(`/api/admin/users/${suspendTarget.userId}/status`, { status: "suspended", durationDays });
-      await apiPatch(`/api/admin/reports/${suspendTarget.reportId}/resolve`, { resolution: "actioned" });
+      await apiPatch(`/api/admin/reports/${suspendTarget.reportId}/resolve`, { resolution: "actioned", resolution_action: "suspended" });
       markResolved(suspendTarget.reportId, "actioned", "Suspended");
       setSuspendTarget(null);
       toast({ title: "User suspended" });
@@ -295,8 +295,16 @@ export default function AdminReports() {
 
   const totalPages = Math.ceil(total / 25);
 
+  const actionDisplayLabels: Record<string, string> = {
+    banned: "Banned",
+    suspended: "Suspended",
+    content_removed: "Content Removed",
+    dismissed: "Dismissed",
+  };
+
   const getActionLabel = (r: Report): string => {
     if (resolutionLabels[r.id]) return resolutionLabels[r.id];
+    if (r.resolution_action) return actionDisplayLabels[r.resolution_action] ?? r.resolution_action;
     if (r.status === "dismissed") return "Dismissed";
     if (r.status === "actioned") return "Actioned";
     return r.status;
@@ -565,7 +573,7 @@ export default function AdminReports() {
                   )}
 
                   <Button size="sm" variant="outline" className="text-muted-foreground border-border hover:bg-muted"
-                    onClick={() => resolveAll(reviewing, "dismissed", "Dismissed")}>
+                    onClick={() => resolveAll(reviewing, "dismissed", "dismissed", "Dismissed")}>
                     <XCircle className="mr-1.5 h-3.5 w-3.5" /> Dismiss
                   </Button>
                 </div>

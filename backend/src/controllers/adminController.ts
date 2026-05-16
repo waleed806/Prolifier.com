@@ -30,6 +30,7 @@ export const updateUserStatusSchema = z.object({
 
 export const resolveReportSchema = z.object({
   resolution: z.enum(["dismissed", "actioned", "escalated"]),
+  resolution_action: z.enum(["banned", "suspended", "content_removed", "dismissed"]).optional(),
 });
 
 // ── User moderation ───────────────────────────────────────────────────────────
@@ -209,7 +210,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
   // Real columns: id, reporter_id, target_id, target_type, reason, details, status, created_at
   let query = supabaseAdmin
     .from("reports")
-    .select("id, reporter_id, target_id, target_type, reason, details, status, created_at", { count: "exact" })
+    .select("id, reporter_id, target_id, target_type, reason, details, status, resolution_action, created_at", { count: "exact" })
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
@@ -346,6 +347,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
       reason: r.reason,
       details: r.details ?? null,
       status: r.status ?? "pending",
+      resolution_action: r.resolution_action ?? null,
       created_at: r.created_at,
       subject_user_id: subjectUserId,
       subject_name: subjectProfile?.name ?? null,
@@ -408,9 +410,11 @@ export async function resolveReport(req: AuthRequest, res: Response): Promise<vo
   const { id } = req.params;
   const body = req.body as z.infer<typeof resolveReportSchema>;
 
+  const update: Record<string, any> = { status: body.resolution };
+  if (body.resolution_action) update.resolution_action = body.resolution_action;
   const { error } = await supabaseAdmin
     .from("reports")
-    .update({ status: body.resolution })
+    .update(update)
     .eq("id", id);
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: { id, resolution: body.resolution } });
