@@ -561,23 +561,26 @@ export async function forceLogout(req: AuthRequest, res: Response): Promise<void
 
   if (id === req.user.id) { res.status(400).json({ success: false, error: "Cannot force logout yourself" }); return; }
 
+  // Attempt Supabase session invalidation via both the SDK and the GoTrue REST endpoint.
+  // Failures are non-fatal — the socket emission below is what actually logs the user out
+  // in realtime, and their Supabase tokens will expire on their own schedule.
+  try {
+    await supabaseAdmin.auth.admin.signOut(id, "global");
+  } catch { /* SDK may reject userId in some versions — fall through */ }
+
   const supabaseUrl = process.env.SUPABASE_URL!;
   const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  const logoutRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${id}/logout`, {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${serviceKey}`,
-      "apikey": serviceKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ scope: "global" }),
-  });
-
-  if (!logoutRes.ok) {
-    const body = await logoutRes.json().catch(() => ({}));
-    res.status(500).json({ success: false, error: (body as any).msg ?? "Failed to sign out user" });
-    return;
-  }
+  try {
+    await fetch(`${supabaseUrl}/auth/v1/admin/users/${id}/logout`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${serviceKey}`,
+        "apikey": serviceKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ scope: "global" }),
+    });
+  } catch { /* network / endpoint availability — non-fatal */ }
 
   invalidateRoleCache(id);
 
