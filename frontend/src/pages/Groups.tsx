@@ -2347,8 +2347,8 @@ export default function Groups() {
         return;
       }
 
-      // Tombstone — shown to everyone when a message is unsent
-      if (m.unsent) {
+      // Tombstone — shown when a message is unsent or removed by admin
+      if (m.unsent || m.removed_by_admin) {
         const isMyTombstone = m.user_id === user.id;
         els.push(
           <div key={m.id} className={"flex items-end gap-2 " + (isContinuation ? "mt-1" : "mt-5") + (isMyTombstone ? " justify-end" : "")}>
@@ -2364,7 +2364,7 @@ export default function Groups() {
               : <div className="w-8 shrink-0" />
             )}
             <p className="text-xs text-muted-foreground italic py-1.5 px-3 select-none bg-muted rounded-2xl">
-              {m.removed_by_admin ? "🚫 Message removed by admin." : "🚫 This message was unsent."}
+              {m.removed_by_admin ? "This message has been removed by an admin." : "🚫 This message was unsent."}
             </p>
           </div>
         );
@@ -2377,8 +2377,8 @@ export default function Groups() {
       );
 
       const isSelected = reportSelectedMsgIds.has(m.id);
-      // Can only report others' messages — not own, not system, not unsent
-      const selectable = reportSelectionMode && !m.is_system && !m.unsent && m.user_id !== user.id;
+      // Can only report others' messages — not own, not system, not unsent/removed
+      const selectable = reportSelectionMode && !m.is_system && !m.unsent && !m.removed_by_admin && m.user_id !== user.id;
       // Search match highlighting
       const isCurrentSearchMatch = searchMatchIds.length > 0 && searchMatchIds[searchMatchIndex] === m.id;
       const isAnySearchMatch = searchMatchIds.includes(m.id);
