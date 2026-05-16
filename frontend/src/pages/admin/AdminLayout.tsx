@@ -1,23 +1,40 @@
+import { useState, useEffect } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useUser } from "@/context/UserContext";
 import { Button } from "@/components/ui/button";
 import {
-  LayoutDashboard, Users, Flag, Activity, ShieldCheck, MessageSquare, Wrench, ArrowLeft,
+  LayoutDashboard, Users, Flag, Activity, ShieldCheck, MessageSquare,
+  Wrench, ArrowLeft, ToggleLeft, BarChart2, Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CommandPalette } from "@/components/admin/CommandPalette";
 
 const NAV = [
-  { to: "/admin",             label: "Dashboard",   icon: LayoutDashboard },
-  { to: "/admin/users",       label: "Users",       icon: Users },
-  { to: "/admin/reports",     label: "Reports",     icon: Flag },
-  { to: "/admin/activity",    label: "Activity",    icon: Activity },
-  { to: "/admin/feedbacks",   label: "Feedbacks",   icon: MessageSquare },
-  { to: "/admin/maintenance", label: "Maintenance", icon: Wrench },
+  { to: "/admin",               label: "Dashboard",      icon: LayoutDashboard },
+  { to: "/admin/users",         label: "Users",          icon: Users },
+  { to: "/admin/reports",       label: "Reports",        icon: Flag },
+  { to: "/admin/activity",      label: "Activity",       icon: Activity },
+  { to: "/admin/safety",        label: "Safety",         icon: BarChart2 },
+  { to: "/admin/feature-flags", label: "Feature Flags",  icon: ToggleLeft },
+  { to: "/admin/feedbacks",     label: "Feedbacks",      icon: MessageSquare },
+  { to: "/admin/maintenance",   label: "Maintenance",    icon: Wrench },
 ];
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user } = useUser();
   const navigate = useNavigate();
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setCmdOpen(prev => !prev);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
 
   return (
     <div className="min-h-screen flex bg-background">
@@ -29,7 +46,20 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             <span className="font-semibold text-sm">Admin Panel</span>
           </div>
         </div>
-        <nav className="flex-1 px-3 py-3 space-y-0.5 overflow-y-auto">
+
+        {/* Command palette trigger */}
+        <div className="px-3 pt-3 pb-1">
+          <button
+            onClick={() => setCmdOpen(true)}
+            className="w-full flex items-center gap-2 px-3 py-1.5 rounded-md text-xs text-muted-foreground bg-muted/50 hover:bg-muted border border-border/60 transition-colors"
+          >
+            <Search className="h-3 w-3" />
+            <span className="flex-1 text-left">Search…</span>
+            <kbd className="text-[9px] border border-border rounded px-1 font-mono">⌘K</kbd>
+          </button>
+        </div>
+
+        <nav className="flex-1 px-3 py-2 space-y-0.5 overflow-y-auto">
           {NAV.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -78,6 +108,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </main>
+
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
   );
 }

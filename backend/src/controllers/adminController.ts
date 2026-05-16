@@ -829,19 +829,37 @@ export async function getPosts(req: AuthRequest, res: Response): Promise<void> {
 // ── Activity log ──────────────────────────────────────────────────────────────
 
 export async function getActivity(req: AuthRequest, res: Response): Promise<void> {
-  const page = Math.max(1, parseInt((req.query.page as string) || "1"));
-  const limit = 50;
+  const page   = Math.max(1, parseInt((req.query.page   as string) || "1"));
+  const action = (req.query.action as string) || "";
+  const search = ((req.query.search as string) || "").slice(0, 100);
+  const from   = (req.query.from   as string) || "";
+  const to     = (req.query.to     as string) || "";
+  const limit  = 50;
   const offset = (page - 1) * limit;
 
-  const { data, error, count } = await supabaseAdmin
-    .from("admin_actions")
-    .select(
-      "id, action, reason, created_at, admin:admin_id(name), target:target_id(name)",
-      { count: "exact" }
-    )
-    .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
+  // If searching by name, resolve matching profile IDs first
+  let nameIds: string[] | null = null;
+  if (search) {
+    const { data: nameMatches } = await supabaseAdmin
+      .from("profiles").select("id").ilike("name", `%${search}%`).limit(50);
+    nameIds = (nameMatches || []).map((p: any) => p.id);
+    if (nameIds.length === 0) {
+      res.json({ success: true, data: { items: [], total: 0 } }); return;
+    }
+  }
 
+  let q = supabaseAdmin
+    .from("admin_actions")
+    .select("id, action, reason, created_at, admin:admin_id(name), target:target_id(name)", { count: "exact" })
+    .order("created_at", { ascending: false })
+    .range(offset, offset + limit - 1) as any;
+
+  if (action) q = q.eq("action", action);
+  if (from)   q = q.gte("created_at", from);
+  if (to)     q = q.lte("created_at", to + "T23:59:59Z");
+  if (nameIds) q = q.or(`admin_id.in.(${nameIds.join(",")}),target_id.in.(${nameIds.join(",")})`);
+
+  const { data, error, count } = await q;
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data: { items: data ?? [], total: count ?? 0 } });
 }
@@ -1021,4 +1039,229 @@ export async function clearCache(req: AuthRequest, res: Response): Promise<void>
   } catch { /* non-critical */ }
 
   res.json({ success: true, data: { cleared, type } });
+}
+
+// ── Suspicious activity detection ─────────────────────────────────────────────
+
+export async function getSuspiciousActivity(_req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const signals: any[] = [];
+    const fourHoursAgo   = new Date(Date.now() - 4   * 3600 * 1000).toISOString();
+    const tenMinutesAgo  = new Date(Date.now() - 10  * 60   * 1000).toISOString();
+    const thirtyMinsAgo  = new Date(Date.now() - 30  * 60   * 1000).toISOString();
+
+    const [loginRes, msgRes, groupMsgRes, signupRes, deviceRes] = await Promise.all([
+      supabaseAdmin
+        .from("login_history")
+        .select("user_id, ip_address, device_hash, created_at")
+        .gte("created_at", fourHoursAgo)
+        .limit(2000),
+      supabaseAdmin
+        .from("messages")
+        .select("sender_id, created_at")
+        .gte("created_at", tenMinutesAgo)
+        .limit(5000),
+      supabaseAdmin
+        .from("group_messages")
+        .select("user_id, created_at")
+        .gte("created_at", tenMinutesAgo)
+        .limit(5000),
+      supabaseAdmin
+        .from("profiles")
+        .select("id, created_at")
+        .gte("created_at", thirtyMinsAgo),
+      supabaseAdmin
+        .from("login_history")
+        .select("user_id, device_hash")
+        .gte("created_at", fourHoursAgo)
+        .not("device_hash", "is", null)
+        .limit(2000),
+    ]);
+
+    // 1. Multiple accounts from same IP in last 4 hours
+    const ipMap: Record<string, Set<string>> = {};
+    for (const row of (loginRes.data || [])) {
+      if (!row.ip_address || row.ip_address === "unknown" || row.ip_address === "::1") continue;
+      if (!ipMap[row.ip_address]) ipMap[row.ip_address] = new Set();
+      ipMap[row.ip_address].add(row.user_id);
+    }
+    for (const [ip, userIds] of Object.entries(ipMap)) {
+      if (userIds.size >= 3) {
+        signals.push({
+          id: `ip:${ip}`,
+          type: "ip_abuse",
+          severity: userIds.size >= 6 ? "critical" : "warning",
+          description: `${userIds.size} accounts from same IP`,
+          detail: `IP ${ip} — ${userIds.size} distinct accounts logged in within 4 hours`,
+          count: userIds.size,
+          ip,
+          detectedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    // 2. Device fingerprint reuse (multiple accounts same device)
+    const deviceMap: Record<string, Set<string>> = {};
+    for (const row of (deviceRes.data || [])) {
+      if (!row.device_hash) continue;
+      if (!deviceMap[row.device_hash]) deviceMap[row.device_hash] = new Set();
+      deviceMap[row.device_hash].add(row.user_id);
+    }
+    for (const [hash, userIds] of Object.entries(deviceMap)) {
+      if (userIds.size >= 3) {
+        signals.push({
+          id: `device:${hash.slice(0, 12)}`,
+          type: "device_reuse",
+          severity: userIds.size >= 5 ? "critical" : "warning",
+          description: `${userIds.size} accounts share a device`,
+          detail: `Device fingerprint ${hash.slice(0, 8)}… used by ${userIds.size} accounts — possible multi-account abuse`,
+          count: userIds.size,
+          deviceHash: hash.slice(0, 8) + "…",
+          detectedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    // 3. Mass messaging — >15 messages in last 10 minutes
+    const msgVelocity: Record<string, number> = {};
+    for (const m of (msgRes.data    || [])) if (m.sender_id) msgVelocity[m.sender_id] = (msgVelocity[m.sender_id] || 0) + 1;
+    for (const m of (groupMsgRes.data || [])) if (m.user_id)   msgVelocity[m.user_id]   = (msgVelocity[m.user_id]   || 0) + 1;
+
+    const massMessagers = Object.entries(msgVelocity).filter(([, c]) => c >= 15);
+    if (massMessagers.length) {
+      const { data: profiles } = await supabaseAdmin
+        .from("profiles").select("id, name").in("id", massMessagers.map(([id]) => id));
+      const nameMap: Record<string, string> = {};
+      for (const p of (profiles || [])) nameMap[p.id] = p.name;
+      for (const [userId, count] of massMessagers) {
+        signals.push({
+          id: `msg:${userId}`,
+          type: "mass_messaging",
+          severity: count >= 40 ? "critical" : "warning",
+          description: `${count} messages in 10 min`,
+          detail: `${nameMap[userId] || "Unknown"} sent ${count} messages in the last 10 minutes`,
+          count,
+          userId,
+          userName: nameMap[userId] || "Unknown",
+          detectedAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    // 4. Signup spike in last 30 minutes
+    const recentSignups = (signupRes.data || []).length;
+    if (recentSignups >= 8) {
+      signals.push({
+        id: "signups:spike",
+        type: "rapid_accounts",
+        severity: recentSignups >= 20 ? "critical" : "warning",
+        description: `${recentSignups} signups in 30 min`,
+        detail: `Unusual signup spike — ${recentSignups} new accounts created in the last 30 minutes`,
+        count: recentSignups,
+        detectedAt: new Date().toISOString(),
+      });
+    }
+
+    signals.sort((a, b) => {
+      if (a.severity === "critical" && b.severity !== "critical") return -1;
+      if (b.severity === "critical" && a.severity !== "critical") return 1;
+      return b.count - a.count;
+    });
+
+    res.json({ success: true, data: signals.slice(0, 20) });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message ?? "Internal error" });
+  }
+}
+
+// ── Feature flags ─────────────────────────────────────────────────────────────
+
+const DEFAULT_FLAGS: Record<string, boolean> = {
+  registrations:      true,
+  media_uploads:      true,
+  direct_messages:    true,
+  group_chats:        true,
+  posts:              true,
+  comments:           true,
+  collabs:            true,
+  push_notifications: true,
+  ai_moderation:      false,
+  discover:           true,
+};
+
+export async function getFeatureFlags(_req: AuthRequest, res: Response): Promise<void> {
+  const { data } = await supabaseAdmin
+    .from("site_settings").select("value").eq("key", "feature_flags").single();
+  res.json({ success: true, data: { ...DEFAULT_FLAGS, ...(data?.value ?? {}) } });
+}
+
+export async function setFeatureFlags(req: AuthRequest, res: Response): Promise<void> {
+  const flags = req.body as Record<string, boolean>;
+  const merged = { ...DEFAULT_FLAGS, ...flags };
+
+  const { error } = await supabaseAdmin
+    .from("site_settings")
+    .upsert({ key: "feature_flags", value: merged, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  try {
+    await supabaseAdmin.from("admin_actions").insert({
+      admin_id: req.user.id, target_id: req.user.id, action: "update_feature_flags",
+      reason: Object.entries(flags).map(([k, v]) => `${k}=${v}`).join(", "),
+    });
+  } catch { /* non-critical */ }
+
+  res.json({ success: true, data: merged });
+}
+
+// ── Safety analytics ──────────────────────────────────────────────────────────
+
+export async function getSafetyAnalytics(req: AuthRequest, res: Response): Promise<void> {
+  const days = Math.min(30, Math.max(7, parseInt((req.query.days as string) || "7")));
+  const startDate = new Date(Date.now() - days * 86_400_000);
+  startDate.setHours(0, 0, 0, 0);
+  const startISO = startDate.toISOString();
+
+  const [reportsRes, actionsRes] = await Promise.all([
+    supabaseAdmin.from("reports").select("created_at, status, reason").gte("created_at", startISO),
+    supabaseAdmin.from("admin_actions").select("created_at, action").gte("created_at", startISO),
+  ]);
+
+  // Build day-keyed maps
+  const reportsByDay:  Record<string, number> = {};
+  const actionsByDay:  Record<string, number> = {};
+  const reasonCounts:  Record<string, number> = {};
+
+  for (let i = 0; i < days; i++) {
+    const d = new Date(startDate);
+    d.setDate(d.getDate() + i);
+    const key = d.toISOString().slice(0, 10);
+    reportsByDay[key] = 0;
+    actionsByDay[key] = 0;
+  }
+  for (const r of (reportsRes.data || [])) {
+    const key = (r.created_at as string).slice(0, 10);
+    if (key in reportsByDay) reportsByDay[key]++;
+    if (r.reason) reasonCounts[r.reason] = (reasonCounts[r.reason] || 0) + 1;
+  }
+  for (const a of (actionsRes.data || [])) {
+    const key = (a.created_at as string).slice(0, 10);
+    if (key in actionsByDay) actionsByDay[key]++;
+  }
+
+  const chartData = Object.keys(reportsByDay).map(date => ({
+    date: new Date(date + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    reports: reportsByDay[date],
+    actions: actionsByDay[date],
+  }));
+
+  const topReasons = Object.entries(reasonCounts)
+    .sort(([, a], [, b]) => b - a).slice(0, 6)
+    .map(([reason, count]) => ({ reason: reason.replace(/_/g, " "), count }));
+
+  const totalReports = (reportsRes.data || []).length;
+  const totalActions = (actionsRes.data || []).length;
+  const actionRate   = totalReports > 0 ? Math.round((totalActions / totalReports) * 100) : 0;
+
+  res.json({ success: true, data: { chartData, topReasons, totalReports, totalActions, actionRate, days } });
 }
