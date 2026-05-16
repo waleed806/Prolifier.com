@@ -14,8 +14,7 @@ import {
 import {
   Users, UserCheck, UserPlus, Wifi, FileText, MessageSquare,
   Flag, ShieldAlert, Activity, AlertTriangle, CheckCircle2,
-  RefreshCw, ExternalLink, Megaphone, Settings, Clock,
-  Server, Database, Zap, Radio, Wrench,
+  RefreshCw, ExternalLink, Clock, Server, Database, Zap, Radio,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -152,57 +151,28 @@ function KpiCard({
 
 // ── Status Row for Health Panel ───────────────────────────────────────────────
 
-function HealthRow({
-  icon: Icon, label, status, note,
+// ── Health Pill (inline status badge) ────────────────────────────────────────
+
+function HealthPill({
+  label, status,
 }: {
-  icon: any; label: string; status: "healthy" | "degraded" | "offline" | "disabled"; note?: string;
+  label: string; status: "healthy" | "degraded" | "offline" | "disabled";
 }) {
-  const dotColor =
+  const dot =
     status === "healthy"  ? "bg-emerald-500" :
     status === "degraded" ? "bg-amber-500"   : "bg-zinc-500";
-  const textColor =
+  const text =
     status === "healthy"  ? "text-emerald-500" :
     status === "degraded" ? "text-amber-500"   : "text-muted-foreground";
-  const displayLabel =
-    status === "healthy"  ? "Healthy"  :
-    status === "degraded" ? "Degraded" :
-    status === "disabled" ? "Disabled" : "Offline";
 
   return (
-    <div className="flex items-center justify-between text-sm py-0.5">
-      <span className="flex items-center gap-2 text-muted-foreground">
-        <Icon className="h-3.5 w-3.5" />
-        {label}
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-border bg-muted/40 text-xs">
+      <span className={cn("h-1.5 w-1.5 rounded-full flex-shrink-0", dot)} />
+      <span className="text-muted-foreground">{label}</span>
+      <span className={cn("font-medium", text)}>
+        {status === "healthy" ? "OK" : status === "degraded" ? "Degraded" : status === "disabled" ? "Off" : "Down"}
       </span>
-      <span className="flex items-center gap-1.5">
-        {note && <span className="text-xs text-muted-foreground">{note}</span>}
-        <span className={cn("h-1.5 w-1.5 rounded-full", dotColor)} />
-        <span className={cn("text-xs font-medium", textColor)}>{displayLabel}</span>
-      </span>
-    </div>
-  );
-}
-
-// ── Quick Action Button ───────────────────────────────────────────────────────
-
-function QuickAction({
-  icon: Icon, label, onClick, highlight,
-}: {
-  icon: any; label: string; onClick: () => void; highlight?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors border",
-        highlight
-          ? "border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/15"
-          : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground",
-      )}
-    >
-      <Icon className="h-3.5 w-3.5" />
-      {label}
-    </button>
+    </span>
   );
 }
 
@@ -272,16 +242,16 @@ export default function AdminDashboard() {
       alerts.push({ msg: "Database is reporting errors — monitor closely", level: "critical" });
   }
 
-  const kpiCards = data ? [
-    { label: "Total Users",       value: data.kpi.totalUsers,                                     icon: Users,         color: "text-blue-500"   },
-    { label: "Active Today",      value: data.kpi.activeUsersToday,                               icon: UserCheck,     color: "text-emerald-500" },
-    { label: "New Today",         value: data.kpi.newUsersToday,                                  icon: UserPlus,      color: "text-violet-500"  },
-    { label: "Online Now",        value: data.kpi.onlineUsers,                                    icon: Wifi,          color: "text-sky-500"    },
-    { label: "Posts Today",       value: data.kpi.postsToday,                                     icon: FileText,      color: "text-amber-500"  },
-    { label: "Messages Today",    value: data.kpi.messagesToday,                                  icon: MessageSquare, color: "text-teal-500"   },
-    { label: "Pending Reports",   value: data.kpi.pendingReports,                                 icon: Flag,          color: "text-red-500",    urgent: data.kpi.pendingReports >= 8 },
-    { label: "Restricted Users",  value: data.kpi.bannedUsers + data.kpi.suspendedUsers,          icon: ShieldAlert,   color: "text-rose-500"   },
-  ] : [];
+  const kpiCards = [
+    { label: "Total Users",      value: data?.kpi.totalUsers       ?? 0,                                    icon: Users,         color: "text-blue-500"    },
+    { label: "Active Today",     value: data?.kpi.activeUsersToday ?? 0,                                    icon: UserCheck,     color: "text-emerald-500" },
+    { label: "New Today",        value: data?.kpi.newUsersToday    ?? 0,                                    icon: UserPlus,      color: "text-violet-500"  },
+    { label: "Online Now",       value: data?.kpi.onlineUsers      ?? 0,                                    icon: Wifi,          color: "text-sky-500"     },
+    { label: "Posts Today",      value: data?.kpi.postsToday       ?? 0,                                    icon: FileText,      color: "text-amber-500"   },
+    { label: "Messages Today",   value: data?.kpi.messagesToday    ?? 0,                                    icon: MessageSquare, color: "text-teal-500"    },
+    { label: "Pending Reports",  value: data?.kpi.pendingReports   ?? 0,                                    icon: Flag,          color: "text-red-500",    urgent: (data?.kpi.pendingReports ?? 0) >= 8 },
+    { label: "Restricted Users", value: (data?.kpi.bannedUsers ?? 0) + (data?.kpi.suspendedUsers ?? 0),    icon: ShieldAlert,   color: "text-rose-500"    },
+  ];
 
   return (
     <AdminLayout>
@@ -309,13 +279,44 @@ export default function AdminDashboard() {
           </Button>
         </div>
 
-        {/* KPI Cards — 4 per row */}
+        {/* KPI Cards — 4 per row, always rendered */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {loading
             ? Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[88px] rounded-xl" />)
             : kpiCards.map(c => <KpiCard key={c.label} {...c} />)
           }
         </div>
+
+        {/* Platform Health — full-width inline row, always visible */}
+        <Card>
+          <CardContent className="px-5 py-3">
+            {loading ? (
+              <div className="flex gap-3">
+                {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-7 w-28 rounded-full" />)}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground mr-1 flex items-center gap-1.5">
+                  <Server className="h-3 w-3" /> System
+                </span>
+                <HealthPill label="API Server"  status="healthy" />
+                <HealthPill label="Database"    status={data?.health.database ?? "healthy"} />
+                <HealthPill label="WebSocket"   status={wsStatus} />
+                <HealthPill label="Redis"       status={data?.health.redisEnabled ? "healthy" : "disabled"} />
+                <span className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {formatUptime(data?.health.uptime ?? 0)}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Wifi className="h-3 w-3" />
+                    {(data?.kpi.onlineUsers ?? 0)} online
+                  </span>
+                </span>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Security Alerts */}
         {!loading && alerts.length > 0 && (
@@ -344,114 +345,39 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* Growth + Health Row */}
-        <div className="grid lg:grid-cols-3 gap-5">
-
-          {/* User Growth Chart */}
-          <Card className="lg:col-span-2">
-            <CardHeader className="pb-1 pt-4 px-5">
-              <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
-                <Activity className="h-3.5 w-3.5" />
-                New Users — Last 7 Days
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-2 pb-4">
-              {loading ? (
-                <Skeleton className="h-44 rounded-lg mx-3" />
-              ) : (
-                <ResponsiveContainer width="100%" height={176}>
-                  <AreaChart data={data?.growth ?? []} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%"  stopColor="#6366f1" stopOpacity={0.25} />
-                        <stop offset="95%" stopColor="#6366f1" stopOpacity={0}    />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="hsl(var(--border))"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="date"
-                      tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                      axisLine={false}
-                      tickLine={false}
-                      allowDecimals={false}
-                      width={28}
-                    />
-                    <Tooltip content={<ChartTooltip />} cursor={{ stroke: "hsl(var(--border))", strokeWidth: 1 }} />
-                    <Area
-                      type="monotone"
-                      dataKey="users"
-                      stroke="#6366f1"
-                      strokeWidth={2}
-                      fill="url(#growthGrad)"
-                      dot={{ r: 3, fill: "#6366f1", strokeWidth: 0 }}
-                      activeDot={{ r: 4, fill: "#6366f1", stroke: "hsl(var(--background))", strokeWidth: 2 }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Platform Health */}
-          <Card>
-            <CardHeader className="pb-1 pt-4 px-5">
-              <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
-                <Server className="h-3.5 w-3.5" />
-                Platform Health
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="px-5 pb-4 space-y-2.5">
-              {loading ? (
-                <div className="space-y-2.5">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <Skeleton key={i} className="h-5 rounded" />
-                  ))}
-                </div>
-              ) : (
-                <>
-                  <HealthRow icon={Server}   label="API Server" status="healthy" />
-                  <HealthRow icon={Database} label="Database"   status={data?.health.database ?? "healthy"} />
-                  <HealthRow icon={Zap}      label="WebSocket"  status={wsStatus} />
-                  <HealthRow
-                    icon={Activity}
-                    label="Redis Cache"
-                    status={data?.health.redisEnabled ? "healthy" : "disabled"}
-                    note={data?.health.redisEnabled ? undefined : "off"}
+        {/* User Growth Chart — full width */}
+        <Card>
+          <CardHeader className="pb-1 pt-4 px-5">
+            <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
+              <Activity className="h-3.5 w-3.5" />
+              New Users — Last 7 Days
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-2 pb-4">
+            {loading ? (
+              <Skeleton className="h-44 rounded-lg mx-3" />
+            ) : (
+              <ResponsiveContainer width="100%" height={176}>
+                <AreaChart data={data?.growth ?? []} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%"  stopColor="#6366f1" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#6366f1" stopOpacity={0}    />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} allowDecimals={false} width={28} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ stroke: "hsl(var(--border))", strokeWidth: 1 }} />
+                  <Area type="monotone" dataKey="users" stroke="#6366f1" strokeWidth={2} fill="url(#growthGrad)"
+                    dot={{ r: 3, fill: "#6366f1", strokeWidth: 0 }}
+                    activeDot={{ r: 4, fill: "#6366f1", stroke: "hsl(var(--background))", strokeWidth: 2 }}
                   />
-                  <div className="pt-1 border-t border-border">
-                    <div className="flex items-center justify-between text-xs py-0.5">
-                      <span className="flex items-center gap-1.5 text-muted-foreground">
-                        <Clock className="h-3 w-3" />
-                        Uptime
-                      </span>
-                      <span className="font-mono text-foreground">
-                        {formatUptime(data?.health.uptime ?? 0)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs py-0.5">
-                      <span className="flex items-center gap-1.5 text-muted-foreground">
-                        <Wifi className="h-3 w-3" />
-                        Online
-                      </span>
-                      <span className="font-mono text-foreground">
-                        {(data?.kpi.onlineUsers ?? 0).toLocaleString()} sockets
-                      </span>
-                    </div>
-                  </div>
-                </>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Activity Feed + Moderation Queue */}
         <div className="grid lg:grid-cols-2 gap-5">
@@ -574,47 +500,6 @@ export default function AdminDashboard() {
           </Card>
         </div>
 
-        {/* Quick Actions */}
-        <Card>
-          <CardHeader className="pb-1 pt-4 px-5">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Quick Actions</CardTitle>
-          </CardHeader>
-          <CardContent className="px-5 pb-4">
-            <div className="flex flex-wrap gap-2">
-              <QuickAction
-                icon={Flag}
-                label="Open Reports"
-                onClick={() => navigate("/admin/reports")}
-                highlight={!!data && data.kpi.pendingReports >= 8}
-              />
-              <QuickAction
-                icon={Users}
-                label="Manage Users"
-                onClick={() => navigate("/admin/users")}
-              />
-              <QuickAction
-                icon={Megaphone}
-                label="Post Notice"
-                onClick={() => navigate("/admin/notices")}
-              />
-              <QuickAction
-                icon={Activity}
-                label="View Activity"
-                onClick={() => navigate("/admin/activity")}
-              />
-              <QuickAction
-                icon={Wrench}
-                label="Maintenance"
-                onClick={() => navigate("/admin/maintenance")}
-              />
-              <QuickAction
-                icon={Settings}
-                label="Feedbacks"
-                onClick={() => navigate("/admin/feedbacks")}
-              />
-            </div>
-          </CardContent>
-        </Card>
 
       </div>
     </AdminLayout>

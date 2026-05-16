@@ -121,9 +121,10 @@ function readCache(id: string): CurrentUser | null {
     const raw = localStorage.getItem(cacheKey(id));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    // Never trust role/accountStatus from cache — always use the DB value.
-    // This prevents localStorage manipulation from granting elevated access.
-    parsed.role = "user";
+    // Strip accountStatus only — banned/suspended users must always be
+    // re-verified from DB on every session restore so bans take effect immediately.
+    // Role IS trusted from cache for instant admin panel loading; the backend
+    // still validates every API call so a stale cached role grants no real access.
     parsed.accountStatus = "active";
     return parsed;
   } catch {
@@ -133,9 +134,10 @@ function readCache(id: string): CurrentUser | null {
 
 function writeCache(profile: CurrentUser) {
   try {
-    // Strip role and accountStatus before persisting — these must always come
-    // from a fresh DB fetch, never from client-side storage.
-    const { role: _r, accountStatus: _a, ...safe } = profile;
+    // Strip accountStatus only — it must always come from a fresh DB fetch.
+    // Role is persisted so the admin panel loads instantly without waiting for
+    // the background DB sync to complete.
+    const { accountStatus: _a, ...safe } = profile;
     localStorage.setItem(cacheKey(profile.id), JSON.stringify(safe));
   } catch { /* storage full — non-fatal */ }
 }

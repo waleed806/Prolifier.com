@@ -123,9 +123,11 @@ const SuspendedScreen = () => {
 
 // Requires admin or moderator role — redirects others to /feed
 function AdminRoute({ children }: { children: React.ReactNode }) {
-  const { session, loading, profileSyncing, user } = useUser();
-  // Wait for both the initial load AND the background DB sync (which sets the real role)
-  if (loading || profileSyncing || (session && !user.id)) return <PageLoader />;
+  const { session, loading, user } = useUser();
+  // Role is now persisted in localStorage cache so no need to wait for DB sync.
+  // The admin panel loads instantly; the DB sync runs in the background and
+  // corrects the role if it changed (e.g. demotion), which triggers a redirect.
+  if (loading || (session && !user.id)) return <PageLoader />;
   if (!session) return <Navigate to="/" replace />;
   if (!["admin", "moderator"].includes(user.role)) return <Navigate to="/feed" replace />;
   return <>{children}</>;

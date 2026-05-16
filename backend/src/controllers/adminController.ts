@@ -547,7 +547,7 @@ export async function getDashboard(_req: AuthRequest, res: Response): Promise<vo
       growthRes,
     ] = await Promise.all([
       safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).is("deleted_at", null)),
-      safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).gte("created_at", todayISO)),
+      safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).gte("created_at", new Date(Date.now() - 86_400_000).toISOString())),
       safe(supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).gte("last_active", todayISO)),
       safe(supabaseAdmin.from("posts").select("*", { count: "exact", head: true }).gte("created_at", todayISO)),
       safe(supabaseAdmin.from("messages").select("*", { count: "exact", head: true }).gte("created_at", todayISO)),
