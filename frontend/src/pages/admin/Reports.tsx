@@ -23,6 +23,7 @@ interface Report {
   content: {
     text: string; author: string; authorId?: string;
     images?: string[]; video?: string | null; avatar?: string | null;
+    _table?: string;
   } | null;
 }
 
@@ -289,14 +290,18 @@ export default function AdminReports() {
     }
   };
 
-  const removeContent = async (report: GroupedReport) => {
-    setRemovingContent(true);
-    const tableMap: Record<string, string> = {
+  const resolveTable = (report: Report) => {
+    const fallback: Record<string, string> = {
       post: "posts", comment: "comments", collab: "collabs",
       group_message: "group_messages", message: "messages",
     };
+    return report.content?._table ?? fallback[report.target_type];
+  };
+
+  const removeContent = async (report: GroupedReport) => {
+    setRemovingContent(true);
     try {
-      const table = tableMap[report.target_type];
+      const table = resolveTable(report);
       if (table) await apiDelete(`/api/admin/content/${table}/${report.target_id}`);
       await apiPatch(`/api/admin/reports/${report.id}/resolve`, { resolution: "actioned" });
       markResolved(report.id, "actioned");
@@ -369,11 +374,8 @@ export default function AdminReports() {
     const group = report._group ?? [report];
     const toRemove = group.filter(r => selectedGroupIds.has(r.id));
     try {
-      const tableMap: Record<string, string> = {
-        group_message: "group_messages", message: "messages",
-      };
       await Promise.all(toRemove.map(async r => {
-        const table = tableMap[r.target_type];
+        const table = resolveTable(r);
         if (table) await apiDelete(`/api/admin/content/${table}/${r.target_id}`);
         await apiPatch(`/api/admin/reports/${r.id}/resolve`, { resolution: "actioned" });
       }));

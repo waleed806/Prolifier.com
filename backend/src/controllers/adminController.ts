@@ -238,7 +238,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
   for (const p of profiles || []) profileMap[p.id] = { ...p, avatar: toAvatarUrl(p.avatar) };
 
   // Fetch content (text + media) for non-user reports
-  interface ContentEntry { text: string; images: string[]; video: string | null; authorId?: string }
+  interface ContentEntry { text: string; images: string[]; video: string | null; authorId?: string; table?: string }
   const contentMap: Record<string, ContentEntry> = {};
   const contentReports = (data || []).filter((r: any) => r.target_type !== "user" && r.target_type !== "profile" && r.target_id);
   if (contentReports.length) {
@@ -257,6 +257,26 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
     const tableMap: Record<string, string> = {
       post: "posts", collab: "collabs", message: "messages",
       group_message: "group_messages", comment: "comments",
+    };
+
+    const populateContent = (rows: any[], sourceTable?: string) => {
+      for (const row of (rows || [])) {
+        const text  = row.text ?? row.content ?? row.body ?? row.title ?? "";
+        const images: string[] = [];
+        if (Array.isArray(row.image_urls) && row.image_urls.length) {
+          images.push(...(row.image_urls.map(toFullUrl).filter(Boolean) as string[]));
+        } else if (Array.isArray(row.media_urls) && row.media_urls.length) {
+          images.push(...(row.media_urls.map(toFullUrl).filter(Boolean) as string[]));
+        } else if (row.media_url && (row.media_type ?? "").startsWith("image")) {
+          const u = toFullUrl(row.media_url); if (u) images.push(u);
+        }
+        const video: string | null =
+          row.video_url ??
+          (row.media_url && (row.media_type ?? "").startsWith("video") ? toFullUrl(row.media_url) : null) ??
+          null;
+        const authorId = row.user_id ?? row.sender_id ?? null;
+        contentMap[row.id] = { text, images, video, authorId, table: sourceTable };
+      }
     };
 
     await Promise.all(
@@ -280,23 +300,20 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
           return;
         }
 
-        for (const row of ((rows as any[]) || [])) {
-          const text  = row.text ?? row.content ?? row.body ?? row.title ?? "";
-          const images: string[] = [];
-          // Posts use image_urls[], messages use media_urls[]
-          if (Array.isArray(row.image_urls) && row.image_urls.length) {
-            images.push(...(row.image_urls.map(toFullUrl).filter(Boolean) as string[]));
-          } else if (Array.isArray(row.media_urls) && row.media_urls.length) {
-            images.push(...(row.media_urls.map(toFullUrl).filter(Boolean) as string[]));
-          } else if (row.media_url && (row.media_type ?? "").startsWith("image")) {
-            const u = toFullUrl(row.media_url); if (u) images.push(u);
+        populateContent(rows as any[], table);
+
+        // "message" reports are used for BOTH DMs and group messages (Groups.tsx
+        // calls createReport with targetType="message" for group chat messages too).
+        // For any IDs not found in the messages (DM) table, retry in group_messages.
+        if (type === "message") {
+          const foundIds = new Set((rows as any[] || []).map((r: any) => r.id));
+          const missing = ids.filter(id => !foundIds.has(id));
+          if (missing.length) {
+            const gmSel = "id, text, media_url, media_type, media_urls, user_id";
+            const { data: gmRows } = await supabaseAdmin
+              .from("group_messages").select(gmSel).in("id", missing);
+            populateContent(gmRows as any[], "group_messages");
           }
-          const video: string | null =
-            row.video_url ??
-            (row.media_url && (row.media_type ?? "").startsWith("video") ? toFullUrl(row.media_url) : null) ??
-            null;
-          const authorId = row.user_id ?? row.sender_id ?? null;
-          contentMap[row.id] = { text, images, video, authorId };
         }
       })
     );
@@ -340,6 +357,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
         author:   contentAuthor?.name ?? "Unknown",
         avatar:   contentAuthor?.avatar ?? null,
         authorId: cm.authorId,
+        _table:   cm.table,
       } : targetProfile ? {
         text:     `Reported user: ${targetProfile.name}`,
         images:   [],
