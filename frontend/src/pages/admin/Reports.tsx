@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Eye, Ban, ShieldOff, ChevronLeft, ChevronRight, AlertTriangle, Trash2, XCircle, ExternalLink } from "lucide-react";
+import { Eye, Ban, ShieldOff, ChevronLeft, ChevronRight, AlertTriangle, Trash2, XCircle, ExternalLink, MessageSquare } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiGet, apiPatch, apiDelete } from "@/api/client";
 
@@ -23,6 +23,11 @@ interface Report {
     text: string; author: string; authorId?: string;
     images?: string[]; video?: string | null; avatar?: string | null;
   } | null;
+}
+
+// A GroupedReport is a Report that may carry sibling message reports from the same user.
+interface GroupedReport extends Report {
+  _group?: Report[]; // all individual reports in the group (including self)
 }
 
 const typeLabels: Record<string, string> = {
@@ -46,7 +51,6 @@ const statusColors: Record<string, string> = {
   escalated: "bg-red-100 text-red-700",
 };
 
-// "Post by John", "Comment by Jane", "User: John"
 function contentByLabel(type: string, author: string): string {
   if (type === "user" || type === "profile") return `User: ${author}`;
   return `${typeLabels[type] || type} by ${author}`;
@@ -57,6 +61,40 @@ const durationLabels: Record<SuspendDuration, string> = { "1h": "1 Hour", "24h":
 const durationMs: Record<SuspendDuration, number> = { "1h": 3600000, "24h": 86400000, "3d": 259200000, "7d": 604800000, "30d": 2592000000 };
 
 const DETAILS_LIMIT = 160;
+const MSG_TYPES = new Set(["message", "group_message"]);
+
+function isMessageType(t: string) { return MSG_TYPES.has(t); }
+
+/** Group message reports from the same subject user into one row. */
+function groupReports(raw: Report[]): GroupedReport[] {
+  const result: GroupedReport[] = [];
+  // key = subject_user_id + ":" + target_type
+  const buckets = new Map<string, Report[]>();
+
+  for (const r of raw) {
+    if (isMessageType(r.target_type) && r.subject_user_id) {
+      const key = `${r.subject_user_id}:${r.target_type}`;
+      const bucket = buckets.get(key);
+      if (bucket) { bucket.push(r); }
+      else { buckets.set(key, [r]); }
+    } else {
+      result.push(r);
+    }
+  }
+
+  for (const [, group] of buckets) {
+    // Sort newest first so the representative has the latest date
+    group.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    if (group.length === 1) {
+      result.push(group[0]);
+    } else {
+      result.push({ ...group[0], _group: group });
+    }
+  }
+
+  result.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  return result;
+}
 
 function getPageNumbers(cur: number, total: number): (number | "…")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
@@ -81,12 +119,9 @@ function AuthorAvatar({ avatar, name }: { avatar: string | null; name: string })
   if (!avatar) return fallback;
   if (failed) return fallback;
   return (
-    <img
-      src={avatar}
-      alt={name}
+    <img src={avatar} alt={name}
       className="h-8 w-8 rounded-full object-cover shrink-0 bg-muted"
-      onError={() => setFailed(true)}
-    />
+      onError={() => setFailed(true)} />
   );
 }
 
@@ -102,12 +137,9 @@ function ImagePreview({ src }: { src: string }) {
         </a>
       ) : (
         <a href={src} target="_blank" rel="noreferrer" className="block">
-          <img
-            src={src}
-            alt="reported media"
+          <img src={src} alt="reported media"
             className="w-full object-cover max-h-72 block hover:opacity-95 transition-opacity"
-            onError={() => setFailed(true)}
-          />
+            onError={() => setFailed(true)} />
         </a>
       )}
       <div className="px-2 py-1 border-t border-border/50 bg-background/50">
@@ -120,23 +152,64 @@ function ImagePreview({ src }: { src: string }) {
   );
 }
 
+/** Single message bubble shown inside grouped message review. */
+function MessageBubble({ report, index }: { report: Report; index: number }) {
+  const msg = report.content;
+  return (
+    <div className="rounded-lg border border-border bg-muted/40 overflow-hidden">
+      <div className="flex items-center gap-2 px-3 pt-2.5 pb-1.5 border-b border-border/50">
+        <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+          Message {index + 1}
+        </span>
+        {report.reason && (
+          <Badge variant="outline" className="text-[10px] py-0 h-4 capitalize ml-auto">
+            {report.reason.replace(/_/g, " ")}
+          </Badge>
+        )}
+      </div>
+      {msg ? (
+        <>
+          {msg.text && <p className="text-sm px-3 py-2 whitespace-pre-wrap break-words">{msg.text}</p>}
+          {Array.isArray(msg.images) && msg.images.length > 0 && (
+            <div className={`grid gap-2 px-3 pb-3 ${msg.images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+              {msg.images.map((src, i) => <ImagePreview key={i} src={src} />)}
+            </div>
+          )}
+          {msg.video && (
+            <div className="px-3 pb-3">
+              <video src={msg.video} controls className="w-full rounded-md max-h-48" />
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="text-sm px-3 py-2 text-muted-foreground italic">Content unavailable</p>
+      )}
+      {report.details && (
+        <p className="text-[11px] text-muted-foreground px-3 pb-2 border-t border-border/40 pt-1.5">
+          Reporter note: {report.details}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function AdminReports() {
-  const [reports, setReports]           = useState<Report[]>([]);
+  const [reports, setReports]           = useState<GroupedReport[]>([]);
   const [total, setTotal]               = useState(0);
   const [page, setPage]                 = useState(1);
   const [statusFilter, setStatusFilter] = useState("pending");
   const [loading, setLoading]           = useState(true);
 
-  const [reviewing, setReviewing]             = useState<Report | null>(null);
+  const [reviewing, setReviewing]             = useState<GroupedReport | null>(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [confirmRemove, setConfirmRemove]     = useState(false);
   const [removingContent, setRemovingContent] = useState(false);
 
-  const [banTarget, setBanTarget]   = useState<{ reportId: string; userId: string; name: string } | null>(null);
+  const [banTarget, setBanTarget]   = useState<{ reportIds: string[]; userId: string; name: string } | null>(null);
   const [banReason, setBanReason]   = useState("");
   const [banning, setBanning]       = useState(false);
 
-  const [suspendTarget, setSuspendTarget]     = useState<{ reportId: string; userId: string; name: string } | null>(null);
+  const [suspendTarget, setSuspendTarget]     = useState<{ reportIds: string[]; userId: string; name: string } | null>(null);
   const [suspendDuration, setSuspendDuration] = useState<SuspendDuration>("24h");
   const [suspending, setSuspending]           = useState(false);
 
@@ -146,7 +219,8 @@ export default function AdminReports() {
     setLoading(true);
     try {
       const res = await apiGet<any>(`/api/admin/reports?status=${statusFilter}&page=${page}`);
-      setReports(res.items ?? res.data ?? res ?? []);
+      const raw: Report[] = res.items ?? res.data ?? res ?? [];
+      setReports(groupReports(raw));
       setTotal(res.total ?? 0);
     } catch (e: any) {
       toast({ title: "Failed to load reports", description: e.message, variant: "destructive" });
@@ -156,34 +230,37 @@ export default function AdminReports() {
   useEffect(() => { fetchReports(); }, [fetchReports]);
   useEffect(() => { setPage(1); }, [statusFilter]);
 
-  const markResolved = (id: string, resolution: string) => {
-    // If viewing a filtered status (e.g. "pending"), remove from list.
-    // If viewing "all", keep it visible with the updated status badge.
+  /** IDs of all individual reports represented by a GroupedReport row. */
+  const allIds = (r: GroupedReport) => r._group ? r._group.map(g => g.id) : [r.id];
+
+  const markResolved = (repId: string, resolution: string) => {
     if (statusFilter !== "all") {
-      setReports(prev => prev.filter(r => r.id !== id));
+      setReports(prev => prev.filter(r => r.id !== repId));
       setTotal(t => Math.max(0, t - 1));
     } else {
-      setReports(prev => prev.map(r => r.id === id ? { ...r, status: resolution } : r));
+      setReports(prev => prev.map(r => r.id === repId ? { ...r, status: resolution } : r));
     }
     setReviewing(null);
   };
 
-  const resolve = async (id: string, resolution: "dismissed" | "actioned") => {
+  /** Resolve one or many report IDs, then mark the representative resolved. */
+  const resolveAll = async (rep: GroupedReport, resolution: "dismissed" | "actioned") => {
+    const ids = allIds(rep);
     try {
-      await apiPatch(`/api/admin/reports/${id}/resolve`, { resolution });
-      markResolved(id, resolution);
+      await Promise.all(ids.map(id => apiPatch(`/api/admin/reports/${id}/resolve`, { resolution })));
+      markResolved(rep.id, resolution);
       toast({ title: resolution === "actioned" ? "Report actioned" : "Report dismissed" });
     } catch (e: any) {
       toast({ title: "Failed", description: e.message, variant: "destructive" });
     }
   };
 
-  const removeContent = async (report: Report) => {
+  const removeContent = async (report: GroupedReport) => {
     setRemovingContent(true);
+    const tableMap: Record<string, string> = {
+      post: "posts", comment: "comments", collab: "collabs", group_message: "group_messages",
+    };
     try {
-      const tableMap: Record<string, string> = {
-        post: "posts", comment: "comments", collab: "collabs", group_message: "group_messages",
-      };
       const table = tableMap[report.target_type];
       if (table) await apiDelete(`/api/admin/content/${table}/${report.target_id}`);
       await apiPatch(`/api/admin/reports/${report.id}/resolve`, { resolution: "actioned" });
@@ -202,7 +279,9 @@ export default function AdminReports() {
     setBanning(true);
     try {
       await apiPatch(`/api/admin/users/${banTarget.userId}/status`, { status: "banned", reason: banReason.trim() });
-      await resolve(banTarget.reportId, "actioned");
+      await Promise.all(banTarget.reportIds.map(id => apiPatch(`/api/admin/reports/${id}/resolve`, { resolution: "actioned" })));
+      // Remove from list — find by first id
+      markResolved(banTarget.reportIds[0], "actioned");
       setBanTarget(null); setBanReason("");
       toast({ title: "User banned", variant: "destructive" });
     } catch (e: any) {
@@ -216,7 +295,8 @@ export default function AdminReports() {
     try {
       const durationDays = durationMs[suspendDuration] / 86400000;
       await apiPatch(`/api/admin/users/${suspendTarget.userId}/status`, { status: "suspended", durationDays });
-      await resolve(suspendTarget.reportId, "actioned");
+      await Promise.all(suspendTarget.reportIds.map(id => apiPatch(`/api/admin/reports/${id}/resolve`, { resolution: "actioned" })));
+      markResolved(suspendTarget.reportIds[0], "actioned");
       setSuspendTarget(null);
       toast({ title: "User suspended" });
     } catch (e: any) {
@@ -224,16 +304,20 @@ export default function AdminReports() {
     } finally { setSuspending(false); }
   };
 
-  const getSubjectName = (r: Report) =>
-    r.subject_name ?? r.content?.author ?? "User";
+  const getSubjectName = (r: GroupedReport) => r.subject_name ?? r.content?.author ?? "User";
 
-  const openReview = (r: Report) => {
+  const openReview = (r: GroupedReport) => {
     setDetailsExpanded(false);
     setConfirmRemove(false);
     setReviewing(r);
   };
 
+  /** Profile URL: for user/profile reports use target_id, for content reports use subject_user_id. */
+  const profileId = (r: GroupedReport) =>
+    (r.target_type === "user" || r.target_type === "profile") ? r.target_id : r.subject_user_id;
+
   const totalPages = Math.ceil(total / 25);
+  const isGrouped = (r: GroupedReport) => !!(r._group && r._group.length > 1);
 
   return (
     <AdminLayout>
@@ -265,8 +349,8 @@ export default function AdminReports() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Type</TableHead>
+                    <TableHead>Subject</TableHead>
                     <TableHead>Reason</TableHead>
-                    <TableHead>Details</TableHead>
                     <TableHead>Reported By</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Date</TableHead>
@@ -281,15 +365,31 @@ export default function AdminReports() {
                   ) : reports.map(r => (
                     <TableRow key={r.id}>
                       <TableCell>
-                        <Badge variant="outline" className={`capitalize text-xs ${typeColors[r.target_type] || "bg-muted text-muted-foreground"}`}>
-                          {typeLabels[r.target_type] || r.target_type || "—"}
-                        </Badge>
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant="outline" className={`capitalize text-xs ${typeColors[r.target_type] || "bg-muted text-muted-foreground"}`}>
+                            {typeLabels[r.target_type] || r.target_type || "—"}
+                          </Badge>
+                          {isGrouped(r) && (
+                            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 gap-0.5 flex items-center">
+                              <MessageSquare className="h-2.5 w-2.5" />
+                              {r._group!.length}
+                            </Badge>
+                          )}
+                        </div>
                       </TableCell>
-                      <TableCell className="text-sm font-medium capitalize">{r.reason?.replace(/_/g, " ") || "—"}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-[180px]">
-                        <span className="line-clamp-2">{r.details || "—"}</span>
+                      <TableCell className="text-sm text-muted-foreground max-w-[140px] truncate">
+                        {r.subject_name ?? r.content?.author ?? "—"}
                       </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{r.reporter?.name ?? "Unknown"}</TableCell>
+                      <TableCell className="text-sm font-medium capitalize">
+                        {isGrouped(r)
+                          ? `${r._group!.length} messages reported`
+                          : r.reason?.replace(/_/g, " ") || "—"}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {isGrouped(r)
+                          ? `${r._group!.length} reporters`
+                          : r.reporter?.name ?? "Unknown"}
+                      </TableCell>
                       <TableCell>
                         <Badge variant="outline" className={`capitalize text-xs ${statusColors[r.status] || ""}`}>{r.status}</Badge>
                       </TableCell>
@@ -314,13 +414,8 @@ export default function AdminReports() {
                   p === "…" ? (
                     <span key={`e${i}`} className="text-muted-foreground px-1 text-sm select-none">…</span>
                   ) : (
-                    <Button
-                      key={p}
-                      variant={page === p ? "default" : "outline"}
-                      size="icon"
-                      className="h-8 w-8 text-xs"
-                      onClick={() => setPage(p as number)}
-                    >
+                    <Button key={p} variant={page === p ? "default" : "outline"} size="icon"
+                      className="h-8 w-8 text-xs" onClick={() => setPage(p as number)}>
                       {p}
                     </Button>
                   )
@@ -340,7 +435,10 @@ export default function AdminReports() {
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Eye className="h-4 w-4" /> Review Report
+              <Eye className="h-4 w-4" />
+              {reviewing && isGrouped(reviewing)
+                ? `${reviewing._group!.length} Reported Messages — ${getSubjectName(reviewing)}`
+                : "Review Report"}
             </DialogTitle>
           </DialogHeader>
           {reviewing && (
@@ -350,26 +448,41 @@ export default function AdminReports() {
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Type</p>
-                  <Badge variant="outline" className={`capitalize text-xs ${typeColors[reviewing.target_type] || ""}`}>
-                    {typeLabels[reviewing.target_type] || reviewing.target_type || "—"}
-                  </Badge>
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="outline" className={`capitalize text-xs ${typeColors[reviewing.target_type] || ""}`}>
+                      {typeLabels[reviewing.target_type] || reviewing.target_type || "—"}
+                    </Badge>
+                    {isGrouped(reviewing) && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        {reviewing._group!.length} msgs
+                      </Badge>
+                    )}
+                  </div>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground mb-1">Reported By</p>
-                  <p className="font-medium text-sm">{reviewing.reporter?.name ?? "Unknown"}</p>
+                  <p className="text-xs text-muted-foreground mb-1">
+                    {isGrouped(reviewing) ? "Reporters" : "Reported By"}
+                  </p>
+                  {isGrouped(reviewing) ? (
+                    <p className="text-sm">{reviewing._group!.map(g => g.reporter?.name ?? "Unknown").join(", ")}</p>
+                  ) : (
+                    <p className="font-medium text-sm">{reviewing.reporter?.name ?? "Unknown"}</p>
+                  )}
                 </div>
-                <div>
-                  <p className="text-xs text-muted-foreground mb-1">Reason</p>
-                  <p className="text-sm font-medium capitalize">{reviewing.reason?.replace(/_/g, " ") || "—"}</p>
-                </div>
+                {!isGrouped(reviewing) && (
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-1">Reason</p>
+                    <p className="text-sm font-medium capitalize">{reviewing.reason?.replace(/_/g, " ") || "—"}</p>
+                  </div>
+                )}
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Date</p>
                   <p className="text-sm">{new Date(reviewing.created_at).toLocaleDateString()}</p>
                 </div>
               </div>
 
-              {/* Details with Read More dropdown */}
-              {reviewing.details && (
+              {/* Details — only for non-grouped */}
+              {!isGrouped(reviewing) && reviewing.details && (
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Details</p>
                   <div className="text-sm bg-muted rounded-md p-3 overflow-hidden">
@@ -385,10 +498,8 @@ export default function AdminReports() {
                       </p>
                     )}
                     {reviewing.details.length > DETAILS_LIMIT && (
-                      <button
-                        className="mt-1.5 text-primary text-xs font-medium hover:underline flex items-center gap-1"
-                        onClick={() => setDetailsExpanded(v => !v)}
-                      >
+                      <button className="mt-1.5 text-primary text-xs font-medium hover:underline flex items-center gap-1"
+                        onClick={() => setDetailsExpanded(v => !v)}>
                         {detailsExpanded ? "▲ Show less" : "▼ Read more"}
                       </button>
                     )}
@@ -396,31 +507,39 @@ export default function AdminReports() {
                 </div>
               )}
 
-              {/* Reported content */}
-              {reviewing.content && (
+              {/* Grouped message list */}
+              {isGrouped(reviewing) && (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
+                    Reported Messages ({reviewing._group!.length})
+                  </p>
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {reviewing._group!.map((r, i) => (
+                      <MessageBubble key={r.id} report={r} index={i} />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Single content preview — for non-grouped non-user reports */}
+              {!isGrouped(reviewing) && reviewing.content && (
                 <div>
                   <p className="text-xs text-muted-foreground mb-2">
                     {contentByLabel(reviewing.target_type, reviewing.content.author)}
                   </p>
                   <div className="rounded-lg border border-border bg-muted/40 overflow-hidden">
-                    {/* Author row */}
                     <div className="flex items-center gap-2 p-3 pb-2">
                       <AuthorAvatar avatar={reviewing.content.avatar ?? null} name={reviewing.content.author} />
                       <span className="text-sm font-medium">{reviewing.content.author}</span>
                     </div>
-                    {/* Text */}
                     {reviewing.content.text && !(reviewing.target_type === "user" || reviewing.target_type === "profile") && (
                       <p className="text-sm px-3 pb-3 whitespace-pre-wrap break-words">{reviewing.content.text}</p>
                     )}
-                    {/* Images */}
                     {Array.isArray(reviewing.content.images) && reviewing.content.images.length > 0 && (
                       <div className={`grid gap-2 px-3 pb-3 ${reviewing.content.images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
-                        {reviewing.content.images.map((src, i) => (
-                          <ImagePreview key={i} src={src} />
-                        ))}
+                        {reviewing.content.images.map((src, i) => <ImagePreview key={i} src={src} />)}
                       </div>
                     )}
-                    {/* Video */}
                     {reviewing.content.video && (
                       <div className="px-3 pb-3">
                         <video src={reviewing.content.video} controls className="w-full rounded-md max-h-64" />
@@ -432,68 +551,73 @@ export default function AdminReports() {
 
               {/* Action buttons */}
               <div className="border-t border-border pt-4">
-                  <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-3">Actions</p>
+                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-3">Actions</p>
 
-                  {/* Inline confirm for remove content */}
-                  {confirmRemove && (
-                    <div className="mb-3 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
-                      <span className="flex-1 text-destructive font-medium">Remove this content permanently?</span>
-                      <Button size="sm" variant="destructive" className="h-7 px-3 text-xs"
-                        disabled={removingContent}
-                        onClick={() => removeContent(reviewing)}>
-                        {removingContent ? "Removing…" : "Confirm"}
-                      </Button>
-                      <Button size="sm" variant="outline" className="h-7 px-3 text-xs"
-                        disabled={removingContent}
-                        onClick={() => setConfirmRemove(false)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2">
-                    {/* Remove content — for content types only */}
-                    {(reviewing.target_type === "post" || reviewing.target_type === "comment" || reviewing.target_type === "collab" || reviewing.target_type === "group_message" || reviewing.target_type === "message") && !confirmRemove && (
-                      <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
-                        onClick={() => setConfirmRemove(true)}>
-                        <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove Content
-                      </Button>
-                    )}
-
-                    {/* Visit Profile — for user/profile reports */}
-                    {(reviewing.target_type === "user" || reviewing.target_type === "profile") && reviewing.target_id && (
-                      <Button size="sm" variant="outline" className="text-primary border-primary/30 hover:bg-primary/10"
-                        onClick={() => window.open(`/profile/${reviewing.target_id}`, "_blank")}>
-                        <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Visit Profile
-                      </Button>
-                    )}
-
-                    {/* Suspend + Ban — always shown when there is a subject user */}
-                    {reviewing.subject_user_id && (
-                      <>
-                        <Button size="sm" variant="outline" className="text-amber-600 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                          onClick={() => {
-                            setReviewing(null);
-                            setSuspendTarget({ reportId: reviewing.id, userId: reviewing.subject_user_id!, name: getSubjectName(reviewing) });
-                          }}>
-                          <ShieldOff className="mr-1.5 h-3.5 w-3.5" /> Suspend User
-                        </Button>
-                        <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
-                          onClick={() => {
-                            setReviewing(null);
-                            setBanTarget({ reportId: reviewing.id, userId: reviewing.subject_user_id!, name: getSubjectName(reviewing) });
-                          }}>
-                          <Ban className="mr-1.5 h-3.5 w-3.5" /> Ban User
-                        </Button>
-                      </>
-                    )}
-
-                    <Button size="sm" variant="outline" className="text-muted-foreground border-border hover:bg-muted"
-                      onClick={() => resolve(reviewing.id, "dismissed")}>
-                      <XCircle className="mr-1.5 h-3.5 w-3.5" /> Dismiss
+                {/* Inline confirm for remove content */}
+                {confirmRemove && (
+                  <div className="mb-3 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+                    <span className="flex-1 text-destructive font-medium">Remove this content permanently?</span>
+                    <Button size="sm" variant="destructive" className="h-7 px-3 text-xs"
+                      disabled={removingContent}
+                      onClick={() => removeContent(reviewing)}>
+                      {removingContent ? "Removing…" : "Confirm"}
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-7 px-3 text-xs"
+                      disabled={removingContent}
+                      onClick={() => setConfirmRemove(false)}>
+                      Cancel
                     </Button>
                   </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {/* Remove content — for single content-type reports */}
+                  {!isGrouped(reviewing) &&
+                    (reviewing.target_type === "post" || reviewing.target_type === "comment" ||
+                     reviewing.target_type === "collab" || reviewing.target_type === "group_message" ||
+                     reviewing.target_type === "message") && !confirmRemove && (
+                    <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
+                      onClick={() => setConfirmRemove(true)}>
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove Content
+                    </Button>
+                  )}
+
+                  {/* Visit Profile — available for all report types */}
+                  {profileId(reviewing) && (
+                    <Button size="sm" variant="outline" className="text-primary border-primary/30 hover:bg-primary/10"
+                      onClick={() => window.open(`/profile/${profileId(reviewing)}`, "_blank")}>
+                      <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Visit Profile
+                    </Button>
+                  )}
+
+                  {/* Suspend + Ban — always shown when there is a subject user */}
+                  {reviewing.subject_user_id && (
+                    <>
+                      <Button size="sm" variant="outline" className="text-amber-600 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                        onClick={() => {
+                          const ids = allIds(reviewing);
+                          setReviewing(null);
+                          setSuspendTarget({ reportIds: ids, userId: reviewing.subject_user_id!, name: getSubjectName(reviewing) });
+                        }}>
+                        <ShieldOff className="mr-1.5 h-3.5 w-3.5" /> Suspend User
+                      </Button>
+                      <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
+                        onClick={() => {
+                          const ids = allIds(reviewing);
+                          setReviewing(null);
+                          setBanTarget({ reportIds: ids, userId: reviewing.subject_user_id!, name: getSubjectName(reviewing) });
+                        }}>
+                        <Ban className="mr-1.5 h-3.5 w-3.5" /> Ban User
+                      </Button>
+                    </>
+                  )}
+
+                  <Button size="sm" variant="outline" className="text-muted-foreground border-border hover:bg-muted"
+                    onClick={() => resolveAll(reviewing, "dismissed")}>
+                    <XCircle className="mr-1.5 h-3.5 w-3.5" /> Dismiss
+                  </Button>
                 </div>
+              </div>
             </div>
           )}
         </DialogContent>
