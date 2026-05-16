@@ -29,7 +29,8 @@ interface Report {
 
 // A GroupedReport is a Report that may carry sibling message reports from the same user.
 interface GroupedReport extends Report {
-  _group?: Report[]; // all individual reports in the group (including self)
+  _group?: Report[];    // deduplicated by target_id — one entry per unique message, for display
+  _rawGroup?: Report[]; // all original reports including dups by target_id, for resolving
 }
 
 const typeLabels: Record<string, string> = {
@@ -85,12 +86,16 @@ function groupReports(raw: Report[]): GroupedReport[] {
   }
 
   for (const [, group] of buckets) {
-    // Sort newest first so the representative has the latest date
     group.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-    if (group.length === 1) {
-      result.push(group[0]);
+
+    // Deduplicate by target_id — same message reported by multiple users shows once
+    const seen = new Set<string>();
+    const deduped = group.filter(r => { if (seen.has(r.target_id)) return false; seen.add(r.target_id); return true; });
+
+    if (deduped.length === 1) {
+      result.push({ ...deduped[0], _rawGroup: group.length > 1 ? group : undefined });
     } else {
-      result.push({ ...group[0], _group: group });
+      result.push({ ...deduped[0], _group: deduped, _rawGroup: group });
     }
   }
 
@@ -265,8 +270,8 @@ export default function AdminReports() {
   useEffect(() => { fetchReports(); }, [fetchReports]);
   useEffect(() => { setPage(1); }, [statusFilter]);
 
-  /** IDs of all individual reports represented by a GroupedReport row. */
-  const allIds = (r: GroupedReport) => r._group ? r._group.map(g => g.id) : [r.id];
+  /** IDs of all individual reports represented by a GroupedReport row (includes dups). */
+  const allIds = (r: GroupedReport) => r._rawGroup ? r._rawGroup.map(g => g.id) : r._group ? r._group.map(g => g.id) : [r.id];
 
   const markResolved = (repId: string, resolution: string) => {
     if (statusFilter !== "all") {
@@ -373,20 +378,26 @@ export default function AdminReports() {
     setRemovingContent(true);
     const group = report._group ?? [report];
     const toRemove = group.filter(r => selectedGroupIds.has(r.id));
+    // Collect target_ids being removed so we can resolve ALL raw reports for those targets
+    const removedTargetIds = new Set(toRemove.map(r => r.target_id));
+    const rawGroup = report._rawGroup ?? group;
     try {
       await Promise.all(toRemove.map(async r => {
         const table = resolveTable(r);
         if (table) await apiDelete(`/api/admin/content/${table}/${r.target_id}`);
-        await apiPatch(`/api/admin/reports/${r.id}/resolve`, { resolution: "actioned" });
       }));
+      // Resolve all raw report records whose target was removed (incl. duplicate reports)
+      const rawToResolve = rawGroup.filter(r => removedTargetIds.has(r.target_id));
+      await Promise.all(rawToResolve.map(r => apiPatch(`/api/admin/reports/${r.id}/resolve`, { resolution: "actioned" })));
 
       const remaining = group.filter(r => !selectedGroupIds.has(r.id));
       if (remaining.length === 0) {
         markResolved(report.id, "actioned");
       } else {
+        const rawRemaining = rawGroup.filter(r => !removedTargetIds.has(r.target_id));
         const next: GroupedReport = remaining.length === 1
-          ? { ...remaining[0] }
-          : { ...remaining[0], _group: remaining };
+          ? { ...remaining[0], _rawGroup: rawRemaining.length > 1 ? rawRemaining : undefined }
+          : { ...remaining[0], _group: remaining, _rawGroup: rawRemaining };
         setReports(prev => prev.map(r => r.id === report.id ? next : r));
         setReviewing(next);
       }
@@ -482,7 +493,8 @@ export default function AdminReports() {
                       <TableCell className="text-sm text-muted-foreground">
                         {isGrouped(r)
                           ? (() => {
-                              const unique = [...new Set(r._group!.map(g => g.reporter?.name ?? "Unknown"))];
+                              const src = r._rawGroup ?? r._group!;
+                              const unique = [...new Set(src.map(g => g.reporter?.name ?? "Unknown"))];
                               return unique.length === 1 ? unique[0] : `${unique.length} reporters`;
                             })()
                           : r.reporter?.name ?? "Unknown"}
@@ -559,12 +571,12 @@ export default function AdminReports() {
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">
                     {isGrouped(reviewing)
-                      ? ([...new Set(reviewing._group!.map(g => g.reporter?.name))].length > 1 ? "Reporters" : "Reported By")
+                      ? ([...new Set((reviewing._rawGroup ?? reviewing._group!).map(g => g.reporter?.name))].length > 1 ? "Reporters" : "Reported By")
                       : "Reported By"}
                   </p>
                   {isGrouped(reviewing) ? (
                     <p className="text-sm">
-                      {[...new Set(reviewing._group!.map(g => g.reporter?.name ?? "Unknown"))].join(", ")}
+                      {[...new Set((reviewing._rawGroup ?? reviewing._group!).map(g => g.reporter?.name ?? "Unknown"))].join(", ")}
                     </p>
                   ) : (
                     <p className="font-medium text-sm">{reviewing.reporter?.name ?? "Unknown"}</p>
