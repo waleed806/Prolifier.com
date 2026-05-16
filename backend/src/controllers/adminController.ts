@@ -225,7 +225,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
   const allUserIds = [...new Set([...reporterIds, ...userTargetIds])];
 
   const { data: profiles } = allUserIds.length
-    ? await supabaseAdmin.from("profiles").select("id, name, avatar").in("id", allUserIds)
+    ? await supabaseAdmin.from("profiles").select("id, name, avatar, account_status").in("id", allUserIds)
     : { data: [] };
 
   const supabasePublicUrl = process.env.SUPABASE_URL!;
@@ -323,7 +323,7 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
     const contentAuthorIds = Object.values(contentMap).map((c) => c.authorId).filter(Boolean) as string[];
     const missingIds = contentAuthorIds.filter((id) => !profileMap[id]);
     if (missingIds.length) {
-      const { data: extra } = await supabaseAdmin.from("profiles").select("id, name, avatar").in("id", [...new Set(missingIds)]);
+      const { data: extra } = await supabaseAdmin.from("profiles").select("id, name, avatar, account_status").in("id", [...new Set(missingIds)]);
       for (const p of extra || []) profileMap[p.id] = { ...p, avatar: toAvatarUrl(p.avatar) };
     }
   }
@@ -347,7 +347,19 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
       reason: r.reason,
       details: r.details ?? null,
       status: r.status ?? "pending",
-      resolution_action: r.resolution_action ?? null,
+      resolution_action: (() => {
+        if (r.resolution_action) return r.resolution_action;
+        if ((r.status ?? "pending") !== "actioned") return null;
+        // Infer for old actioned reports that pre-date the resolution_action column
+        if (isUserReport) {
+          const subjStatus = subjectUserId ? profileMap[subjectUserId]?.account_status : null;
+          if (subjStatus === "banned") return "banned";
+          if (subjStatus === "suspended") return "suspended";
+          return null;
+        }
+        // Content report actioned without stored action → assume content was removed
+        return "content_removed";
+      })(),
       created_at: r.created_at,
       subject_user_id: subjectUserId,
       subject_name: subjectProfile?.name ?? null,
