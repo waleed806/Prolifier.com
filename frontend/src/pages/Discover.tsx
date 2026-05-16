@@ -337,6 +337,15 @@ export default function Discover() {
     setPending(prev => new Set(prev).add(id));
     try {
       await sendRequest(id);
+      // Bust the discover cache so a refresh within the TTL window still shows Pending
+      try {
+        const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          const updated = [...new Set([...(cached.pending ?? []), id])];
+          localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ ...cached, pending: updated }));
+        }
+      } catch { /* quota */ }
       toast({ title: "Connection request sent! 🤝", description: `${name} will be notified.` });
       createNotification({
         userId: id,
