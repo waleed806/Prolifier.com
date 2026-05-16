@@ -269,8 +269,8 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
         if (type === "post")          sel = "id, content, image_urls, video_url, user_id";
         if (type === "collab")        sel = "id, title, description, user_id";
         if (type === "comment")       sel = "id, content, user_id";
-        if (type === "message")       sel = "id, text, media_url, media_type, sender_id";
-        if (type === "group_message") sel = "id, text, media_url, media_type, user_id";
+        if (type === "message")       sel = "id, text, media_url, media_type, media_urls, sender_id";
+        if (type === "group_message") sel = "id, text, media_url, media_type, media_urls, user_id";
 
         const { data: rows, error: rowErr } = await supabaseAdmin
           .from(table).select(sel).in("id", ids);
@@ -283,14 +283,17 @@ export async function getReports(req: AuthRequest, res: Response): Promise<void>
         for (const row of ((rows as any[]) || [])) {
           const text  = row.text ?? row.content ?? row.body ?? row.title ?? "";
           const images: string[] = [];
+          // Posts use image_urls[], messages use media_urls[]
           if (Array.isArray(row.image_urls) && row.image_urls.length) {
             images.push(...(row.image_urls.map(toFullUrl).filter(Boolean) as string[]));
+          } else if (Array.isArray(row.media_urls) && row.media_urls.length) {
+            images.push(...(row.media_urls.map(toFullUrl).filter(Boolean) as string[]));
           } else if (row.media_url && (row.media_type ?? "").startsWith("image")) {
             const u = toFullUrl(row.media_url); if (u) images.push(u);
           }
           const video: string | null =
             row.video_url ??
-            (row.media_url && (row.media_type ?? "").startsWith("video") ? row.media_url : null) ??
+            (row.media_url && (row.media_type ?? "").startsWith("video") ? toFullUrl(row.media_url) : null) ??
             null;
           const authorId = row.user_id ?? row.sender_id ?? null;
           contentMap[row.id] = { text, images, video, authorId };
