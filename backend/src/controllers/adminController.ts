@@ -129,7 +129,7 @@ export async function deleteContent(req: AuthRequest, res: Response): Promise<vo
   if (type === "group_messages") {
     const result = await supabaseAdmin
       .from(type)
-      .update({ removed_by_admin: true, deleted_at: new Date().toISOString() })
+      .update({ removed_by_admin: true })
       .eq("id", id);
     error = result.error;
   } else {
