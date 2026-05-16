@@ -34,8 +34,8 @@ interface GroupedReport extends Report {
 }
 
 const typeLabels: Record<string, string> = {
-  post: "Post", user: "User", profile: "User", comment: "Comment",
-  message: "Message", group_message: "Community Msg", community: "Community", collab: "Collab",
+  post: "Post", user: "Profile", profile: "Profile", comment: "Comment",
+  message: "Message", group_message: "Community", group: "Community", community: "Community", collab: "Collab",
 };
 const typeColors: Record<string, string> = {
   post:          "bg-primary/10 text-primary",
@@ -44,6 +44,7 @@ const typeColors: Record<string, string> = {
   comment:       "bg-muted text-muted-foreground",
   message:       "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
   group_message: "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400",
+  group:         "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
   community:     "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
   collab:        "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400",
 };
@@ -76,7 +77,10 @@ function groupReports(raw: Report[]): GroupedReport[] {
 
   for (const r of raw) {
     if (isMessageType(r.target_type) && r.subject_user_id) {
-      const key = `${r.subject_user_id}:${r.target_type}`;
+      // Use _table to separate DMs ("messages") from group chat ("group_messages")
+      // so they are never mixed into the same grouped row
+      const subtype = r.content?._table ?? r.target_type;
+      const key = `${r.subject_user_id}:${subtype}`;
       const bucket = buckets.get(key);
       if (bucket) { bucket.push(r); }
       else { buckets.set(key, [r]); }
@@ -471,8 +475,8 @@ export default function AdminReports() {
                     <TableRow key={r.id}>
                       <TableCell>
                         <div className="flex items-center gap-1.5">
-                          <Badge variant="outline" className={`capitalize text-xs ${typeColors[r.target_type] || "bg-muted text-muted-foreground"}`}>
-                            {typeLabels[r.target_type] || r.target_type || "—"}
+                          <Badge variant="outline" className={`capitalize text-xs ${typeColors[r.content?._table === "group_messages" ? "group_message" : r.target_type] || typeColors[r.target_type] || "bg-muted text-muted-foreground"}`}>
+                            {r.content?._table === "group_messages" ? "Community" : typeLabels[r.target_type] || r.target_type || "—"}
                           </Badge>
                           {isGrouped(r) && (
                             <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 gap-0.5 flex items-center">
@@ -487,7 +491,10 @@ export default function AdminReports() {
                       </TableCell>
                       <TableCell className="text-sm font-medium capitalize">
                         {isGrouped(r)
-                          ? `${r._group!.length} messages reported`
+                          ? (() => {
+                              const reasons = [...new Set((r._rawGroup ?? r._group!).map(g => g.reason?.replace(/_/g, " ")).filter(Boolean))];
+                              return reasons.length ? reasons.join(", ") : "—";
+                            })()
                           : r.reason?.replace(/_/g, " ") || "—"}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
@@ -546,7 +553,7 @@ export default function AdminReports() {
             <DialogTitle className="flex items-center gap-2">
               <Eye className="h-4 w-4" />
               {reviewing && isGrouped(reviewing)
-                ? `${reviewing._group!.length} Reported Messages — ${getSubjectName(reviewing)}`
+                ? `${reviewing._group!.length} Messages — ${getSubjectName(reviewing)}`
                 : "Review Report"}
             </DialogTitle>
           </DialogHeader>
@@ -558,8 +565,8 @@ export default function AdminReports() {
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Type</p>
                   <div className="flex items-center gap-1.5">
-                    <Badge variant="outline" className={`capitalize text-xs ${typeColors[reviewing.target_type] || ""}`}>
-                      {typeLabels[reviewing.target_type] || reviewing.target_type || "—"}
+                    <Badge variant="outline" className={`capitalize text-xs ${typeColors[reviewing.content?._table === "group_messages" ? "group_message" : reviewing.target_type] || typeColors[reviewing.target_type] || ""}`}>
+                      {reviewing.content?._table === "group_messages" ? "Community" : typeLabels[reviewing.target_type] || reviewing.target_type || "—"}
                     </Badge>
                     {isGrouped(reviewing) && (
                       <Badge variant="secondary" className="text-[10px]">
@@ -582,12 +589,14 @@ export default function AdminReports() {
                     <p className="font-medium text-sm">{reviewing.reporter?.name ?? "Unknown"}</p>
                   )}
                 </div>
-                {!isGrouped(reviewing) && (
-                  <div>
-                    <p className="text-xs text-muted-foreground mb-1">Reason</p>
-                    <p className="text-sm font-medium capitalize">{reviewing.reason?.replace(/_/g, " ") || "—"}</p>
-                  </div>
-                )}
+                <div>
+                  <p className="text-xs text-muted-foreground mb-1">Reason</p>
+                  <p className="text-sm font-medium capitalize">
+                    {isGrouped(reviewing)
+                      ? [...new Set((reviewing._rawGroup ?? reviewing._group!).map(g => g.reason?.replace(/_/g, " ")).filter(Boolean))].join(", ") || "—"
+                      : reviewing.reason?.replace(/_/g, " ") || "—"}
+                  </p>
+                </div>
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Date</p>
                   <p className="text-sm">{new Date(reviewing.created_at).toLocaleDateString()}</p>
