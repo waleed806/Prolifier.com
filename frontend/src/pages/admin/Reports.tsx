@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Eye, Ban, ShieldOff, ChevronLeft, ChevronRight, AlertTriangle, Trash2, XCircle, ExternalLink, MessageSquare } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiGet, apiPatch, apiDelete } from "@/api/client";
@@ -153,11 +154,28 @@ function ImagePreview({ src }: { src: string }) {
 }
 
 /** Single message bubble shown inside grouped message review. */
-function MessageBubble({ report, index }: { report: Report; index: number }) {
+function MessageBubble({
+  report, index, selectable, selected, onToggle,
+}: {
+  report: Report; index: number;
+  selectable?: boolean; selected?: boolean; onToggle?: (id: string) => void;
+}) {
   const msg = report.content;
   return (
-    <div className="rounded-lg border border-border bg-muted/40 overflow-hidden">
+    <div
+      className={`rounded-lg border bg-muted/40 overflow-hidden transition-colors ${
+        selected ? "border-destructive/50 bg-destructive/5" : "border-border"
+      }`}
+    >
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-1.5 border-b border-border/50">
+        {selectable && (
+          <Checkbox
+            checked={!!selected}
+            onCheckedChange={() => onToggle?.(report.id)}
+            className="h-3.5 w-3.5"
+            aria-label={`Select message ${index + 1}`}
+          />
+        )}
         <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
           Message {index + 1}
         </span>
@@ -204,6 +222,7 @@ export default function AdminReports() {
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [confirmRemove, setConfirmRemove]     = useState(false);
   const [removingContent, setRemovingContent] = useState(false);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<Set<string>>(new Set());
 
   const [banTarget, setBanTarget]   = useState<{ reportIds: string[]; userId: string; name: string } | null>(null);
   const [banReason, setBanReason]   = useState("");
@@ -309,7 +328,59 @@ export default function AdminReports() {
   const openReview = (r: GroupedReport) => {
     setDetailsExpanded(false);
     setConfirmRemove(false);
+    setSelectedGroupIds(new Set());
     setReviewing(r);
+  };
+
+  const toggleGroupMsg = (reportId: string) => {
+    setSelectedGroupIds(prev => {
+      const next = new Set(prev);
+      if (next.has(reportId)) next.delete(reportId); else next.add(reportId);
+      return next;
+    });
+  };
+
+  const toggleAllGroupMsgs = (group: Report[]) => {
+    setSelectedGroupIds(prev =>
+      prev.size === group.length ? new Set() : new Set(group.map(g => g.id))
+    );
+  };
+
+  /** Remove only the selected messages from a grouped report. */
+  const removeSelectedMessages = async (report: GroupedReport) => {
+    if (selectedGroupIds.size === 0) return;
+    setRemovingContent(true);
+    const group = report._group ?? [report];
+    const toRemove = group.filter(r => selectedGroupIds.has(r.id));
+    try {
+      await Promise.all(toRemove.map(async r => {
+        if (r.target_type === "group_message") {
+          await apiDelete(`/api/admin/content/group_messages/${r.target_id}`);
+        }
+        await apiPatch(`/api/admin/reports/${r.id}/resolve`, { resolution: "actioned" });
+      }));
+
+      const remaining = group.filter(r => !selectedGroupIds.has(r.id));
+      if (remaining.length === 0) {
+        markResolved(report.id, "actioned");
+      } else {
+        const next: GroupedReport = remaining.length === 1
+          ? { ...remaining[0] }
+          : { ...remaining[0], _group: remaining };
+        setReports(prev => prev.map(r => r.id === report.id ? next : r));
+        setReviewing(next);
+      }
+      setSelectedGroupIds(new Set());
+      setConfirmRemove(false);
+      toast({
+        title: `${toRemove.length} message${toRemove.length > 1 ? "s" : ""} removed`,
+        description: "User has been notified.",
+      });
+    } catch (e: any) {
+      toast({ title: "Failed to remove", description: e.message, variant: "destructive" });
+    } finally {
+      setRemovingContent(false);
+    }
   };
 
   /** Profile URL: for user/profile reports use target_id, for content reports use subject_user_id. */
@@ -507,17 +578,34 @@ export default function AdminReports() {
                 </div>
               )}
 
-              {/* Grouped message list */}
+              {/* Grouped message list with checkboxes */}
               {isGrouped(reviewing) && (
                 <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
-                    Reported Messages ({reviewing._group!.length})
-                  </p>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
+                      Reported Messages ({reviewing._group!.length})
+                    </p>
+                    <button
+                      className="text-xs text-primary hover:underline"
+                      onClick={() => toggleAllGroupMsgs(reviewing._group!)}
+                    >
+                      {selectedGroupIds.size === reviewing._group!.length ? "Deselect all" : "Select all"}
+                    </button>
+                  </div>
                   <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                     {reviewing._group!.map((r, i) => (
-                      <MessageBubble key={r.id} report={r} index={i} />
+                      <MessageBubble
+                        key={r.id} report={r} index={i}
+                        selectable selected={selectedGroupIds.has(r.id)}
+                        onToggle={toggleGroupMsg}
+                      />
                     ))}
                   </div>
+                  {selectedGroupIds.size > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      {selectedGroupIds.size} message{selectedGroupIds.size > 1 ? "s" : ""} selected
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -553,8 +641,8 @@ export default function AdminReports() {
               <div className="border-t border-border pt-4">
                 <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-3">Actions</p>
 
-                {/* Inline confirm for remove content */}
-                {confirmRemove && (
+                {/* Inline confirm for single content remove */}
+                {!isGrouped(reviewing) && confirmRemove && (
                   <div className="mb-3 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
                     <span className="flex-1 text-destructive font-medium">Remove this content permanently?</span>
                     <Button size="sm" variant="destructive" className="h-7 px-3 text-xs"
@@ -570,8 +658,27 @@ export default function AdminReports() {
                   </div>
                 )}
 
+                {/* Inline confirm for grouped message remove */}
+                {isGrouped(reviewing) && confirmRemove && selectedGroupIds.size > 0 && (
+                  <div className="mb-3 flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+                    <span className="flex-1 text-destructive font-medium">
+                      Remove {selectedGroupIds.size} message{selectedGroupIds.size > 1 ? "s" : ""} permanently?
+                    </span>
+                    <Button size="sm" variant="destructive" className="h-7 px-3 text-xs"
+                      disabled={removingContent}
+                      onClick={() => removeSelectedMessages(reviewing)}>
+                      {removingContent ? "Removing…" : "Confirm"}
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-7 px-3 text-xs"
+                      disabled={removingContent}
+                      onClick={() => setConfirmRemove(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-2">
-                  {/* Remove content — for single content-type reports */}
+                  {/* Remove content — single reports */}
                   {!isGrouped(reviewing) &&
                     (reviewing.target_type === "post" || reviewing.target_type === "comment" ||
                      reviewing.target_type === "collab" || reviewing.target_type === "group_message" ||
@@ -579,6 +686,23 @@ export default function AdminReports() {
                     <Button size="sm" variant="outline" className="text-destructive border-destructive/30 hover:bg-destructive/10"
                       onClick={() => setConfirmRemove(true)}>
                       <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Remove Content
+                    </Button>
+                  )}
+
+                  {/* Remove selected messages — grouped reports */}
+                  {isGrouped(reviewing) && !confirmRemove && (
+                    <Button
+                      size="sm" variant="outline"
+                      className={`border-destructive/30 hover:bg-destructive/10 ${
+                        selectedGroupIds.size > 0 ? "text-destructive" : "text-muted-foreground opacity-60 cursor-not-allowed"
+                      }`}
+                      disabled={selectedGroupIds.size === 0}
+                      onClick={() => setConfirmRemove(true)}
+                    >
+                      <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                      {selectedGroupIds.size > 0
+                        ? `Remove Selected (${selectedGroupIds.size})`
+                        : "Select Messages to Remove"}
                     </Button>
                   )}
 
