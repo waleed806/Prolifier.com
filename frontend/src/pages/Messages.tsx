@@ -53,6 +53,7 @@ type Message = {
   views?: number;
   edited?: boolean;
   unsent?: boolean;
+  removed_by_admin?: boolean;
   isMatchIntro?: boolean;
   /** Client-side only: delivery status for own messages */
   _status?: "sending" | "pending" | "sent" | "failed";
@@ -431,11 +432,16 @@ export default function Messages() {
       ));
     }, []),
 
-    onUpdated: useCallback((payload) => {
-      // Receiver: replace temp UUID with real DB id
-      setMessages(prev => prev.map(m =>
-        m.id === payload.id ? { ...m, id: payload.new_id } : m
-      ));
+    onUpdated: useCallback((payload: any) => {
+      setMessages(prev => prev.map(m => {
+        if (m.id !== payload.id) return m;
+        // Admin removal — show tombstone immediately via socket
+        if (payload.removed_by_admin) {
+          return { ...m, removed_by_admin: true, text: null, media_url: null, media_type: null };
+        }
+        // Normal: replace temp UUID with real DB id
+        return { ...m, id: payload.new_id ?? m.id };
+      }));
     }, []),
 
     onRead: useCallback(() => {
@@ -860,7 +866,7 @@ export default function Messages() {
           if (!conversations.find(c => c.id === row.sender_id)) fetchConversations();
         }
       })
-      // Updates on messages I sent (read receipts + edits/unsends I made reflected back)
+      // Updates on messages I sent (read receipts + edits/unsends/admin removal)
       .on("postgres_changes", {
         event: "UPDATE", schema: "public", table: "messages",
         filter: `sender_id=eq.${user.id}`,
@@ -874,9 +880,10 @@ export default function Messages() {
           media_type: row.media_type ?? null,
           edited: row.edited ?? m.edited,
           unsent: row.unsent ?? m.unsent,
+          removed_by_admin: row.removed_by_admin ?? m.removed_by_admin,
         } : m));
       })
-      // Updates on messages I received (other user edited or unsent)
+      // Updates on messages I received (other user edited/unsent or admin removal)
       .on("postgres_changes", {
         event: "UPDATE", schema: "public", table: "messages",
         filter: `receiver_id=eq.${user.id}`,
@@ -889,6 +896,7 @@ export default function Messages() {
           media_type: row.media_type ?? null,
           edited: row.edited ?? m.edited,
           unsent: row.unsent ?? m.unsent,
+          removed_by_admin: row.removed_by_admin ?? m.removed_by_admin,
         } : m));
       })
       // Other user added a reaction — own reactions are handled optimistically
@@ -1392,12 +1400,12 @@ export default function Messages() {
     const isMe = m.sender_id === user.id;
     const onReply = () => { setReplyTo({ id: m.id, text: quoteLabel(m) }); setTimeout(() => inputRef.current?.focus(), 50); };
 
-    // ── Tombstone for unsent messages ────────────────────────────────────────
-    if (m.unsent) {
+    // ── Tombstone for unsent / admin-removed messages ───────────────────────
+    if (m.unsent || m.removed_by_admin) {
       return (
         <div key={m.id} className={`flex items-end gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
           <p className="text-xs text-muted-foreground italic py-1.5 px-3 bg-muted rounded-2xl select-none">
-            🚫 This message was unsent.
+            {m.removed_by_admin ? "⚠️ This message was removed for violating community guidelines." : "🚫 This message was unsent."}
           </p>
         </div>
       );

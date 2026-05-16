@@ -105,31 +105,42 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
 }
 
 const CONTENT_TYPE_LABEL: Record<string, string> = {
-  posts: "post", collabs: "collab", comments: "comment", group_messages: "message",
+  posts: "post", collabs: "collab", comments: "comment", group_messages: "message", messages: "direct message",
 };
 
 export async function deleteContent(req: AuthRequest, res: Response): Promise<void> {
   const { type, id } = req.params;
-  const validTypes = ["posts", "collabs", "comments", "group_messages"];
+  const validTypes = ["posts", "collabs", "comments", "group_messages", "messages"];
 
   if (!validTypes.includes(type)) {
     res.status(400).json({ success: false, error: "Invalid content type" });
     return;
   }
 
-  // Fetch owner before deleting so we can notify them
-  const selectCols = type === "group_messages" ? "user_id, group_id" : "user_id";
-  const { data: content } = await supabaseAdmin.from(type).select(selectCols).eq("id", id).single();
-  const ownerId: string | null = (content as any)?.user_id ?? null;
-  const groupId: string | null = (content as any)?.group_id ?? null;
+  // Fetch owner + extra context before modifying
+  let selectCols = "user_id";
+  if (type === "group_messages") selectCols = "user_id, group_id";
+  if (type === "messages")       selectCols = "sender_id, receiver_id";
 
-  // posts / collabs / comments: hard delete (no deleted_at column on these tables)
-  // group_messages: soft delete + set removed_by_admin so the frontend shows a tombstone
+  const { data: content } = await supabaseAdmin.from(type).select(selectCols).eq("id", id).single();
+  const ownerId: string | null  = (content as any)?.user_id ?? (content as any)?.sender_id ?? null;
+  const groupId: string | null  = (content as any)?.group_id ?? null;
+  const receiverId: string | null = (content as any)?.receiver_id ?? null;
+  const senderId: string | null   = (content as any)?.sender_id ?? null;
+
+  // posts / collabs / comments: hard delete
+  // group_messages / messages: soft delete — set removed_by_admin so frontends show a tombstone
   let error: any;
   if (type === "group_messages") {
     const result = await supabaseAdmin
       .from(type)
       .update({ removed_by_admin: true })
+      .eq("id", id);
+    error = result.error;
+  } else if (type === "messages") {
+    const result = await supabaseAdmin
+      .from(type)
+      .update({ removed_by_admin: true, text: null, media_url: null, media_type: null })
       .eq("id", id);
     error = result.error;
   } else {
@@ -149,6 +160,13 @@ export async function deleteContent(req: AuthRequest, res: Response): Promise<vo
       unsent: false,
       removed_by_admin: true,
     });
+  }
+
+  // Broadcast DM removal to both sender and receiver
+  if (type === "messages" && senderId && receiverId) {
+    const dmPayload = { id, new_id: id, removed_by_admin: true };
+    emitToUser(senderId,   "dm:updated", dmPayload as any);
+    emitToUser(receiverId, "dm:updated", dmPayload as any);
   }
 
   // Log the action in activity feed

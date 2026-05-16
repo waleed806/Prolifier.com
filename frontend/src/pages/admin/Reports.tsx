@@ -277,7 +277,8 @@ export default function AdminReports() {
   const removeContent = async (report: GroupedReport) => {
     setRemovingContent(true);
     const tableMap: Record<string, string> = {
-      post: "posts", comment: "comments", collab: "collabs", group_message: "group_messages",
+      post: "posts", comment: "comments", collab: "collabs",
+      group_message: "group_messages", message: "messages",
     };
     try {
       const table = tableMap[report.target_type];
@@ -353,10 +354,12 @@ export default function AdminReports() {
     const group = report._group ?? [report];
     const toRemove = group.filter(r => selectedGroupIds.has(r.id));
     try {
+      const tableMap: Record<string, string> = {
+        group_message: "group_messages", message: "messages",
+      };
       await Promise.all(toRemove.map(async r => {
-        if (r.target_type === "group_message") {
-          await apiDelete(`/api/admin/content/group_messages/${r.target_id}`);
-        }
+        const table = tableMap[r.target_type];
+        if (table) await apiDelete(`/api/admin/content/${table}/${r.target_id}`);
         await apiPatch(`/api/admin/reports/${r.id}/resolve`, { resolution: "actioned" });
       }));
 
