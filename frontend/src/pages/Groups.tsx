@@ -2364,7 +2364,7 @@ export default function Groups() {
               : <div className="w-8 shrink-0" />
             )}
             <p className="text-xs text-muted-foreground italic py-1.5 px-3 select-none bg-muted rounded-2xl">
-              {m.removed_by_admin ? "This message has been removed by an admin." : "🚫 This message was unsent."}
+              {m.removed_by_admin ? "⚠️ This message was removed for violating community guidelines." : "🚫 This message was unsent."}
             </p>
           </div>
         );
