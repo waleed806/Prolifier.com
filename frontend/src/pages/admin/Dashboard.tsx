@@ -643,7 +643,7 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
                   <Flag className="h-3.5 w-3.5" />
-                  Moderation Queue
+                  Reports
                   {data && data.kpi.pendingReports > 0 && (
                     <Badge variant="destructive" className="text-[10px] px-1.5 h-4 font-mono">
                       {data.kpi.pendingReports}

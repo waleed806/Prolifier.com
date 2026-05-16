@@ -3,8 +3,24 @@ import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
 import { invalidateRoleCache, clearTokenCacheAll, clearProfileCacheAll } from "../middleware/requireAuth";
-import { getOnlineUserCount, getOnlineSocketCount, getActiveRoomCount, getMessagesPerMinute, clearDedupCache } from "../lib/socketServer";
+import { getOnlineUserCount, getOnlineSocketCount, getActiveRoomCount, getMessagesPerMinute, clearDedupCache, broadcastFromDb, emitToUser } from "../lib/socketServer";
 import { getRedis } from "../lib/redis";
+
+// Supabase auth.admin.signOut incorrectly treats userId as JWT in some SDK versions.
+// Call the GoTrue REST endpoint directly instead.
+async function goTrueSignOut(userId: string): Promise<void> {
+  const supabaseUrl = process.env.SUPABASE_URL!;
+  const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}/logout`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${serviceKey}`,
+      "apikey": serviceKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ scope: "global" }),
+  }).catch(() => {}); // best-effort — session expiry handles cleanup if this fails
+}
 
 export const updateUserStatusSchema = z.object({
   status: z.enum(["active", "suspended", "banned"]),
@@ -44,15 +60,13 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
   if (body.status === "banned") {
     updatePayload.deleted_at = new Date().toISOString();
     await supabaseAdmin.auth.admin.updateUserById(targetId, { ban_duration: "876600h" }).catch(() => {});
-    // Kick all active sessions immediately
-    await (supabaseAdmin.auth.admin as any).signOut(targetId, "global").catch(() => {});
+    await goTrueSignOut(targetId);
   }
 
   if (body.status === "suspended" && body.durationDays) {
     const until = new Date(Date.now() + body.durationDays * 86_400_000).toISOString();
     updatePayload.suspended_until = until;
-    // Kick all active sessions immediately
-    await (supabaseAdmin.auth.admin as any).signOut(targetId, "global").catch(() => {});
+    await goTrueSignOut(targetId);
   }
 
   if (body.status === "active") {
@@ -90,6 +104,10 @@ export async function updateUserStatus(req: AuthRequest, res: Response): Promise
   res.json({ success: true, data });
 }
 
+const CONTENT_TYPE_LABEL: Record<string, string> = {
+  posts: "post", collabs: "collab", comments: "comment", group_messages: "message",
+};
+
 export async function deleteContent(req: AuthRequest, res: Response): Promise<void> {
   const { type, id } = req.params;
   const validTypes = ["posts", "collabs", "comments", "group_messages"];
@@ -99,12 +117,49 @@ export async function deleteContent(req: AuthRequest, res: Response): Promise<vo
     return;
   }
 
-  const { error } = await supabaseAdmin
-    .from(type)
-    .update({ deleted_at: new Date().toISOString() })
-    .eq("id", id);
+  // Fetch owner before deleting so we can notify them
+  const selectCols = type === "group_messages" ? "user_id, group_id" : "user_id";
+  const { data: content } = await supabaseAdmin.from(type).select(selectCols).eq("id", id).single();
+  const ownerId: string | null  = (content as any)?.user_id ?? null;
+  const groupId: string | null  = (content as any)?.group_id ?? null;
 
+  // For group messages set removed_by_admin so the frontend renders the tombstone
+  const updatePayload: Record<string, unknown> = { deleted_at: new Date().toISOString() };
+  if (type === "group_messages") updatePayload.removed_by_admin = true;
+
+  const { error } = await supabaseAdmin.from(type).update(updatePayload).eq("id", id);
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+
+  // Broadcast group message removal to all room members instantly
+  if (type === "group_messages" && groupId) {
+    broadcastFromDb(groupId, "message:updated", {
+      id,
+      group_id: groupId,
+      text: null,
+      edited: false,
+      unsent: false,
+      removed_by_admin: true,
+    });
+  }
+
+  // Notify the content owner via DB + socket push
+  if (ownerId) {
+    const label = CONTENT_TYPE_LABEL[type] ?? "content";
+    try {
+      const { data: notif } = await supabaseAdmin.from("notifications").insert({
+        user_id: ownerId,
+        type: "moderation",
+        text: "Your content was removed",
+        subtext: `Your ${label} was removed due to violation of community guidelines.`,
+        action: null,
+        actor_id: null,
+        read: false,
+      }).select().single();
+
+      if (notif) emitToUser(ownerId, "notification:new", notif as any);
+    } catch { /* non-critical */ }
+  }
+
   res.json({ success: true, data: null });
 }
 
@@ -432,8 +487,23 @@ export async function forceLogout(req: AuthRequest, res: Response): Promise<void
 
   if (id === req.user.id) { res.status(400).json({ success: false, error: "Cannot force logout yourself" }); return; }
 
-  const { error } = await (supabaseAdmin.auth.admin as any).signOut(id, "global");
-  if (error) { res.status(500).json({ success: false, error: error.message }); return; }
+  const supabaseUrl = process.env.SUPABASE_URL!;
+  const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  const logoutRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${id}/logout`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${serviceKey}`,
+      "apikey": serviceKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ scope: "global" }),
+  });
+
+  if (!logoutRes.ok) {
+    const body = await logoutRes.json().catch(() => ({}));
+    res.status(500).json({ success: false, error: (body as any).msg ?? "Failed to sign out user" });
+    return;
+  }
 
   invalidateRoleCache(id);
 

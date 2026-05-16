@@ -58,6 +58,18 @@ const durationMs: Record<SuspendDuration, number> = { "1h": 3600000, "24h": 8640
 
 const DETAILS_LIMIT = 160;
 
+function getPageNumbers(cur: number, total: number): (number | "…")[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages: (number | "…")[] = [1];
+  if (cur > 3) pages.push("…");
+  const start = Math.max(2, cur - 1);
+  const end   = Math.min(total - 1, cur + 1);
+  for (let i = start; i <= end; i++) pages.push(i);
+  if (cur < total - 2) pages.push("…");
+  if (total > 1) pages.push(total);
+  return pages;
+}
+
 function AuthorAvatar({ avatar, name }: { avatar: string | null; name: string }) {
   const [failed, setFailed] = useState(false);
   const initials = name?.[0]?.toUpperCase() ?? "?";
@@ -210,19 +222,22 @@ export default function AdminReports() {
   return (
     <AdminLayout>
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-2xl font-semibold">Reports</h1>
             <p className="text-muted-foreground text-sm mt-1">Review and resolve user reports</p>
           </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="actioned">Actioned</SelectItem>
-              <SelectItem value="dismissed">Dismissed</SelectItem>
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground whitespace-nowrap">{total} report{total !== 1 ? "s" : ""}</span>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="actioned">Actioned</SelectItem>
+                <SelectItem value="dismissed">Dismissed</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <Card>
@@ -273,13 +288,31 @@ export default function AdminReports() {
                 </TableBody>
               </Table>
             )}
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
-                <span className="text-xs text-muted-foreground">Page {page} of {totalPages}</span>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setPage(p => p - 1)} disabled={page === 1}><ChevronLeft className="h-4 w-4" /></Button>
-                  <Button variant="outline" size="sm" onClick={() => setPage(p => p + 1)} disabled={page >= totalPages}><ChevronRight className="h-4 w-4" /></Button>
-                </div>
+            {!loading && totalPages > 1 && (
+              <div className="flex items-center justify-center gap-1 mt-4 pt-4 border-t border-border">
+                <Button variant="outline" size="icon" className="h-8 w-8"
+                  onClick={() => setPage(p => p - 1)} disabled={page === 1}>
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                {getPageNumbers(page, totalPages).map((p, i) =>
+                  p === "…" ? (
+                    <span key={`e${i}`} className="text-muted-foreground px-1 text-sm select-none">…</span>
+                  ) : (
+                    <Button
+                      key={p}
+                      variant={page === p ? "default" : "outline"}
+                      size="icon"
+                      className="h-8 w-8 text-xs"
+                      onClick={() => setPage(p as number)}
+                    >
+                      {p}
+                    </Button>
+                  )
+                )}
+                <Button variant="outline" size="icon" className="h-8 w-8"
+                  onClick={() => setPage(p => p + 1)} disabled={page >= totalPages}>
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
               </div>
             )}
           </CardContent>
