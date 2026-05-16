@@ -120,14 +120,23 @@ export async function deleteContent(req: AuthRequest, res: Response): Promise<vo
   // Fetch owner before deleting so we can notify them
   const selectCols = type === "group_messages" ? "user_id, group_id" : "user_id";
   const { data: content } = await supabaseAdmin.from(type).select(selectCols).eq("id", id).single();
-  const ownerId: string | null  = (content as any)?.user_id ?? null;
-  const groupId: string | null  = (content as any)?.group_id ?? null;
+  const ownerId: string | null = (content as any)?.user_id ?? null;
+  const groupId: string | null = (content as any)?.group_id ?? null;
 
-  // For group messages set removed_by_admin so the frontend renders the tombstone
-  const updatePayload: Record<string, unknown> = { deleted_at: new Date().toISOString() };
-  if (type === "group_messages") updatePayload.removed_by_admin = true;
+  // posts / collabs / comments: hard delete (no deleted_at column on these tables)
+  // group_messages: soft delete + set removed_by_admin so the frontend shows a tombstone
+  let error: any;
+  if (type === "group_messages") {
+    const result = await supabaseAdmin
+      .from(type)
+      .update({ removed_by_admin: true, deleted_at: new Date().toISOString() })
+      .eq("id", id);
+    error = result.error;
+  } else {
+    const result = await supabaseAdmin.from(type).delete().eq("id", id);
+    error = result.error;
+  }
 
-  const { error } = await supabaseAdmin.from(type).update(updatePayload).eq("id", id);
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
   // Broadcast group message removal to all room members instantly
@@ -567,7 +576,7 @@ export async function getStats(_req: AuthRequest, res: Response): Promise<void> 
          bannedUsersRes, suspendedUsersRes, newUsersTodayRes] = await Promise.all([
     supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).is("deleted_at", null),
     supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).eq("account_status", "active").is("deleted_at", null),
-    supabaseAdmin.from("posts").select("*", { count: "exact", head: true }).is("deleted_at", null),
+    supabaseAdmin.from("posts").select("*", { count: "exact", head: true }),
     supabaseAdmin.from("reports").select("*", { count: "exact", head: true }).eq("status", "pending"),
     supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).eq("account_status", "banned"),
     supabaseAdmin.from("profiles").select("*", { count: "exact", head: true }).eq("account_status", "suspended"),
