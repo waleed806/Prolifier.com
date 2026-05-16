@@ -173,11 +173,9 @@ function buildOverlayHTML(description: string): string {
         display:flex;align-items:center;justify-content:center;
         box-shadow:0 0 30px rgba(59,155,123,0.15);
       ">
-        <svg viewBox="0 0 64 64" fill="none" width="38" height="38" aria-hidden="true">
-          <g style="animation:__maint_float__ 3s ease-in-out infinite;color:#3b9b7b;transform-origin:center">
-            <path d="M44 8a12 12 0 0 0-11.3 16L10 46.3A5.7 5.7 0 1 0 18 54L40.2 31.4A12 12 0 1 0 44 8zm0 18a6 6 0 1 1 6-6 6 6 0 0 1-6 6z" fill="currentColor"/>
-            <circle cx="13.7" cy="50.3" r="2.5" fill="white" opacity="0.5"/>
-          </g>
+        <svg viewBox="0 0 100 100" fill="currentColor" width="38" height="38" aria-hidden="true"
+          style="color:#3b9b7b;animation:__maint_spin_cw__ 8s linear infinite;transform-origin:center">
+          <path d="M43.3 5.8l-3.1 9.4a34.3 34.3 0 0 0-8.3 3.4l-9-4.5-9.2 9.2 4.5 9a34.3 34.3 0 0 0-3.4 8.3L5.4 43.8v13l9.4 3.1a34.3 34.3 0 0 0 3.4 8.3l-4.5 9 9.2 9.2 9-4.5a34.3 34.3 0 0 0 8.3 3.4l3.1 9.4h13l3.1-9.4a34.3 34.3 0 0 0 8.3-3.4l9 4.5 9.2-9.2-4.5-9a34.3 34.3 0 0 0 3.4-8.3l9.4-3.1v-13l-9.4-3.1a34.3 34.3 0 0 0-3.4-8.3l4.5-9-9.2-9.2-9 4.5a34.3 34.3 0 0 0-8.3-3.4L56.3 5.8H43.3zm6.5 26.4A17.8 17.8 0 1 1 32 50a17.8 17.8 0 0 1 17.8-17.8z"/>
         </svg>
       </div>
 
