@@ -22,7 +22,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex bg-background">
       {/* Sidebar */}
-      <aside className="w-56 shrink-0 border-r border-border flex flex-col bg-card">
+      <aside className="w-56 shrink-0 border-r border-border flex flex-col bg-card h-screen sticky top-0">
         <div className="px-5 py-4 border-b border-border">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-primary" />
