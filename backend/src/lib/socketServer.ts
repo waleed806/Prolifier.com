@@ -37,6 +37,24 @@ const seen = new Map<string, { msgId: string; expiresAt: number }>();
 const DEDUP_TTL = 10 * 60 * 1000;
 const DEDUP_TTL_SECONDS = 600;
 
+// ── Per-user message rate limit ───────────────────────────────────────────────
+// Tracks message timestamps per user (last 60 s window).
+// Max 30 messages/min — prevents spam without affecting normal conversation.
+const userMsgTimes = new Map<string, number[]>();
+
+function isUserRateLimited(userId: string): boolean {
+  const now = Date.now();
+  const times = (userMsgTimes.get(userId) ?? []).filter(t => now - t < 60_000);
+  times.push(now);
+  userMsgTimes.set(userId, times);
+  return times.length > 30;
+}
+
+// ── Per-IP WebSocket connection limit ────────────────────────────────────────
+// Prevents a single IP from opening hundreds of connections to exhaust memory.
+const ipConnCount = new Map<string, number>();
+const MAX_CONNS_PER_IP = 15;
+
 // ── Realtime metrics ──────────────────────────────────────────────────────────
 // Map userId → open socket count so we track unique connected users, not tabs.
 const userConnections = new Map<string, number>();
@@ -201,6 +219,25 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
     console.log("[Socket.IO] Redis adapter enabled");
   }).catch((e) => console.error("[Socket.IO] Redis adapter failed:", e.message));
 
+  // Per-IP connection limit — must run before auth so bots are rejected cheaply
+  io.use((socket, next) => {
+    const ip = (socket.handshake.headers["x-forwarded-for"] as string)?.split(",")[0].trim()
+      ?? socket.handshake.address;
+    const count = (ipConnCount.get(ip) ?? 0) + 1;
+    ipConnCount.set(ip, count);
+    if (count > MAX_CONNS_PER_IP) {
+      ipConnCount.set(ip, count - 1); // don't inflate — connection is being rejected
+      return next(new Error("Too many connections from this IP"));
+    }
+    // Clean up on disconnect
+    socket.on("disconnect", () => {
+      const c = (ipConnCount.get(ip) ?? 1) - 1;
+      if (c <= 0) ipConnCount.delete(ip);
+      else ipConnCount.set(ip, c);
+    });
+    next();
+  });
+
   // Auth middleware applies to every connection
   io.use((socket, next) => authenticate(socket as AppSocket, next));
 
@@ -254,6 +291,11 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
       if (text && text.trim().length > 1500) {
         socket.emit("error", "Message exceeds maximum character limit");
+        return;
+      }
+
+      if (isUserRateLimited(userId)) {
+        socket.emit("error", "You're sending messages too fast. Please slow down.");
         return;
       }
 
@@ -401,6 +443,11 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
       if (text && text.trim().length > 1500) {
         socket.emit("error", "Message exceeds maximum character limit");
+        return;
+      }
+
+      if (isUserRateLimited(userId)) {
+        socket.emit("error", "You're sending messages too fast. Please slow down.");
         return;
       }
 

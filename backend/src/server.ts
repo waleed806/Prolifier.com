@@ -96,8 +96,19 @@ const uploadLimiter = rateLimit({
   message: { success: false, error: "Upload limit reached, please try again later." },
 });
 
+// Max 5 new accounts per hour per IP — prevents mass throwaway account creation
+const signupLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.ip ?? req.socket.remoteAddress ?? "unknown",
+  message: { success: false, error: "Too many accounts created from this IP. Try again later." },
+});
+
 app.use("/api/", apiLimiter);
 app.use("/api/uploads", uploadLimiter);
+app.use("/api/auth/check-signup", signupLimiter);
 
 // ── Response compression ──────────────────────────────────────────────────────
 // WHY: JSON API responses are highly compressible (text). Compression cuts

@@ -2,6 +2,25 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 
+// Common disposable/throwaway email domains — extend as needed
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  "mailinator.com", "guerrillamail.com", "tempmail.com", "10minutemail.com",
+  "throwam.com", "yopmail.com", "sharklasers.com", "guerrillamailblock.com",
+  "grr.la", "guerrillamail.info", "spam4.me", "trashmail.com", "trashmail.me",
+  "trashmail.net", "dispostable.com", "maildrop.cc", "mailnull.com",
+  "spamgourmet.com", "spamgourmet.net", "spamgourmet.org", "spamgourmet.com",
+  "fakeinbox.com", "mailnesia.com", "mailnull.com", "spamfree24.org",
+  "spamfree24.de", "spamfree24.eu", "spamfree24.info", "spamfree24.net",
+  "spamfree24.org", "tempinbox.com", "tempr.email", "discard.email",
+  "spamhereplease.com", "spamthisplease.com", "throwam.com", "wegwerfmail.de",
+  "wegwerfmail.net", "wegwerfmail.org", "spamgob.com", "spamoff.de",
+]);
+
+function isDisposableEmail(email: string): boolean {
+  const domain = email.split("@")[1]?.toLowerCase();
+  return !!domain && DISPOSABLE_EMAIL_DOMAINS.has(domain);
+}
+
 
 type ProviderType = "google" | "email" | "linked" | "unknown";
 
@@ -26,6 +45,11 @@ export async function checkSignupProvider(req: Request, res: Response): Promise<
   const parsed = emailSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ success: false, error: "Invalid email address." });
+    return;
+  }
+
+  if (isDisposableEmail(parsed.data.email)) {
+    res.status(400).json({ success: false, error: "Disposable email addresses are not allowed. Please use a real email." });
     return;
   }
 
