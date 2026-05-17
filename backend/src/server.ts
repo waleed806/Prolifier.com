@@ -1,4 +1,5 @@
 import "dotenv/config";
+import * as Sentry from "@sentry/node";
 import http from "http";
 import express from "express";
 import cors from "cors";
@@ -6,6 +7,19 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import compression from "compression";
 import { initSocketServer } from "./lib/socketServer";
+
+// ── Sentry — must init before any other imports that touch Express ────────────
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV ?? "development",
+    tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
+    integrations: [
+      Sentry.httpIntegration(),
+      Sentry.expressIntegration(),
+    ],
+  });
+}
 
 import postsRouter from "./routes/posts";
 import connectionsRouter from "./routes/connections";
@@ -24,6 +38,12 @@ import authRouter from "./routes/auth";
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
+
+// ── Sentry request handler — must be first middleware ────────────────────────
+if (process.env.SENTRY_DSN) {
+  app.use(Sentry.requestHandler());
+  app.use(Sentry.tracingHandler());
+}
 
 // ── Trust proxy — required for correct client IP behind Render/Vercel/Nginx ──
 // WHY: Without this, req.ip returns the load balancer IP, breaking rate limiting
@@ -126,11 +146,18 @@ app.use((req, res) => {
   res.status(404).json({ success: false, error: `Route ${req.method} ${req.path} not found` });
 });
 
+// ── Sentry error handler — must be before the custom error handler ────────────
+if (process.env.SENTRY_DSN) {
+  app.use(Sentry.errorHandler());
+}
+
 // ── Global error handler ──────────────────────────────────────────────────────
 // WHY: Returning err.message verbatim leaks internal details (DB errors, file paths,
 // stack traces) to clients. In production, return a generic message; log the real one.
 app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error("[error]", err.message);
+  // Capture in Sentry if not already captured by errorHandler
+  if (process.env.SENTRY_DSN) Sentry.captureException(err);
   const origin = req.headers.origin as string | undefined;
   if (origin && allowedOrigins.has(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
@@ -150,6 +177,17 @@ initSocketServer(httpServer, allowedOrigins);
 
 httpServer.listen(Number(PORT), "0.0.0.0", () => {
   console.log(`[server] Prolifier API + Socket.IO running on http://0.0.0.0:${PORT}`);
+});
+
+// ── Capture unhandled errors so they appear in Sentry ────────────────────────
+process.on("unhandledRejection", (reason) => {
+  console.error("[unhandledRejection]", reason);
+  if (process.env.SENTRY_DSN) Sentry.captureException(reason);
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("[uncaughtException]", err);
+  if (process.env.SENTRY_DSN) Sentry.captureException(err);
 });
 
 export default app;
