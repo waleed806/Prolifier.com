@@ -343,24 +343,50 @@ export default function Discover() {
     // This person already sent the current user a request — auto-accept it
     if (isIncoming) {
       setIncomingPending(prev => { const n = new Set(prev); n.delete(id); return n; });
+      // Always clear this from cache immediately so a stale entry can't re-appear
+      try {
+        const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          const updatedIncoming = (cached.incoming ?? []).filter((i: string) => i !== id);
+          localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ ...cached, incoming: updatedIncoming }));
+        }
+      } catch { /* quota */ }
+
       setConnected(prev => new Set([...prev, id]));
       try {
         await acceptRequest(id);
-        // Keep cache in sync
+        // Mark connected in cache
         try {
           const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
           if (raw) {
             const cached = JSON.parse(raw);
-            const updatedIncoming = (cached.incoming ?? []).filter((i: string) => i !== id);
             const updatedConnected = [...new Set([...(cached.connected ?? []), id])];
-            localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ ...cached, incoming: updatedIncoming, connected: updatedConnected }));
+            localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ ...cached, connected: updatedConnected }));
           }
         } catch { /* quota */ }
         toast({ title: `Connected with ${name}! 🎉`, description: `${name}'s connection request has been accepted.` });
       } catch (err: any) {
-        setIncomingPending(prev => new Set([...prev, id]));
+        if (isAbortError(err)) { setConnected(prev => { const n = new Set(prev); n.delete(id); return n; }); return; }
+        // Accept failed — request no longer exists (was cancelled or already resolved).
+        // Fall back to sending a fresh connection request.
         setConnected(prev => { const n = new Set(prev); n.delete(id); return n; });
-        if (!isAbortError(err)) toast({ title: "Failed to accept request", description: err.message, variant: "destructive" });
+        setPending(prev => new Set(prev).add(id));
+        try {
+          await sendRequest(id);
+          try {
+            const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
+            if (raw) {
+              const cached = JSON.parse(raw);
+              const updated = [...new Set([...(cached.pending ?? []), id])];
+              localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ ...cached, pending: updated }));
+            }
+          } catch { /* quota */ }
+          toast({ title: "Connection request sent! 🤝", description: `${name} will be notified.` });
+        } catch (sendErr: any) {
+          setPending(prev => { const n = new Set(prev); n.delete(id); return n; });
+          if (!isAbortError(sendErr)) toast({ title: "Failed to send request", description: (sendErr as any).message, variant: "destructive" });
+        }
       }
       return;
     }
@@ -408,6 +434,17 @@ export default function Discover() {
       setRequests(prev => prev.filter(r => r.requesterId !== requesterId));
       setRequestCount(prev => Math.max(0, prev - 1));
       setIncomingPending(prev => { const n = new Set(prev); n.delete(requesterId); return n; });
+      // Bust cache so the declined user is removed from incoming — without this,
+      // re-visiting Discover within the TTL restores the stale incomingPending entry
+      // and clicking Connect on them would try to acceptRequest a deleted row.
+      try {
+        const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
+        if (raw) {
+          const cached = JSON.parse(raw);
+          const updatedIncoming = (cached.incoming ?? []).filter((i: string) => i !== requesterId);
+          localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ ...cached, incoming: updatedIncoming }));
+        }
+      } catch { /* quota */ }
       toast({ title: `Request from ${name} declined` });
     } catch (err: any) {
       if (!isAbortError(err)) toast({ title: "Failed to decline", description: err.message, variant: "destructive" });
