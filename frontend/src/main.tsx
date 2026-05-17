@@ -29,6 +29,20 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   });
 }
 
+// IP gate — only allow whitelisted IPs during pre-launch
+(async () => {
+  try {
+    const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/ip-check`);
+    const data = await res.json();
+    if (!data.allowed) {
+      window.location.replace("https://prolifier.com");
+      return;
+    }
+  } catch {
+    // If the check fails (network error), allow through to avoid locking out on backend downtime
+  }
+})();
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
