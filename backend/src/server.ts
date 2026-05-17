@@ -31,7 +31,6 @@ import searchRouter from "./routes/search";
 import usernameRouter from "./routes/username";
 import loginHistoryRouter from "./routes/loginHistory";
 import authRouter from "./routes/auth";
-import waitlistRouter from "./routes/waitlist";
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -143,7 +142,6 @@ app.use("/api/search", searchRouter);
 app.use("/api/username", usernameRouter);
 app.use("/api/login-history", loginHistoryRouter);
 app.use("/api/auth", authRouter);
-app.use("/api/waitlist", waitlistRouter);
 
 // ── 404 catch-all ────────────────────────────────────────────────────────────
 app.use((req, res) => {
