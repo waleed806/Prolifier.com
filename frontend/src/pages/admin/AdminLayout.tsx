@@ -1,8 +1,9 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import { useUser } from "@/context/UserContext";
+import { useTheme } from "@/context/ThemeContext";
 import { Button } from "@/components/ui/button";
 import {
-  LayoutDashboard, Users, Flag, Activity, ShieldCheck, MessageSquare, Wrench, ArrowLeft,
+  LayoutDashboard, Users, Flag, Activity, ShieldCheck, MessageSquare, Wrench, ArrowLeft, Sun, Moon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,7 @@ const NAV = [
 export function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user } = useUser();
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
 
   return (
     <div className="min-h-screen flex bg-background">
@@ -50,14 +52,25 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="px-3 py-3 border-t border-border space-y-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start text-muted-foreground"
-            onClick={() => navigate("/feed")}
-          >
-            <ArrowLeft className="mr-2 h-4 w-4" /> Back to Site
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="flex-1 justify-start text-muted-foreground"
+              onClick={() => navigate("/feed")}
+            >
+              <ArrowLeft className="mr-2 h-4 w-4" /> Back to Site
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 shrink-0 text-muted-foreground"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+          </div>
           <div className="flex items-center gap-2 px-3 py-1">
             <div className={`h-5 w-5 rounded-full shrink-0 flex items-center justify-center text-[9px] font-bold text-white ${user.color}`}>
               {user.avatarUrl
