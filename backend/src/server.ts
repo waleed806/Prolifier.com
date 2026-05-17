@@ -14,10 +14,6 @@ if (process.env.SENTRY_DSN) {
     dsn: process.env.SENTRY_DSN,
     environment: process.env.NODE_ENV ?? "development",
     tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
-    integrations: [
-      Sentry.httpIntegration(),
-      Sentry.expressIntegration(),
-    ],
   });
 }
 
@@ -38,12 +34,6 @@ import authRouter from "./routes/auth";
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
-
-// ── Sentry request handler — must be first middleware ────────────────────────
-if (process.env.SENTRY_DSN) {
-  app.use(Sentry.requestHandler());
-  app.use(Sentry.tracingHandler());
-}
 
 // ── Trust proxy — required for correct client IP behind Render/Vercel/Nginx ──
 // WHY: Without this, req.ip returns the load balancer IP, breaking rate limiting
@@ -148,7 +138,7 @@ app.use((req, res) => {
 
 // ── Sentry error handler — must be before the custom error handler ────────────
 if (process.env.SENTRY_DSN) {
-  app.use(Sentry.errorHandler());
+  Sentry.setupExpressErrorHandler(app);
 }
 
 // ── Global error handler ──────────────────────────────────────────────────────
