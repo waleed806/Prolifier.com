@@ -10,7 +10,6 @@ import Layout from "@/components/Layout";
 import { toast } from "@/hooks/use-toast";
 import { useUser } from "@/context/UserContext";
 import { supabase } from "@/lib/supabase";
-import { createNotification } from "@/api/notifications";
 import { isAbortError } from "@/api/client";
 import {
   discoverProfiles,
@@ -358,13 +357,6 @@ export default function Discover() {
           }
         } catch { /* quota */ }
         toast({ title: `Connected with ${name}! 🎉`, description: `${name}'s connection request has been accepted.` });
-        createNotification({
-          userId: id,
-          type: "match",
-          text: `${user.name} accepted your connection request`,
-          action: `profile:${user.id}`,
-          actorId: user.id,
-        });
       } catch (err: any) {
         setIncomingPending(prev => new Set([...prev, id]));
         setConnected(prev => { const n = new Set(prev); n.delete(id); return n; });
@@ -386,14 +378,6 @@ export default function Discover() {
         }
       } catch { /* quota */ }
       toast({ title: "Connection request sent! 🤝", description: `${name} will be notified.` });
-      createNotification({
-        userId: id,
-        type: "match",
-        text: `${user.name} sent you a connection request`,
-        subtext: user.bio?.slice(0, 60) || undefined,
-        action: `profile:${user.id}`,
-        actorId: user.id,
-      });
     } catch (err: any) {
       setPending(prev => { const n = new Set(prev); n.delete(id); return n; });
       if (!isAbortError(err)) toast({ title: "Failed to send request", description: err.message, variant: "destructive" });
@@ -410,13 +394,6 @@ export default function Discover() {
       setPending(prev => { const n = new Set(prev); n.delete(requesterId); return n; });
       setIncomingPending(prev => { const n = new Set(prev); n.delete(requesterId); return n; });
       toast({ title: `Connected with ${name}! 🎉` });
-      createNotification({
-        userId: requesterId,
-        type: "match",
-        text: `${user.name} accepted your connection request`,
-        action: `profile:${user.id}`,
-        actorId: user.id,
-      });
     } catch (err: any) {
       if (!isAbortError(err)) toast({ title: "Failed to accept", description: err.message, variant: "destructive" });
     } finally {

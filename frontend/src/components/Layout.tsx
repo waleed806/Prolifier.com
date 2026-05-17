@@ -132,7 +132,10 @@ export default function Layout({ children }: { children: ReactNode }) {
               sessionClearedRef.current.delete("/messages");
               setMsgCount((c) => c + 1);
             }
-          } else {
+          } else if (t !== "match") {
+            // "match" is excluded from the notifications count query and page —
+            // only like/comment/collab/etc. should increment the notification badge.
+            // Connection requests are tracked separately via the connections table.
             if (!window.location.pathname.startsWith("/notifications")) {
               sessionClearedRef.current.delete("/notifications");
               setNotifCount((c) => c + 1);
@@ -221,7 +224,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             sessionClearedRef.current.delete("/messages");
             setMsgCount(c => c + 1);
           }
-        } else {
+        } else if (t !== "match") {
           if (!window.location.pathname.startsWith("/notifications")) {
             sessionClearedRef.current.delete("/notifications");
             setNotifCount(c => c + 1);
