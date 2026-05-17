@@ -1,4 +1,5 @@
 import { Router } from "express";
+import https from "https";
 
 const router = Router();
 
@@ -14,35 +15,49 @@ router.post("/", async (req, res) => {
     return res.status(500).json({ success: false, error: "Waitlist not configured." });
   }
 
+  const payload = JSON.stringify({
+    email,
+    attributes: { FIRSTNAME: name },
+    updateEnabled: true,
+  });
+
   try {
-    const response = await fetch("https://api.brevo.com/v3/contacts", {
-      method: "POST",
-      headers: {
-        "api-key": apiKey,
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-      },
-      body: JSON.stringify({
-        email,
-        attributes: { FIRSTNAME: name },
-        updateEnabled: true,
-      }),
+    await new Promise<void>((resolve, reject) => {
+      const reqBrevo = https.request(
+        {
+          hostname: "api.brevo.com",
+          path: "/v3/contacts",
+          method: "POST",
+          headers: {
+            "api-key": apiKey,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Content-Length": Buffer.byteLength(payload),
+          },
+        },
+        (brevoRes) => {
+          let body = "";
+          brevoRes.on("data", (chunk) => { body += chunk; });
+          brevoRes.on("end", () => {
+            const status = brevoRes.statusCode ?? 500;
+            if (status === 200 || status === 201 || status === 204) return resolve();
+            try {
+              const data = JSON.parse(body);
+              if (data?.message?.toLowerCase().includes("already exist")) return resolve();
+            } catch { /* ignore parse error */ }
+            reject(new Error(`Brevo error ${status}: ${body}`));
+          });
+        }
+      );
+      reqBrevo.on("error", reject);
+      reqBrevo.write(payload);
+      reqBrevo.end();
     });
 
-    if (response.status === 204 || response.status === 201 || response.status === 200) {
-      return res.json({ success: true });
-    }
-
-    const data = await response.json();
-
-    // 400 with "Contact already exist" is still a success for us
-    if (response.status === 400 && data?.message?.toLowerCase().includes("already exist")) {
-      return res.json({ success: true });
-    }
-
+    return res.json({ success: true });
+  } catch (err) {
+    console.error("[waitlist]", err);
     return res.status(500).json({ success: false, error: "Failed to add to waitlist." });
-  } catch {
-    return res.status(500).json({ success: false, error: "Network error contacting email service." });
   }
 });
 
