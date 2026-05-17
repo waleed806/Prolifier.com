@@ -111,6 +111,7 @@ export default function Discover() {
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
 
   const [pending, setPending] = useState<Set<string>>(new Set());
+  const [incomingPending, setIncomingPending] = useState<Set<string>>(new Set());
   const [blockedByMe, setBlockedByMe] = useState<Set<string>>(new Set());
 
   const [requests, setRequests] = useState<Request[]>([]);
@@ -157,11 +158,12 @@ export default function Discover() {
       try {
         const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
         if (raw) {
-          const { ts, profiles: cp, connected: cc, pending: cp2, blocked: cb } = JSON.parse(raw);
+          const { ts, profiles: cp, connected: cc, pending: cp2, incoming: ci, blocked: cb } = JSON.parse(raw);
           const alive = (cp as any[]).filter((p: any) => !p.deletedAt);
           setProfiles(alive);
           if (cc) setConnected(new Set(cc));
           if (cp2) setPending(new Set(cp2));
+          if (ci) setIncomingPending(new Set(ci));
           if (cb) setBlockedByMe(new Set(cb));
           setLoading(false);
           if (Date.now() - ts < DISCOVER_CACHE_TTL) return;
@@ -194,21 +196,25 @@ export default function Discover() {
         ]).then(([conns, blocksRes]) => {
           const acceptedIds = new Set<string>();
           const pendingIds = new Set<string>();
+          const incomingIds = new Set<string>();
           for (const c of conns) {
             const otherId = c.requester_id === user.id ? c.receiver_id : c.requester_id;
             if (c.status === "accepted") acceptedIds.add(otherId);
             else if (c.status === "pending" && c.requester_id === user.id) pendingIds.add(c.receiver_id);
+            else if (c.status === "pending" && c.receiver_id === user.id) incomingIds.add(c.requester_id);
           }
           const blockedSet = new Set<string>((blocksRes.data || []).map((b: any) => b.blocked_id as string));
           setConnected(acceptedIds);
           setPending(pendingIds);
+          setIncomingPending(incomingIds);
           setBlockedByMe(blockedSet);
           // Only cache unfiltered results
           if (!hasFilters) {
             try {
               localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({
                 ts: Date.now(), profiles: mapped,
-                connected: [...acceptedIds], pending: [...pendingIds], blocked: [...blockedSet],
+                connected: [...acceptedIds], pending: [...pendingIds],
+                incoming: [...incomingIds], blocked: [...blockedSet],
               }));
             } catch { /* quota */ }
           }
@@ -309,6 +315,7 @@ export default function Discover() {
   const handleConnect = async (id: string, name: string) => {
     const isConnected = connected.has(id);
     const isPending = pending.has(id);
+    const isIncoming = incomingPending.has(id);
 
     if (isConnected) {
       setConnected(prev => { const n = new Set(prev); n.delete(id); return n; });
@@ -330,6 +337,38 @@ export default function Discover() {
       } catch (err: any) {
         setPending(prev => new Set([...prev, id]));
         if (!isAbortError(err)) toast({ title: "Failed to cancel request", description: err.message, variant: "destructive" });
+      }
+      return;
+    }
+
+    // This person already sent the current user a request — auto-accept it
+    if (isIncoming) {
+      setIncomingPending(prev => { const n = new Set(prev); n.delete(id); return n; });
+      setConnected(prev => new Set([...prev, id]));
+      try {
+        await acceptRequest(id);
+        // Keep cache in sync
+        try {
+          const raw = localStorage.getItem(DISCOVER_CACHE_KEY);
+          if (raw) {
+            const cached = JSON.parse(raw);
+            const updatedIncoming = (cached.incoming ?? []).filter((i: string) => i !== id);
+            const updatedConnected = [...new Set([...(cached.connected ?? []), id])];
+            localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ ...cached, incoming: updatedIncoming, connected: updatedConnected }));
+          }
+        } catch { /* quota */ }
+        toast({ title: `Connected with ${name}! 🎉`, description: `${name}'s connection request has been accepted.` });
+        createNotification({
+          userId: id,
+          type: "match",
+          text: `${user.name} accepted your connection request`,
+          action: `profile:${user.id}`,
+          actorId: user.id,
+        });
+      } catch (err: any) {
+        setIncomingPending(prev => new Set([...prev, id]));
+        setConnected(prev => { const n = new Set(prev); n.delete(id); return n; });
+        if (!isAbortError(err)) toast({ title: "Failed to accept request", description: err.message, variant: "destructive" });
       }
       return;
     }
@@ -369,6 +408,7 @@ export default function Discover() {
       setRequestCount(prev => Math.max(0, prev - 1));
       setConnected(prev => new Set([...prev, requesterId]));
       setPending(prev => { const n = new Set(prev); n.delete(requesterId); return n; });
+      setIncomingPending(prev => { const n = new Set(prev); n.delete(requesterId); return n; });
       toast({ title: `Connected with ${name}! 🎉` });
       createNotification({
         userId: requesterId,
@@ -390,6 +430,7 @@ export default function Discover() {
       await declineRequest(requesterId);
       setRequests(prev => prev.filter(r => r.requesterId !== requesterId));
       setRequestCount(prev => Math.max(0, prev - 1));
+      setIncomingPending(prev => { const n = new Set(prev); n.delete(requesterId); return n; });
       toast({ title: `Request from ${name} declined` });
     } catch (err: any) {
       if (!isAbortError(err)) toast({ title: "Failed to decline", description: err.message, variant: "destructive" });

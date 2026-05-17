@@ -1,6 +1,8 @@
 # PROLIFIER — FULL SYSTEM ARCHITECTURE REVIEW
 > Production-grade technical breakdown. Staff-engineer level. Brutally honest.
-> Generated: May 2026 | Codebase: prolifier-v8
+> Generated: May 2026 | Last updated: May 17 2026 | Codebase: prolifier-v8
+> 
+> **v2 changes**: EC2 deployment (replacing Render), Sentry active (backend + frontend), Upstash Redis connected, admin dark/light mode toggle, H4+H5 priority fixes marked done, overall score revised to 6.0/10.
 
 ---
 
@@ -27,11 +29,11 @@
 | Charts | recharts 2.15.4 |
 | Rate Limiting | express-rate-limit 7.4.0 |
 | Security Headers | helmet |
-| Deployment (Backend) | Render.com (FREE TIER — see §10) |
+| Deployment (Backend) | AWS EC2 (t2.micro, free tier) — PM2 process manager — see §10 |
 | Deployment (Frontend) | Vercel |
 | CI/CD | GitHub Actions |
-| Monitoring | None |
-| Error Tracking | None |
+| Monitoring | Sentry (@sentry/node + @sentry/react v8) — active |
+| Error Tracking | Sentry — DSN configured, events flowing |
 
 ---
 
@@ -114,7 +116,7 @@ request() → on 401 → forceRefreshToken() + single retry
 apiGet/apiPost/apiPatch/apiPut/apiDelete → typed generics
 ```
 
-**Health ping**: Every 4 minutes (visibility-gated) — keeps Render free-tier backend alive.
+**Health ping**: Every 4 minutes (visibility-gated) — originally to keep Render free tier alive; retained for EC2 monitoring.
 
 ### Performance Optimizations
 
@@ -751,39 +753,52 @@ Runs on every dashboard load — not continuously monitored. No alerting mechani
 ```
 GitHub (source)
   → GitHub Actions (CI/CD)
-      → Render.com (backend, FREE TIER)
-      → Vercel (frontend)
+      → AWS EC2 t2.micro (backend)
+          PM2 process manager (auto-restart on crash, persists across reboots)
+          git pull + npm run build + pm2 restart on deploy
+      → Vercel (frontend, auto-deploy from GitHub)
 Supabase (database + auth + storage + realtime)
-Redis (optional — configured via REDIS_URL env var)
+Upstash Redis (free tier — REDIS_URL configured, fully active)
+Sentry (backend + frontend — DSN configured, error tracking live)
 ```
+
+### EC2 Deployment Details
+
+```
+Instance: t2.micro (1 vCPU, 1GB RAM) — AWS free tier
+OS: Amazon Linux / Ubuntu
+Process manager: PM2
+  - pm2 start dist/server.js --name prolifier
+  - pm2 startup (persists across EC2 reboots)
+  - pm2 save
+Environment: /root/prolifier-v8/backend/.env
+Deploy flow:
+  1. git fetch origin && git reset --hard origin/main
+  2. npm install && npm run build
+  3. pm2 restart prolifier --update-env
+Access: EC2 Instance Connect (browser SSH) or SSH key
+Port: 3001 (internal) — exposed on configured port/domain
+```
+
+**Advantages over Render free tier**:
+- Always-on — no cold starts (Render free sleeps after 15 min idle → 30s cold start)
+- 1GB RAM vs 512MB Render free
+- No monthly hour limit
+- Full control over environment
+
+**Disadvantages vs paid hosting**:
+- Manual deploy (no push-to-deploy)
+- No automatic scaling
+- No built-in health monitoring / alerts
+- Single instance — no redundancy
 
 ### render.yaml
 
-```yaml
-services:
-  - type: web
-    name: prolifier-backend
-    runtime: node
-    region: oregon
-    plan: free               # ← PROBLEM: sleeps after 15 min idle, ~30s cold start
-    rootDir: backend
-    buildCommand: npm install && npm run build
-    startCommand: node dist/server.js
-    healthCheckPath: /health
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      - key: REDIS_URL
-        sync: false
-```
+`render.yaml` exists in the repo but backend is NOT deployed to Render. It was kept in the repo from the original setup. Actual deployment is AWS EC2 (see above).
 
 ### Docker / Containerization
 
-No Dockerfile or docker-compose.yml found. Render builds Node.js directly from source. No containerization = no reproducible builds, no local prod testing.
+No Dockerfile or docker-compose.yml found. EC2 runs Node.js directly from built source. No containerization = no reproducible builds, no local prod testing.
 
 ### Horizontal Scaling Compatibility
 
@@ -796,7 +811,7 @@ No Dockerfile or docker-compose.yml found. Render builds Node.js directly from s
 | Rate limiting | ✅ Redis-backed | Falls back to in-memory (breaks multi-instance) |
 | Session state | ✅ Stateless (JWT) | No server-side session |
 
-**Conclusion**: Architecture supports horizontal scaling IF Redis is available. Without Redis, adding a second instance breaks presence, dedup, and rate limiting. Currently no Redis configured in render.yaml (optional env var).
+**Conclusion**: Architecture supports horizontal scaling IF Redis is available. Without Redis, adding a second instance breaks presence, dedup, and rate limiting. **Redis (Upstash) is now configured and active on EC2 — `[Redis] connected`, `[Redis] ready`, `[Socket.IO] Redis adapter enabled` confirmed in PM2 logs.**
 
 ### What Breaks with Multiple Instances (No Redis)
 
@@ -817,21 +832,28 @@ No startup validation of required env vars. If `SUPABASE_URL` is missing, server
 
 | Metric | Estimate | Bottleneck |
 |---|---|---|
-| Concurrent users (current free tier) | ~200-500 | Render memory limits, DB connection pool |
+| Concurrent users (EC2 t2.micro) | ~500-1,000 | 1GB RAM, single vCPU, DB connection pool |
 | Concurrent WebSocket connections | ~5k (single instance) | Node.js event loop |
-| Requests/second | ~20 (rate limited) | Express-rate-limit |
+| Requests/second | ~20 (rate limited at 300/15min per IP) | Express-rate-limit |
 | DB connections | 60 (pgBouncer default) | Supabase free tier |
 | Storage (media) | 500MB free | Supabase free tier |
 | Monthly active users | 50k (Supabase free tier limit) | Supabase quota |
 
-**Render free tier hard limits**:
-- 512MB RAM
-- Shared CPU
-- Sleeps after 15 min idle
-- No persistent disk
-- 750 hours/month (just enough for one service)
+**EC2 t2.micro limits**:
+- 1GB RAM (2× Render free tier)
+- 1 vCPU (burstable — good for moderate spikes)
+- Always-on — no cold starts
+- No persistent disk (code lives in filesystem — fine for Node.js)
+- No auto-scaling
 
-**At 1k concurrent users**: Backend will OOM crash or CPU-throttle. Supabase connection pool will exhaust. Immediate upgrade required.
+**Redis (Upstash free tier) — now active**:
+- 10k commands/day on free tier (sufficient for testing phase)
+- `[Socket.IO] Redis adapter enabled` — multi-instance ready
+- Message dedup, presence, and rate limiting now cross-instance safe
+
+**Upgraded estimate with Redis active**: Dedup and presence now reliable at single instance. If second EC2 instance is added, messaging and presence will work correctly.
+
+**At 1k concurrent users**: Backend may CPU-throttle on t2.micro (burstable credits deplete). Supabase connection pool may exhaust. EC2 upgrade or horizontal scaling required.
 
 ---
 
@@ -845,10 +867,10 @@ No startup validation of required env vars. If `SUPABASE_URL` is missing, server
 | **Scalability** | 4/10 | Architecture supports scaling but isn't deployed to scale. Free tier, no Docker, no Redis configured, no horizontal scaling in practice. |
 | **Moderation** | 5/10 | Functional system (reports, flags, audit log, admin actions) but hardcoded patterns, no ML, no image scanning, no appeal workflow. |
 | **Realtime Systems** | 7/10 | Socket.IO is well-implemented. Optimistic delivery, dedup, Redis adapter. Loses points for orphaned optimistic messages and no typing:stop timeout. |
-| **Deployment** | 3/10 | Free tier for production, no Docker, no staging environment, no rollback, no monitoring. |
+| **Deployment** | 5/10 | AWS EC2 t2.micro (always-on, no cold starts, better than Render free). No Docker, no staging, no auto-rollback. Sentry + Redis now active. |
 | **Maintainability** | 7/10 | TypeScript throughout, Zod validation, clear module separation, 67 tracked migrations. Large controller files (adminController.ts at 1025+ lines). |
 
-**Overall: 5.4/10 — Not production-ready at any meaningful scale.**
+**Overall: 6.0/10 — Improved from 5.4. Sentry, Redis, and EC2 deployment close several critical gaps. Still not production-ready at meaningful scale without queue system, Docker, and staging environment.**
 
 ---
 
@@ -862,10 +884,10 @@ No startup validation of required env vars. If `SUPABASE_URL` is missing, server
 - Add `backend/.env` to `.gitignore`
 - Audit git history: `git log --all -p -- backend/.env` to confirm no commit included them
 
-**C2. Move backend off free tier**
-- Render Standard ($12/month) or Fly.io or Railway
-- Free tier's 30s cold starts make the app unusable after any idle period
-- This single change is the highest ROI improvement for user experience
+**C2. Move backend off free tier** — Partially addressed ✅
+- Backend now on AWS EC2 t2.micro (always-on, no cold starts)
+- Next step: upgrade to t3.small or t3.medium when user growth begins (handles 2-5k concurrent)
+- Alternative: Fly.io or Railway for easier deploy automation vs manual EC2 git pull + build
 
 ### HIGH — Fix Within 2 Weeks
 
@@ -883,15 +905,18 @@ No startup validation of required env vars. If `SUPABASE_URL` is missing, server
 - `notifications(user_id, read, created_at)`
 - `profiles(last_active)`
 
-**H4. Add error tracking (Sentry)**
-- `npm install @sentry/node @sentry/react`
-- Catches silent failures in fire-and-forget operations
-- Essential before any real user traffic
+**H4. Add error tracking (Sentry)** ✅ DONE
+- `@sentry/node` + `@sentry/react` installed and active
+- Backend: `Sentry.init()` + `setupExpressErrorHandler()` + unhandledRejection/uncaughtException hooks
+- Frontend: `Sentry.init()` with `browserTracingIntegration()` + `replayIntegration()`
+- DSN configured in EC2 `.env` (backend) + Vercel env vars (frontend)
+- Events flowing to Sentry dashboard — verified
 
-**H5. Configure Redis in production**
-- Set `REDIS_URL` in Render environment
-- Enables correct multi-instance behavior (even for single instance — dedup reliability)
-- Required before any horizontal scaling
+**H5. Configure Redis in production** ✅ DONE
+- Upstash Redis (free tier) connected — `rediss://` URL in EC2 `.env`
+- `[Redis] connected`, `[Redis] ready`, `[Socket.IO] Redis adapter enabled` confirmed
+- `waitForRedis()` async pattern ensures adapter attaches only after connection is ready
+- `enableOfflineQueue: true` + `lazyConnect: false` for reliable startup
 
 **H6. Add startup environment validation**
 ```typescript
@@ -1060,12 +1085,15 @@ backend/src/
 ### Monitoring Stack
 
 ```
-Error tracking:    Sentry (frontend + backend)
-Performance:       Datadog APM or custom Prometheus + Grafana
-Uptime:            Better Uptime or Render built-in alerts
+Error tracking:    Sentry ✅ ACTIVE — @sentry/node (backend) + @sentry/react (frontend)
+                   - Backend: setupExpressErrorHandler + unhandledRejection/uncaughtException hooks
+                   - Frontend: browserTracingIntegration + replayIntegration
+                   - Events confirmed flowing to Sentry dashboard
+Performance:       Datadog APM or custom Prometheus + Grafana  (not yet implemented)
+Uptime:            Better Uptime or AWS CloudWatch  (not yet implemented)
 DB monitoring:     Supabase built-in dashboard + pg_stat_statements
-Log aggregation:   Pino → Datadog Log Management
-Alerting:          PagerDuty or Slack webhook on critical errors
+Log aggregation:   Pino → Datadog Log Management  (not yet implemented — currently console.log via PM2)
+Alerting:          PagerDuty or Slack webhook on critical errors  (not yet implemented)
 ```
 
 ### Deployment Strategy (Target)
@@ -1105,13 +1133,18 @@ Scaling:
 
 ### Biggest Weaknesses
 
-1. **Secrets exposed in .env** — Service role key and JWT secret in plaintext. Complete DB access available to anyone who reads the file or git history.
-2. **Free-tier production** — 30s cold starts are user-hostile. No serious social platform ships on free tier.
-3. **No queue system** — Fire-and-forget notifications, moderation flags, emails. Silent failures with no retry.
-4. **Hardcoded moderation** — New slurs/threats require code deploy + PR review. No emergency response.
-5. **No monitoring or alerting** — Silent production errors invisible until users complain.
-6. **Cross-tab token refresh race** — Two open tabs can invalidate each other's sessions randomly.
-7. **No Docker / staging environment** — No reproducible builds, no safe place to test before production.
+1. **Secrets exposed in .env** — Service role key and JWT secret in plaintext. Complete DB access available to anyone who reads the file or git history. Must rotate.
+2. **No queue system** — Fire-and-forget notifications, moderation flags, emails. Silent failures with no retry.
+3. **Hardcoded moderation** — New slurs/threats require code deploy + PR review. No emergency response.
+4. **Cross-tab token refresh race** — Two open tabs can invalidate each other's sessions randomly.
+5. **No Docker / staging environment** — No reproducible builds, no safe place to test before production.
+6. **EC2 single instance, no redundancy** — If EC2 goes down, site goes down. No auto-restart at infra level (PM2 handles process crashes only).
+
+**Fixed this session** ✅:
+- ~~No monitoring or alerting~~ → Sentry active (backend + frontend)
+- ~~No Redis~~ → Upstash Redis connected, Socket.IO adapter enabled
+- ~~Free-tier Render (30s cold starts)~~ → AWS EC2 t2.micro (always-on)
+- ~~No dark/light mode in admin panel~~ → Toggle added to AdminLayout sidebar
 
 ### Most Dangerous Scaling Risks
 
@@ -1131,23 +1164,29 @@ Scaling:
 
 ### Estimated Production Readiness
 
-**Current state**: Suitable for ~500 concurrent users maximum (free tier ceiling).
-**After P0+P1 fixes**: Suitable for ~5k–10k concurrent users (single standard instance + Redis).
+**Current state (post-session)**: Suitable for ~500–1,000 concurrent users (EC2 t2.micro + Redis active + Sentry monitoring).
+**After remaining P1 fixes**: Suitable for ~5k–10k concurrent users (larger EC2 instance + missing DB indexes + token race fix).
 **After full target architecture**: Suitable for 100k+ concurrent users.
 
 **Engineering hours to each milestone**:
-- P0 fixes (secrets + tier upgrade): 2 hours
-- P1 fixes (token race, indexes, Sentry, Redis): 1 week
-- P2 fixes (queue, monitoring, Docker, staging): 2–3 weeks
+- ~~P0 fixes (secrets + tier upgrade): 2 hours~~ → Partial: EC2 deployed, Redis active. Secrets still need rotation.
+- ~~P1 fixes (token race, indexes, Sentry, Redis): 1 week~~ → Sentry ✅ Redis ✅. Token race + indexes still pending.
+- P2 fixes (queue, Docker, staging): 2–3 weeks
 - Full target architecture: 2–3 months
 
 ### Best Next Engineering Steps
 
-1. **Today**: Rotate `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_JWT_SECRET`. Add `.env` to `.gitignore`.
-2. **This week**: Upgrade Render to standard tier. Add `REDIS_URL` env var. Add Sentry.
-3. **Next week**: Fix cross-tab token refresh. Add missing DB indexes. Move moderation patterns to DB.
+1. **Immediate**: Rotate `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_JWT_SECRET` — these were exposed in chat. Add `backend/.env` to `.gitignore`.
+2. **This week**: Fix cross-tab token refresh race (`BroadcastChannel` lock). Add missing DB indexes (group_messages, notifications, profiles.last_active).
+3. **Next week**: Move moderation keyword patterns to `site_settings` DB table (admin-configurable without redeploy).
 4. **This month**: Add BullMQ queue for notifications + moderation. Add Docker. Add staging environment. Separate moderator/admin permissions.
 5. **Next quarter**: CDN for media. Image processing worker service. Analytics aggregation pipeline. WebAuthn.
+
+**Already completed this session** ✅:
+- Sentry error tracking (backend + frontend) — active
+- Upstash Redis — connected, Socket.IO adapter enabled
+- AWS EC2 deployment — always-on, no cold starts
+- Admin panel dark/light mode toggle
 
 ---
 
