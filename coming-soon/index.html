@@ -678,17 +678,25 @@
     btn.disabled = true;
     btn.textContent = "Joining...";
 
-    try {
-      const res = await fetch("https://api.prolifier.com/api/waitlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email }),
-      });
-      const data = await res.json();
-      if (!data.success) { showError("Something went wrong. Please try again."); btn.disabled = false; btn.textContent = "Join the waitlist — be first to know 🔔"; return; }
-    } catch {
-      showError("Network error. Please try again."); btn.disabled = false; btn.textContent = "Join the waitlist — be first to know 🔔"; return;
-    }
+    // Submit to Brevo via hidden iframe to avoid CORS issues
+    const iframe = document.createElement("iframe");
+    iframe.name = "brevo-hidden";
+    iframe.style.display = "none";
+    document.body.appendChild(iframe);
+
+    const brevoForm = document.createElement("form");
+    brevoForm.method = "POST";
+    brevoForm.action = "https://40f5e1c2.sibforms.com/serve/MUIFAKFLs9_BeZXeV_BeanMCpaUZ2XHZr293zNfUQhFSamxJnuN14xPB9EG2GTp6DxzMXYHwRO9DBx2y6XG28VFBbShupdehDwgMHGVRAESd7qHtaGepK2uHz84ouKZ6I8d9ZubVJqVcSG1kweVPvDp7qKfiUa1ObYLd2s6J-mHUbiJcFQaPUj04Jgph1RW-vTohRQJTFsAdlNrp1A==";
+    brevoForm.target = "brevo-hidden";
+
+    [["FIRSTNAME", name], ["EMAIL", email], ["email_address_check", ""], ["locale", "en"]].forEach(([k, v]) => {
+      const input = document.createElement("input");
+      input.type = "hidden"; input.name = k; input.value = v;
+      brevoForm.appendChild(input);
+    });
+
+    document.body.appendChild(brevoForm);
+    brevoForm.submit();
 
     document.getElementById("heroFormContent").style.display = "none";
     document.getElementById("heroSuccess").className = "success-box show";
