@@ -4,513 +4,713 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Prolifier — Coming Soon</title>
-  <meta name="description" content="Something big is coming. Join the waitlist and be the first to know." />
+  <meta name="description" content="Connect with founders, builders, and creators. Find collaborators, share your journey, and grow with a community of makers." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
-      --primary: #7c3aed;
-      --primary-light: #a78bfa;
-      --accent: #06b6d4;
-      --bg: #050510;
+      --green: #2d6a4f;
+      --green-light: #40916c;
+      --green-pale: #d8f3dc;
+      --teal: #0ea5e9;
+      --bg: #faf8f4;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
     }
 
-    html, body {
-      height: 100%;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    html { scroll-behavior: smooth; }
+    body {
       background: var(--bg);
-      color: #fff;
+      color: var(--text);
+      font-family: "Poppins", sans-serif;
       overflow-x: hidden;
     }
 
-    /* ── Animated gradient background ── */
-    .bg {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      background: radial-gradient(ellipse at 20% 50%, rgba(124,58,237,0.25) 0%, transparent 60%),
-                  radial-gradient(ellipse at 80% 20%, rgba(6,182,212,0.2) 0%, transparent 55%),
-                  radial-gradient(ellipse at 60% 80%, rgba(124,58,237,0.15) 0%, transparent 50%),
-                  #050510;
-      animation: bgShift 12s ease-in-out infinite alternate;
+    /* ── Navbar ── */
+    nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 1rem 2.5rem;
+      background: rgba(250,248,244,0.88);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid rgba(229,231,235,0.6);
     }
-    @keyframes bgShift {
-      0%   { background-position: 0% 50%; }
-      100% { background-position: 100% 50%; }
+    .nav-logo { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; }
+    .nav-logo img { height: 34px; width: auto; }
+    .nav-logo-text { font-size: 1.15rem; font-weight: 800; color: var(--green); letter-spacing: -0.02em; }
+    .nav-btn {
+      padding: 0.55rem 1.4rem; background: var(--green); color: #fff;
+      border: none; border-radius: 999px; font-size: 0.85rem; font-weight: 700;
+      cursor: pointer; transition: all 0.2s; text-decoration: none; font-family: "Poppins", sans-serif;
+      box-shadow: 0 4px 14px rgba(45,106,79,0.3);
     }
+    .nav-btn:hover { background: var(--green-light); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(45,106,79,0.4); }
 
-    /* ── Canvas particles ── */
-    canvas { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
-
-    /* ── Grid lines ── */
-    .grid {
-      position: fixed;
-      inset: 0;
-      z-index: 1;
-      background-image:
-        linear-gradient(rgba(124,58,237,0.06) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(124,58,237,0.06) 1px, transparent 1px);
-      background-size: 60px 60px;
-      mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
-    }
-
-    /* ── Main layout ── */
-    .page {
-      position: relative;
-      z-index: 10;
+    /* ── Hero ── */
+    .hero {
       min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 2rem 1.5rem;
+      display: flex; align-items: center; justify-content: center;
+      padding: 8rem 1.5rem 5rem;
+      position: relative; overflow: hidden;
+      background: linear-gradient(160deg, #f0faf5 0%, #faf8f4 60%, #f0f4ff 100%);
     }
+    .hero-inner {
+      max-width: 1100px; width: 100%; margin: 0 auto;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 5rem; align-items: center;
+    }
+    @media (max-width: 860px) { .hero-inner { grid-template-columns: 1fr; gap: 3rem; } }
 
-    /* ── Logo ── */
-    .logo {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      margin-bottom: 3rem;
-      animation: fadeDown 0.8s ease both;
-    }
-    .logo-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.4rem;
-      font-weight: 900;
-      color: #fff;
-      box-shadow: 0 0 24px rgba(124,58,237,0.5);
-    }
-    .logo-text {
-      font-size: 1.5rem;
-      font-weight: 800;
-      background: linear-gradient(90deg, #fff, var(--primary-light));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      letter-spacing: -0.02em;
-    }
-
-    /* ── Badge ── */
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      background: rgba(124,58,237,0.15);
-      border: 1px solid rgba(124,58,237,0.3);
-      border-radius: 999px;
-      padding: 0.3rem 0.9rem;
-      font-size: 0.75rem;
-      font-weight: 600;
-      color: var(--primary-light);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      background: var(--green-pale); border: 1px solid #b7e4c7;
+      border-radius: 999px; padding: 0.35rem 1rem;
+      font-size: 0.7rem; font-weight: 700; color: var(--green);
+      letter-spacing: 0.08em; text-transform: uppercase;
       margin-bottom: 1.5rem;
-      animation: fadeDown 0.8s 0.1s ease both;
     }
-    .badge-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--primary-light);
-      animation: pulse 1.5s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.5; transform: scale(0.7); }
-    }
+    .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: blink 1.4s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
 
-    /* ── Headline ── */
-    .headline {
-      font-size: clamp(2.8rem, 8vw, 5.5rem);
-      font-weight: 900;
-      line-height: 1.05;
-      letter-spacing: -0.04em;
-      text-align: center;
+    .hero h1 {
+      font-size: clamp(2.6rem, 5.5vw, 4.2rem);
+      font-weight: 900; line-height: 1.08; letter-spacing: -0.04em;
       margin-bottom: 1.25rem;
-      animation: fadeDown 0.8s 0.2s ease both;
     }
-    .headline .line1 { display: block; color: #fff; }
-    .headline .line2 {
-      display: block;
-      background: linear-gradient(90deg, var(--primary-light), var(--accent), var(--primary-light));
-      background-size: 200% auto;
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      animation: shimmer 3s linear infinite;
-    }
-    @keyframes shimmer {
-      0% { background-position: 0% center; }
-      100% { background-position: 200% center; }
+    .hero h1 .green { color: var(--green); }
+    .hero h1 .teal {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
     }
 
-    /* ── Subtext ── */
-    .sub {
-      font-size: clamp(1rem, 2.5vw, 1.2rem);
-      color: rgba(255,255,255,0.5);
-      text-align: center;
-      max-width: 480px;
-      line-height: 1.6;
-      margin-bottom: 3rem;
-      animation: fadeDown 0.8s 0.3s ease both;
+    .hero-sub {
+      font-size: 1rem; color: var(--muted); line-height: 1.75;
+      margin-bottom: 2rem; font-weight: 400;
     }
 
-    /* ── Form card ── */
-    .card {
-      width: 100%;
-      max-width: 460px;
-      background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 24px;
-      padding: 2rem;
-      backdrop-filter: blur(20px);
-      box-shadow: 0 0 60px rgba(124,58,237,0.15), inset 0 1px 0 rgba(255,255,255,0.08);
-      animation: fadeUp 0.8s 0.4s ease both;
+    /* ── Waitlist form ── */
+    .form-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 20px; padding: 1.75rem;
+      box-shadow: 0 8px 40px rgba(45,106,79,0.1), 0 2px 8px rgba(0,0,0,0.04);
     }
-
-    .form-group {
-      margin-bottom: 1rem;
-    }
-    .form-group label {
-      display: block;
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: rgba(255,255,255,0.5);
-      margin-bottom: 0.4rem;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-    }
+    .form-card h3 { font-size: 0.95rem; font-weight: 700; margin-bottom: 1.1rem; }
+    .form-group { margin-bottom: 0.85rem; }
     .form-group input {
-      width: 100%;
-      padding: 0.85rem 1rem;
-      background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 12px;
-      color: #fff;
-      font-size: 0.95rem;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+      width: 100%; padding: 0.8rem 1rem;
+      background: var(--bg); border: 1.5px solid var(--border);
+      border-radius: 12px; color: var(--text); font-size: 0.9rem;
+      outline: none; transition: all 0.2s; font-family: "Poppins", sans-serif;
     }
-    .form-group input::placeholder { color: rgba(255,255,255,0.25); }
-    .form-group input:focus {
-      border-color: rgba(124,58,237,0.6);
-      background: rgba(124,58,237,0.08);
-      box-shadow: 0 0 0 3px rgba(124,58,237,0.15);
+    .form-group input::placeholder { color: #aab2bd; }
+    .form-group input:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(45,106,79,0.1); background: #fff; }
+    .submit-btn {
+      width: 100%; padding: 0.9rem;
+      background: linear-gradient(135deg, var(--green), var(--green-light));
+      color: #fff; border: none; border-radius: 12px;
+      font-size: 0.95rem; font-weight: 700; cursor: pointer;
+      transition: all 0.2s; font-family: "Poppins", sans-serif;
+      box-shadow: 0 4px 18px rgba(45,106,79,0.35);
+      position: relative; overflow: hidden;
     }
+    .submit-btn::after {
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(135deg, rgba(255,255,255,0.12), transparent);
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .submit-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 28px rgba(45,106,79,0.45); }
+    .submit-btn:hover::after { opacity: 1; }
+    .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
 
-    /* ── Button ── */
-    .btn {
-      width: 100%;
-      margin-top: 0.5rem;
-      padding: 0.95rem;
-      border: none;
-      border-radius: 12px;
-      background: linear-gradient(135deg, var(--primary), #5b21b6);
-      color: #fff;
-      font-size: 1rem;
-      font-weight: 700;
-      cursor: pointer;
+    .success-box { display: none; flex-direction: column; align-items: center; text-align: center; gap: 0.6rem; padding: 0.5rem 0; }
+    .success-box.show { display: flex; animation: fadeUp 0.4s ease both; }
+    .success-icon { font-size: 2.5rem; animation: popIn 0.5s cubic-bezier(0.175,0.885,0.32,1.275) both; }
+    .success-box h3 { font-size: 1.1rem; font-weight: 800; color: var(--green); }
+    .success-box p { font-size: 0.82rem; color: var(--muted); }
+    .error-msg { display:none; font-size:0.78rem; color:#dc2626; margin-top:0.5rem; text-align:center; }
+    .error-msg.show { display:block; }
+
+    /* ── 3D Hero Visual ── */
+    .hero-visual {
+      perspective: 1000px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .hero-3d-wrap {
+      transform-style: preserve-3d;
+      transition: transform 0.1s ease;
       position: relative;
-      overflow: hidden;
-      transition: transform 0.15s, box-shadow 0.15s;
-      box-shadow: 0 4px 24px rgba(124,58,237,0.4);
-      letter-spacing: 0.01em;
     }
-    .btn::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(135deg, rgba(255,255,255,0.15), transparent);
-      opacity: 0;
-      transition: opacity 0.2s;
+    .hero-main-card {
+      background: var(--card); border-radius: 20px; overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 30px 80px rgba(0,0,0,0.12), 0 8px 24px rgba(0,0,0,0.06);
+      width: 320px;
+      transform: translateZ(0px);
+      transition: box-shadow 0.3s;
     }
-    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 32px rgba(124,58,237,0.5); }
-    .btn:hover::before { opacity: 1; }
-    .btn:active { transform: translateY(0); }
-    .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+    .hero-float-card {
+      position: absolute; background: var(--card);
+      border-radius: 14px; padding: 0.75rem 1rem;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.12); border: 1px solid var(--border);
+      display: flex; align-items: center; gap: 0.6rem;
+      white-space: nowrap;
+      transform: translateZ(40px);
+    }
+    .hfc-top { top: -20px; right: -30px; animation: floatA 4s ease-in-out infinite alternate; }
+    .hfc-bot { bottom: -20px; left: -30px; animation: floatB 5s 1s ease-in-out infinite alternate; }
+    @keyframes floatA { from{transform:translateZ(40px) translateY(0)} to{transform:translateZ(40px) translateY(-10px)} }
+    @keyframes floatB { from{transform:translateZ(40px) translateY(0)} to{transform:translateZ(40px) translateY(8px)} }
+    .hfc-icon { font-size: 1.2rem; }
+    .hfc-text { font-size: 0.72rem; font-weight: 700; color: var(--text); }
+    .hfc-sub  { font-size: 0.62rem; color: var(--muted); }
 
-    /* ── Ripple ── */
-    .ripple {
-      position: absolute;
-      border-radius: 50%;
-      background: rgba(255,255,255,0.3);
-      transform: scale(0);
-      animation: rippleAnim 0.6s linear;
-      pointer-events: none;
+    /* Feed inside hero card */
+    .hc-header { padding: 0.9rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.82rem; font-weight: 700; }
+    .hc-post { padding: 0.9rem 1rem; border-bottom: 1px solid var(--border); }
+    .hc-user { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+    .hc-avatar { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.65rem; font-weight: 700; color: #fff; flex-shrink: 0; }
+    .hc-name { font-size: 0.72rem; font-weight: 700; }
+    .hc-time { font-size: 0.62rem; color: var(--muted); }
+    .hc-text { font-size: 0.72rem; line-height: 1.5; color: var(--text); margin-bottom: 0.5rem; }
+    .hc-img { width: 100%; height: 80px; border-radius: 8px; background: linear-gradient(135deg, #d8f3dc, #b7e4c7); }
+    .hc-actions { display: flex; gap: 0.75rem; margin-top: 0.4rem; }
+    .hc-action { font-size: 0.65rem; color: var(--muted); }
+
+    /* ── Scroll reveal ── */
+    .reveal { opacity: 0; transform: translateY(50px); transition: opacity 0.8s ease, transform 0.8s ease; }
+    .reveal.visible { opacity: 1; transform: translateY(0); }
+    .reveal-left { opacity: 0; transform: translateX(-50px); transition: opacity 0.8s ease, transform 0.8s ease; }
+    .reveal-left.visible { opacity: 1; transform: translateX(0); }
+    .reveal-right { opacity: 0; transform: translateX(50px); transition: opacity 0.8s ease, transform 0.8s ease; }
+    .reveal-right.visible { opacity: 1; transform: translateX(0); }
+
+    /* ── Section base ── */
+    section { padding: 6rem 1.5rem; }
+    .section-inner { max-width: 1100px; margin: 0 auto; }
+    .section-label {
+      display: inline-block; font-size: 0.7rem; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--green); margin-bottom: 0.6rem;
+      background: var(--green-pale); padding: 0.25rem 0.75rem; border-radius: 999px;
     }
-    @keyframes rippleAnim {
-      to { transform: scale(4); opacity: 0; }
+    .section-title { font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1.12; margin-bottom: 1rem; }
+    .section-sub { font-size: 0.98rem; color: var(--muted); line-height: 1.75; max-width: 460px; font-weight: 400; }
+
+    /* ── Feature rows ── */
+    .feature-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5rem; align-items: center; }
+    .feature-row.reverse { direction: rtl; }
+    .feature-row.reverse > * { direction: ltr; }
+    @media (max-width: 768px) { .feature-row { grid-template-columns: 1fr; gap: 2.5rem; direction: ltr; } .feature-row.reverse { direction: ltr; } }
+
+    .feature-pills { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.5rem; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 0.3rem;
+      padding: 0.3rem 0.85rem; border-radius: 999px;
+      font-size: 0.76rem; font-weight: 600;
+      background: var(--green-pale); color: var(--green); border: 1px solid #b7e4c7;
     }
 
-    /* ── Success state ── */
-    .success {
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 0.75rem;
-      padding: 1rem 0;
+    /* ── 3D mockup cards ── */
+    .mockup-3d-wrap {
+      perspective: 800px;
     }
-    .success.show { display: flex; animation: fadeUp 0.5s ease both; }
-    .success-icon {
-      width: 64px;
-      height: 64px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--primary), var(--accent));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.8rem;
-      box-shadow: 0 0 32px rgba(124,58,237,0.5);
-      animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) both;
+    .mockup-3d {
+      border-radius: 20px; overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.12), 0 8px 24px rgba(0,0,0,0.06);
+      border: 1px solid var(--border); background: var(--card);
+      transform: rotateY(-6deg) rotateX(3deg);
+      transition: transform 0.4s ease, box-shadow 0.4s ease;
     }
-    @keyframes popIn {
-      0% { transform: scale(0); }
-      100% { transform: scale(1); }
-    }
-    .success h3 { font-size: 1.3rem; font-weight: 800; }
-    .success p { font-size: 0.9rem; color: rgba(255,255,255,0.5); }
+    .mockup-3d:hover { transform: rotateY(0deg) rotateX(0deg); box-shadow: 0 32px 100px rgba(0,0,0,0.15); }
+    .mockup-3d.right { transform: rotateY(6deg) rotateX(3deg); }
+    .mockup-3d.right:hover { transform: rotateY(0deg) rotateX(0deg); }
 
-    /* ── Error ── */
-    .error-msg {
-      display: none;
-      font-size: 0.8rem;
-      color: #f87171;
-      margin-top: 0.75rem;
-      text-align: center;
-    }
-    .error-msg.show { display: block; }
+    /* Feed mockup */
+    .feed-header { padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--border); font-size: 0.85rem; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+    .feed-card { padding: 1rem 1.1rem; border-bottom: 1px solid var(--border); }
+    .feed-user { display: flex; align-items: center; gap: 0.55rem; margin-bottom: 0.55rem; }
+    .feed-avatar { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; color: #fff; flex-shrink: 0; }
+    .feed-name { font-size: 0.78rem; font-weight: 700; }
+    .feed-time { font-size: 0.67rem; color: var(--muted); }
+    .feed-text { font-size: 0.78rem; color: var(--text); line-height: 1.55; margin-bottom: 0.55rem; }
+    .feed-img-bg { width: 100%; height: 90px; border-radius: 10px; background: linear-gradient(135deg, #d8f3dc, #b7e4c7); }
+    .feed-actions { display: flex; gap: 1rem; margin-top: 0.45rem; }
+    .feed-action { font-size: 0.7rem; color: var(--muted); }
 
-    /* ── Count ── */
-    .count {
-      margin-top: 1.5rem;
-      font-size: 0.8rem;
-      color: rgba(255,255,255,0.3);
-      text-align: center;
-      animation: fadeDown 0.8s 0.5s ease both;
-    }
-    .count span { color: var(--primary-light); font-weight: 700; }
+    /* Discover mockup */
+    .dis-header { padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--border); font-size: 0.85rem; font-weight: 700; }
+    .dis-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; padding: 1rem 1.1rem; }
+    .dis-card { background: var(--bg); border-radius: 14px; padding: 0.9rem 0.75rem; border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.3rem; transition: transform 0.2s; }
+    .dis-card:hover { transform: translateY(-3px); }
+    .dis-avatar { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; font-weight: 700; color: #fff; }
+    .dis-name { font-size: 0.73rem; font-weight: 700; }
+    .dis-role { font-size: 0.63rem; color: var(--muted); }
+    .dis-btn { margin-top: 0.3rem; padding: 0.28rem 0.75rem; background: var(--green); color: #fff; border-radius: 999px; font-size: 0.63rem; font-weight: 700; border: none; cursor: pointer; font-family: "Poppins", sans-serif; }
 
-    /* ── Social ── */
-    .socials {
-      display: flex;
-      gap: 1rem;
-      margin-top: 3rem;
-      animation: fadeDown 0.8s 0.6s ease both;
-    }
-    .social-link {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      border: 1px solid rgba(255,255,255,0.1);
-      background: rgba(255,255,255,0.04);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: rgba(255,255,255,0.4);
-      text-decoration: none;
-      transition: border-color 0.2s, color 0.2s, transform 0.2s;
-      font-size: 1rem;
-    }
-    .social-link:hover { border-color: var(--primary); color: var(--primary-light); transform: translateY(-2px); }
+    /* Match/Co-founder mockup */
+    .match-wrap { padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.7rem; }
+    .match-card { background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 0.85rem 1rem; display: flex; gap: 0.75rem; align-items: center; transition: transform 0.2s, box-shadow 0.2s; }
+    .match-card:hover { transform: translateX(4px); box-shadow: 0 4px 16px rgba(45,106,79,0.1); }
+    .match-avatar { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 700; color: #fff; flex-shrink: 0; }
+    .match-info { flex: 1; }
+    .match-name { font-size: 0.78rem; font-weight: 700; }
+    .match-role { font-size: 0.67rem; color: var(--muted); margin-top: 0.1rem; }
+    .match-skills { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+    .match-skill { font-size: 0.6rem; font-weight: 600; padding: 0.15rem 0.5rem; border-radius: 999px; background: var(--green-pale); color: var(--green); }
+    .match-action { font-size: 0.7rem; font-weight: 700; color: var(--green); cursor: pointer; }
+
+    /* Messages mockup */
+    .msg-header { padding: 0.9rem 1.1rem; border-bottom: 1px solid var(--border); font-size: 0.85rem; font-weight: 700; }
+    .msg-list { padding: 0.9rem 1.1rem; display: flex; flex-direction: column; gap: 0.65rem; }
+    .msg-wrap { display: flex; gap: 0.45rem; align-items: flex-end; }
+    .msg-wrap.me { flex-direction: row-reverse; }
+    .msg-av { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.55rem; font-weight: 700; color: #fff; flex-shrink: 0; }
+    .msg-bub { max-width: 75%; padding: 0.5rem 0.8rem; border-radius: 14px; font-size: 0.73rem; line-height: 1.45; }
+    .msg-bub.them { background: var(--bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    .msg-bub.me { background: var(--green); color: #fff; border-bottom-right-radius: 4px; }
+    .msg-input-row { padding: 0.7rem 1.1rem; border-top: 1px solid var(--border); display: flex; gap: 0.5rem; align-items: center; }
+    .msg-inp { flex: 1; padding: 0.45rem 0.8rem; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; font-size: 0.72rem; color: var(--muted); font-family: "Poppins", sans-serif; outline: none; }
+    .msg-send-btn { width: 28px; height: 28px; border-radius: 50%; background: var(--green); border: none; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+
+    /* ── Stats ── */
+    .stats { background: linear-gradient(135deg, var(--green), var(--green-light)); padding: 4rem 1.5rem; }
+    .stats-inner { max-width: 900px; margin: 0 auto; display: grid; grid-template-columns: repeat(3,1fr); gap: 2rem; text-align: center; }
+    .stat-num { font-size: 2.8rem; font-weight: 900; color: #fff; letter-spacing: -0.04em; }
+    .stat-label { font-size: 0.82rem; color: rgba(255,255,255,0.75); margin-top: 0.25rem; font-weight: 500; }
+    @media (max-width: 600px) { .stats-inner { grid-template-columns: 1fr; } }
 
     /* ── Footer ── */
-    .footer {
-      margin-top: 2rem;
-      font-size: 0.75rem;
-      color: rgba(255,255,255,0.2);
-      animation: fadeDown 0.8s 0.7s ease both;
+    footer { background: #111827; color: rgba(255,255,255,0.35); padding: 2rem 1.5rem; text-align: center; font-size: 0.78rem; }
+    footer span { color: var(--green-pale); font-weight: 600; }
+
+    /* ── Background orbs ── */
+    .orb {
+      position: absolute; border-radius: 50%; pointer-events: none; filter: blur(80px); z-index: 0;
+    }
+    .orb1 { width: 500px; height: 500px; background: rgba(45,106,79,0.12); top: -150px; right: -100px; animation: orbFloat 12s ease-in-out infinite alternate; }
+    .orb2 { width: 350px; height: 350px; background: rgba(14,165,233,0.1); bottom: 0; left: -100px; animation: orbFloat 10s 2s ease-in-out infinite alternate; }
+    .orb3 { width: 250px; height: 250px; background: rgba(99,102,241,0.08); top: 40%; right: 10%; animation: orbFloat 14s 4s ease-in-out infinite alternate; }
+    @keyframes orbFloat { from{transform:translate(0,0) scale(1)} to{transform:translate(25px,20px) scale(1.08)} }
+
+    /* ── Grid bg ── */
+    .hero-grid {
+      position: absolute; inset: 0; z-index: 0;
+      background-image: linear-gradient(rgba(45,106,79,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(45,106,79,0.04) 1px, transparent 1px);
+      background-size: 50px 50px;
+      mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 20%, transparent 100%);
     }
 
     /* ── Animations ── */
-    @keyframes fadeDown {
-      from { opacity: 0; transform: translateY(-16px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(16px); }
-      to   { opacity: 1; transform: translateY(0); }
+    @keyframes fadeUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+    @keyframes popIn { 0%{transform:scale(0)} 100%{transform:scale(1)} }
+
+    /* ── Mobile ── */
+    @media (max-width: 640px) {
+      nav { padding: 0.75rem 1.25rem; }
+      .nav-btn { padding: 0.45rem 1rem; font-size: 0.78rem; }
+      .hero { padding: 6rem 1rem 3rem; min-height: auto; }
+      .hero h1 { font-size: 2.2rem; }
+      .hero-sub { font-size: 0.9rem; }
+      .hero-badge { font-size: 0.65rem; }
+      .form-card { padding: 1.25rem; border-radius: 16px; }
+      .form-card h3 { font-size: 0.85rem; }
+      .hero-visual { display: none; }
+      section { padding: 4rem 1rem; }
+      .section-title { font-size: 1.7rem; }
+      .section-sub { font-size: 0.88rem; }
+      .feature-pills { gap: 0.4rem; }
+      .pill { font-size: 0.7rem; }
+      .mockup-3d { transform: none !important; }
+      footer { padding: 1.5rem 1rem; font-size: 0.72rem; }
     }
 
-    /* ── Floating orbs ── */
-    .orb {
-      position: fixed;
-      border-radius: 50%;
-      filter: blur(80px);
-      opacity: 0.15;
-      z-index: 0;
-      animation: float 8s ease-in-out infinite alternate;
-    }
-    .orb1 { width: 400px; height: 400px; background: var(--primary); top: -100px; left: -100px; animation-delay: 0s; }
-    .orb2 { width: 300px; height: 300px; background: var(--accent); bottom: -80px; right: -80px; animation-delay: 2s; }
-    .orb3 { width: 200px; height: 200px; background: var(--primary); bottom: 30%; left: 20%; animation-delay: 4s; }
-    @keyframes float {
-      from { transform: translate(0, 0) scale(1); }
-      to   { transform: translate(30px, 20px) scale(1.1); }
-    }
   </style>
 </head>
 <body>
 
-<div class="bg"></div>
-<div class="orb orb1"></div>
-<div class="orb orb2"></div>
-<div class="orb orb3"></div>
-<div class="grid"></div>
-<canvas id="particles"></canvas>
+<!-- Navbar -->
+<nav>
+  <a href="#" class="nav-logo">
+    <img src="./Prolifier-Logo.png" alt="Prolifier" onerror="this.style.display='none';this.nextElementSibling.style.display='block'" />
+    <span class="nav-logo-text" style="display:none">Prolifier</span>
+  </a>
+  <a href="#waitlist" class="nav-btn">Join Waitlist</a>
+</nav>
 
-<div class="page">
+<!-- Hero -->
+<section class="hero" id="top">
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+  <div class="orb orb3"></div>
+  <div class="hero-grid"></div>
 
-  <div class="logo">
-    <div class="logo-icon">P</div>
-    <span class="logo-text">Prolifier</span>
-  </div>
-
-  <div class="badge">
-    <span class="badge-dot"></span>
-    Launching Soon
-  </div>
-
-  <h1 class="headline">
-    <span class="line1">Find Your People.</span>
-    <span class="line2">Build Together.</span>
-  </h1>
-
-  <p class="sub">
-    A community for founders, builders, and creators.<br />
-    Connect, collaborate, and grow — together.
-  </p>
-
-  <div class="card">
-    <div id="formContent">
-      <div class="form-group">
-        <label for="name">Your Name</label>
-        <input type="text" id="name" placeholder="John Doe" autocomplete="name" />
+  <div class="hero-inner" style="position:relative;z-index:1;">
+    <!-- Left: text + form -->
+    <div>
+      <div class="hero-badge">
+        <span class="badge-dot"></span>
+        Coming Soon — Be First
       </div>
-      <div class="form-group">
-        <label for="email">Email Address</label>
-        <input type="email" id="email" placeholder="you@example.com" autocomplete="email" />
+      <h1>
+        Find Your <span class="green">People.</span><br />
+        Build <span class="green">Together.</span>
+      </h1>
+      <p class="hero-sub">
+        A community built for founders, builders, and creators.<br />
+        Connect, collaborate, and grow — together.
+      </p>
+      <div class="form-card" id="waitlist">
+        <h3>Join the waitlist — be first to know 🔔</h3>
+        <div id="heroFormContent">
+          <div class="form-group">
+            <input type="text" id="heroName" placeholder="Your full name" autocomplete="name" />
+          </div>
+          <div class="form-group">
+            <input type="email" id="heroEmail" placeholder="your@email.com" autocomplete="email" />
+          </div>
+          <button class="submit-btn" id="heroBtn" onclick="handleSubmit(event)">
+            Notify Me on Launch 🎉
+          </button>
+          <div class="error-msg" id="heroError"></div>
+        </div>
+        <div class="success-box" id="heroSuccess">
+          <div class="success-icon">🎉</div>
+          <h3>You're on the list!</h3>
+          <p>We'll notify you the moment Prolifier goes live.</p>
+        </div>
       </div>
-      <button class="btn" id="submitBtn" onclick="handleSubmit(event)">
-        Notify Me on Launch 🚀
-      </button>
-      <div class="error-msg" id="errorMsg"></div>
     </div>
 
-    <div class="success" id="successState">
-      <div class="success-icon">🎉</div>
-      <h3>You're on the list!</h3>
-      <p>We'll notify you the moment Prolifier goes live.</p>
+    <!-- Right: 3D visual -->
+    <div class="hero-visual" id="heroVisual">
+      <div class="hero-3d-wrap" id="hero3d">
+        <!-- Floating badges -->
+        <div class="hero-float-card hfc-top">
+          <div class="hfc-icon">🤝</div>
+          <div><div class="hfc-text">New Connection!</div><div class="hfc-sub">Alex accepted your request</div></div>
+        </div>
+        <div class="hero-float-card hfc-bot">
+          <div class="hfc-icon">🔥</div>
+          <div><div class="hfc-text">12 people liked your post</div><div class="hfc-sub">Just now</div></div>
+        </div>
+
+        <!-- Main card -->
+        <div class="hero-main-card">
+          <div class="hc-header">
+            <span>Prolifier Feed</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#aab2bd" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </div>
+          <div class="hc-post">
+            <div class="hc-user">
+              <div class="hc-avatar" style="background:#2d6a4f;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/28?img=11" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div><div class="hc-name">Alex Rivera</div><div class="hc-time">2h ago · SF</div></div>
+            </div>
+            <div class="hc-text">Just shipped v1 of my SaaS! 6 months of building in public 🚀</div>
+            <img src="./post-image.svg" alt="post" style="width:100%;height:120px;border-radius:8px;object-fit:cover;" />
+            <div class="hc-actions">
+              <span class="hc-action">❤️ 42</span>
+              <span class="hc-action">💬 18</span>
+              <span class="hc-action">🔁 7</span>
+            </div>
+          </div>
+          <div class="hc-post">
+            <div class="hc-user">
+              <div class="hc-avatar" style="background:#0ea5e9;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/28?img=5" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div><div class="hc-name">Sara Kim</div><div class="hc-time">5h ago · Seoul</div></div>
+            </div>
+            <div class="hc-text">Looking for a co-founder with design experience. DM me! 🎨</div>
+            <div class="hc-actions">
+              <span class="hc-action">❤️ 29</span>
+              <span class="hc-action">💬 11</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
+</section>
 
-  <p class="count">Join <span id="countNum">--</span> others already waiting</p>
 
-  <div class="socials">
-    <a href="#" class="social-link" title="Twitter/X">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.261 5.632 5.903-5.632zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+<!-- Feature 1 — Build in Public -->
+<section style="background:#fff;">
+  <div class="section-inner">
+    <div class="feature-row">
+      <div class="feature-text reveal-left">
+        <span class="section-label">📝 Share your journey</span>
+        <h2 class="section-title">Build in <span style="color:var(--green)">Public</span></h2>
+        <p class="section-sub">Post your progress, share wins and failures, and get real feedback from people who actually get it. Your journey inspires the next builder.</p>
+        <div class="feature-pills">
+          <span class="pill">📝 Rich posts</span>
+          <span class="pill">🖼️ Images & videos</span>
+          <span class="pill">💬 Comments</span>
+          <span class="pill">❤️ Reactions</span>
+        </div>
+      </div>
+      <div class="mockup-3d-wrap reveal-right">
+        <div class="mockup-3d">
+          <div class="feed-header">
+            <span>Prolifier Feed</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#aab2bd" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </div>
+          <div class="feed-card">
+            <div class="feed-user">
+              <div class="feed-avatar" style="background:#2d6a4f;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/30?img=11" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div><div class="feed-name">Alex Rivera</div><div class="feed-time">2h ago · 🌍 San Francisco</div></div>
+            </div>
+            <div class="feed-text">Just shipped v1 of my SaaS after 6 months of building! Here's what I learned 🧵</div>
+            <img src="./post-image.svg" alt="post" style="width:100%;height:120px;border-radius:10px;object-fit:cover;" />
+            <div class="feed-actions"><span class="feed-action">❤️ 42</span><span class="feed-action">💬 18</span><span class="feed-action">🔁 7</span></div>
+          </div>
+          <div class="feed-card">
+            <div class="feed-user">
+              <div class="feed-avatar" style="background:#0ea5e9;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/30?img=5" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div><div class="feed-name">Sara Kim</div><div class="feed-time">5h ago · 🇰🇷 Seoul</div></div>
+            </div>
+            <div class="feed-text">Week 3 of building my EdTech app. Revenue: $0 → $1,200 MRR 🔥</div>
+            <div class="feed-actions"><span class="feed-action">❤️ 94</span><span class="feed-action">💬 31</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Feature 2 — Find Co-Founder -->
+<section style="background:linear-gradient(160deg,#f0faf5,#f5f3ff);">
+  <div class="section-inner">
+    <div class="feature-row reverse">
+      <div class="feature-text reveal-right">
+        <span class="section-label">🧩 Find your match</span>
+        <h2 class="section-title">Find Your <span style="color:var(--green)">Co-Founder</span></h2>
+        <p class="section-sub">Stop building alone. Browse founders, developers, designers, and marketers by skills and availability. Find the person who completes your team.</p>
+        <div class="feature-pills">
+          <span class="pill">🎯 Skills matching</span>
+          <span class="pill">⚡ Smart algorithm</span>
+          <span class="pill">🌍 Global talent</span>
+          <span class="pill">🤝 Instant connect</span>
+        </div>
+      </div>
+      <div class="mockup-3d-wrap reveal-left">
+        <div class="mockup-3d right">
+          <div style="padding:0.9rem 1.1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:0.85rem;font-weight:700;">🧩 Co-Founder Match</span>
+            <span style="font-size:0.65rem;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:0.2rem 0.6rem;font-weight:600;">Edit Preferences</span>
+          </div>
+          <div style="padding:1rem 1.1rem;">
+            <div style="background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:1rem;">
+              <div style="display:flex;align-items:center;gap:0.7rem;margin-bottom:0.9rem;">
+                <div style="width:40px;height:40px;border-radius:50%;background:var(--green);overflow:hidden;flex-shrink:0;"><img src="https://i.pravatar.cc/40?img=5" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+                <div>
+                  <div style="font-size:0.78rem;font-weight:700;">Sara Kim</div>
+                  <div style="font-size:0.65rem;color:var(--muted);">South Korea · Open to anywhere</div>
+                </div>
+              </div>
+              <div style="margin-bottom:0.55rem;">
+                <div style="font-size:0.6rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);margin-bottom:0.2rem;">BUILDING</div>
+                <div style="font-size:0.73rem;">Building an EdTech platform for developers</div>
+              </div>
+              <div style="margin-bottom:0.55rem;">
+                <div style="font-size:0.6rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);margin-bottom:0.3rem;">SKILLS</div>
+                <div style="display:flex;flex-wrap:wrap;gap:0.3rem;">
+                  <span style="font-size:0.6rem;font-weight:600;padding:0.2rem 0.55rem;border-radius:999px;background:var(--green-pale);color:var(--green);border:1px solid #b7e4c7;">Product</span>
+                  <span style="font-size:0.6rem;font-weight:600;padding:0.2rem 0.55rem;border-radius:999px;background:var(--green-pale);color:var(--green);border:1px solid #b7e4c7;">UI Design</span>
+                  <span style="font-size:0.6rem;font-weight:600;padding:0.2rem 0.55rem;border-radius:999px;background:var(--green-pale);color:var(--green);border:1px solid #b7e4c7;">Marketing</span>
+                </div>
+              </div>
+              <div style="display:flex;gap:0.75rem;margin-bottom:0.3rem;">
+                <div>
+                  <div style="font-size:0.6rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);margin-bottom:0.15rem;">COMMITMENT</div>
+                  <div style="font-size:0.72rem;">Full-time</div>
+                </div>
+                <div>
+                  <div style="font-size:0.6rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);margin-bottom:0.15rem;">EXPERIENCE</div>
+                  <div style="font-size:0.72rem;">Intermediate</div>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:0.6rem;margin-top:0.85rem;">
+              <button style="flex:1;padding:0.6rem;border:1.5px solid var(--border);border-radius:12px;background:#fff;font-size:0.75rem;font-weight:700;color:var(--muted);cursor:pointer;font-family:'Poppins',sans-serif;">✕ Skip</button>
+              <button style="flex:1.5;padding:0.6rem;border:none;border-radius:12px;background:var(--green);color:#fff;font-size:0.75rem;font-weight:700;cursor:pointer;font-family:'Poppins',sans-serif;">➤ Send Intro</button>
+            </div>
+            <div style="text-align:center;font-size:0.62rem;color:var(--muted);margin-top:0.5rem;">10 intros left today</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Feature 3 — Discover -->
+<section style="background:#fff;">
+  <div class="section-inner">
+    <div class="feature-row">
+      <div class="feature-text reveal-left">
+        <span class="section-label">🔍 Discover people</span>
+        <h2 class="section-title">Grow Your <span style="color:var(--green)">Network</span></h2>
+        <p class="section-sub">Browse a curated community of founders, designers, developers, and creators from around the world. Every connection is a new opportunity.</p>
+        <div class="feature-pills">
+          <span class="pill">🌍 Global community</span>
+          <span class="pill">🔎 Smart search</span>
+          <span class="pill">✅ Verified profiles</span>
+          <span class="pill">📨 Instant DMs</span>
+        </div>
+      </div>
+      <div class="mockup-3d-wrap reveal-right">
+        <div class="mockup-3d">
+          <div class="dis-header">Discover People</div>
+          <div class="dis-grid">
+            <div class="dis-card">
+              <div class="dis-avatar" style="background:#2d6a4f;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/38?img=3" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="dis-name">James L.</div>
+              <div class="dis-role">Full-stack Dev</div>
+              <button class="dis-btn">Connect</button>
+            </div>
+            <div class="dis-card">
+              <div class="dis-avatar" style="background:#e07b39;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/38?img=9" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="dis-name">Maya P.</div>
+              <div class="dis-role">Designer</div>
+              <button class="dis-btn">Connect</button>
+            </div>
+            <div class="dis-card">
+              <div class="dis-avatar" style="background:#7c3aed;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/38?img=7" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="dis-name">Ravi S.</div>
+              <div class="dis-role">Founder</div>
+              <button class="dis-btn">Connect</button>
+            </div>
+            <div class="dis-card">
+              <div class="dis-avatar" style="background:#0891b2;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/38?img=16" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="dis-name">Lisa T.</div>
+              <div class="dis-role">Marketer</div>
+              <button class="dis-btn">Connect</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Feature 4 — Messages -->
+<section style="background:linear-gradient(160deg,#f5f3ff,#f0faf5);">
+  <div class="section-inner">
+    <div class="feature-row reverse">
+      <div class="feature-text reveal-right">
+        <span class="section-label">💬 Stay connected</span>
+        <h2 class="section-title">Real-time <span style="color:var(--green)">Conversations</span></h2>
+        <p class="section-sub">Message anyone in your network instantly. Share ideas, files, voice notes, and build real relationships that go way beyond just a follow.</p>
+        <div class="feature-pills">
+          <span class="pill">⚡ Real-time DMs</span>
+          <span class="pill">👥 Group chats</span>
+          <span class="pill">🎤 Voice notes</span>
+          <span class="pill">📎 File sharing</span>
+        </div>
+      </div>
+      <div class="mockup-3d-wrap reveal-left">
+        <div class="mockup-3d right">
+          <div class="msg-header">Messages</div>
+          <div class="msg-list">
+            <div class="msg-wrap">
+              <div class="msg-av" style="background:#e07b39;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/24?img=9" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="msg-bub them">Hey! Loved your post about the launch 🎉</div>
+            </div>
+            <div class="msg-wrap me">
+              <div class="msg-av" style="background:#2d6a4f;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/24?img=11" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="msg-bub me">Thanks! It was a crazy ride haha 😅</div>
+            </div>
+            <div class="msg-wrap">
+              <div class="msg-av" style="background:#e07b39;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/24?img=9" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="msg-bub them">I'm a designer, would love to collab!</div>
+            </div>
+            <div class="msg-wrap me">
+              <div class="msg-av" style="background:#2d6a4f;padding:0;overflow:hidden;"><img src="https://i.pravatar.cc/24?img=11" style="width:100%;height:100%;object-fit:cover;display:block;" /></div>
+              <div class="msg-bub me">100%! Let's hop on a call 🙌</div>
+            </div>
+          </div>
+          <div class="msg-input-row">
+            <div class="msg-inp">Type a message...</div>
+            <button class="msg-send-btn">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Footer -->
+<footer>
+  <div style="display:flex;align-items:center;justify-content:center;gap:1.25rem;margin-bottom:1rem;">
+    <a href="https://x.com/theprolifier" target="_blank" rel="noopener" style="color:rgba(255,255,255,0.4);transition:color 0.2s;" onmouseover="this.style.color='#d8f3dc'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.261 5.632 5.903-5.632zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
     </a>
-    <a href="#" class="social-link" title="LinkedIn">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+    <a href="https://linkedin.com/company/prolifier" target="_blank" rel="noopener" style="color:rgba(255,255,255,0.4);transition:color 0.2s;" onmouseover="this.style.color='#d8f3dc'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
     </a>
-    <a href="#" class="social-link" title="Instagram">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
+    <a href="https://www.instagram.com/tryprolifier?igsh=MThydG50Mm04NmI2aw==" target="_blank" rel="noopener" style="color:rgba(255,255,255,0.4);transition:color 0.2s;" onmouseover="this.style.color='#d8f3dc'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
     </a>
   </div>
-
-  <p class="footer">© 2026 Prolifier. All rights reserved.</p>
-
-</div>
+  <p>© 2026 <span>Prolifier</span>. All rights reserved. · Built for builders, by builders.</p>
+</footer>
 
 <script>
-  // ── Particle canvas ──────────────────────────────────────────────────────
-  const canvas = document.getElementById("particles");
-  const ctx = canvas.getContext("2d");
-  let particles = [];
 
-  function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-  }
-  resize();
-  window.addEventListener("resize", resize);
+  // ── Scroll reveal ────────────────────────────────────────────────────────
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add("visible"); });
+  }, { threshold: 0.12 });
+  document.querySelectorAll(".reveal, .reveal-left, .reveal-right").forEach(el => observer.observe(el));
 
-  function createParticle() {
-    return {
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      r: Math.random() * 1.5 + 0.3,
-      dx: (Math.random() - 0.5) * 0.3,
-      dy: -Math.random() * 0.4 - 0.1,
-      alpha: Math.random() * 0.5 + 0.1,
-    };
-  }
-
-  for (let i = 0; i < 120; i++) particles.push(createParticle());
-
-  function drawParticles() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    particles.forEach(p => {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(167,139,250,${p.alpha})`;
-      ctx.fill();
-      p.x += p.dx;
-      p.y += p.dy;
-      if (p.y < -5) { Object.assign(p, createParticle(), { y: canvas.height + 5 }); }
+  // ── 3D mouse parallax on hero card ──────────────────────────────────────
+  const hero3d = document.getElementById("hero3d");
+  const heroVisual = document.getElementById("heroVisual");
+  if (heroVisual && hero3d) {
+    heroVisual.addEventListener("mousemove", e => {
+      const rect = heroVisual.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width  - 0.5;
+      const y = (e.clientY - rect.top)  / rect.height - 0.5;
+      hero3d.style.transform = `rotateY(${x * 18}deg) rotateX(${-y * 12}deg)`;
     });
-    requestAnimationFrame(drawParticles);
+    heroVisual.addEventListener("mouseleave", () => {
+      hero3d.style.transform = "rotateY(0deg) rotateX(0deg)";
+      hero3d.style.transition = "transform 0.6s ease";
+    });
+    heroVisual.addEventListener("mouseenter", () => {
+      hero3d.style.transition = "transform 0.1s ease";
+    });
   }
-  drawParticles();
-
-  // ── Ripple effect ────────────────────────────────────────────────────────
-  document.querySelector(".btn").addEventListener("click", function(e) {
-    const ripple = document.createElement("span");
-    const rect = this.getBoundingClientRect();
-    ripple.className = "ripple";
-    ripple.style.cssText = `width:${rect.width}px;height:${rect.width}px;left:${e.clientX - rect.left - rect.width/2}px;top:${e.clientY - rect.top - rect.width/2}px`;
-    this.appendChild(ripple);
-    setTimeout(() => ripple.remove(), 600);
-  });
-
-  // ── Waitlist count (simulated — replace with real count from Brevo/DB) ──
-  document.getElementById("countNum").textContent = Math.floor(Math.random() * 400 + 100).toLocaleString();
 
   // ── Form submission ──────────────────────────────────────────────────────
   async function handleSubmit(e) {
     e.preventDefault();
-    const name  = document.getElementById("name").value.trim();
-    const email = document.getElementById("email").value.trim();
-    const btn   = document.getElementById("submitBtn");
-    const err   = document.getElementById("errorMsg");
+    const name  = document.getElementById("heroName").value.trim();
+    const email = document.getElementById("heroEmail").value.trim();
+    const btn   = document.getElementById("heroBtn");
+    const err   = document.getElementById("heroError");
 
     err.className = "error-msg";
 
-    if (!name) { showError("Please enter your name."); return; }
-    if (!email || !email.includes("@")) { showError("Please enter a valid email address."); return; }
+    if (!name)  { showError("Please enter your name."); return; }
+    if (!email || !email.includes("@")) { showError("Please enter a valid email."); return; }
 
     btn.disabled = true;
     btn.textContent = "Joining...";
 
-    // Brevo integration — will be wired up before launch
+    // Brevo integration will be wired before launch
     await new Promise(r => setTimeout(r, 900));
-    showSuccess();
-  }
 
-  function showSuccess() {
-    document.getElementById("formContent").style.display = "none";
-    document.getElementById("successState").className = "success show";
+    document.getElementById("heroFormContent").style.display = "none";
+    document.getElementById("heroSuccess").className = "success-box show";
   }
 
   function showError(msg) {
-    const err = document.getElementById("errorMsg");
+    const err = document.getElementById("heroError");
     err.textContent = msg;
     err.className = "error-msg show";
   }
