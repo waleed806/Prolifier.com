@@ -179,13 +179,26 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
   // Attach Redis adapter when REDIS_URL is configured so multiple Node instances
   // share rooms and events. Falls back to the default in-memory adapter silently.
-  waitForRedis().then((redisClient) => {
-    if (redisClient) {
-      const subClient = redisClient.duplicate();
-      subClient.on("error", (e) => console.error("[Redis] sub error:", e.message));
-      io.adapter(createAdapter(redisClient, subClient));
-      console.log("[Socket.IO] Redis adapter enabled");
+  waitForRedis().then(async (redisClient) => {
+    if (!redisClient) return;
+
+    // subClient needs maxRetriesPerRequest:null — a persistent SUBSCRIBE must
+    // never be abandoned after a single retry (unlike transient commands).
+    const subClient = redisClient.duplicate({ maxRetriesPerRequest: null });
+    subClient.on("error", (e) => console.error("[Redis] sub error:", e.message));
+
+    // duplicate() starts a fresh TCP connection. createAdapter() issues SUBSCRIBE
+    // immediately — if the stream isn't writeable yet ioredis throws even when
+    // enableOfflineQueue:true is set on the pub client. Wait for sub to be ready.
+    if (subClient.status !== "ready") {
+      await new Promise<void>((resolve, reject) => {
+        subClient.once("ready", resolve);
+        subClient.once("close", () => reject(new Error("sub client closed before ready")));
+      });
     }
+
+    io.adapter(createAdapter(redisClient, subClient));
+    console.log("[Socket.IO] Redis adapter enabled");
   }).catch((e) => console.error("[Socket.IO] Redis adapter failed:", e.message));
 
   // Auth middleware applies to every connection
