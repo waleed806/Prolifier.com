@@ -2,7 +2,7 @@ import { Server as HttpServer } from "http";
 import { Server as SocketServer } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { supabaseAdmin } from "./supabase";
-import { getRedis } from "./redis";
+import { waitForRedis } from "./redis";
 import * as presence from "./presenceStore";
 import type {
   ClientToServerEvents,
@@ -179,13 +179,14 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
   // Attach Redis adapter when REDIS_URL is configured so multiple Node instances
   // share rooms and events. Falls back to the default in-memory adapter silently.
-  const redisClient = getRedis();
-  if (redisClient) {
-    const pubClient = redisClient;
-    const subClient = redisClient.duplicate();
-    io.adapter(createAdapter(pubClient, subClient));
-    console.log("[Socket.IO] Redis adapter enabled");
-  }
+  waitForRedis().then((redisClient) => {
+    if (redisClient) {
+      const subClient = redisClient.duplicate();
+      subClient.on("error", (e) => console.error("[Redis] sub error:", e.message));
+      io.adapter(createAdapter(redisClient, subClient));
+      console.log("[Socket.IO] Redis adapter enabled");
+    }
+  }).catch((e) => console.error("[Socket.IO] Redis adapter failed:", e.message));
 
   // Auth middleware applies to every connection
   io.use((socket, next) => authenticate(socket as AppSocket, next));
