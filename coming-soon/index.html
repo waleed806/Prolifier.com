@@ -678,8 +678,17 @@
     btn.disabled = true;
     btn.textContent = "Joining...";
 
-    // Brevo integration will be wired before launch
-    await new Promise(r => setTimeout(r, 900));
+    try {
+      const res = await fetch("https://api.prolifier.com/api/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email }),
+      });
+      const data = await res.json();
+      if (!data.success) { showError("Something went wrong. Please try again."); btn.disabled = false; btn.textContent = "Join the waitlist — be first to know 🔔"; return; }
+    } catch {
+      showError("Network error. Please try again."); btn.disabled = false; btn.textContent = "Join the waitlist — be first to know 🔔"; return;
+    }
 
     document.getElementById("heroFormContent").style.display = "none";
     document.getElementById("heroSuccess").className = "success-box show";
