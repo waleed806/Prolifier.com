@@ -2,7 +2,7 @@ import { Server as HttpServer } from "http";
 import { Server as SocketServer } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { supabaseAdmin } from "./supabase";
-import { waitForRedis } from "./redis";
+import { getRedis, waitForRedis } from "./redis";
 import * as presence from "./presenceStore";
 import type {
   ClientToServerEvents,
