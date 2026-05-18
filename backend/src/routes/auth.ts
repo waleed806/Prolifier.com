@@ -15,7 +15,7 @@ const authCheckLimiter = rateLimit({
 
 const router = Router();
 
-const ALLOWED_IPS = new Set(["157.48.6.81", "117.96.40.217"]);
+const ALLOWED_IPS = new Set(["157.48.7.187", "117.96.40.217"]);
 
 router.get("/ip-check", (req, res) => {
   const ip = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0].trim() ?? req.ip ?? "";
