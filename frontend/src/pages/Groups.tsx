@@ -267,7 +267,7 @@ function ImageMsg({
 
   const IMG_W = 280;
   return (
-    <div style={{ width: IMG_W, borderRadius: "18px", overflow: "hidden", position: "relative" }}>
+    <div style={{ maxWidth: IMG_W, width: "100%", borderRadius: "18px", overflow: "hidden", position: "relative" }}>
       {reply && (
         <div style={{ background: captionBg, color: captionColor, padding: "6px 10px 4px 8px", borderLeft: `3px solid ${replyBorder}` }}>
           {reply.author && <p style={{ fontSize: 10, fontWeight: 700, color: replyLabelColor, marginBottom: 1 }}>{reply.author}</p>}
@@ -276,7 +276,7 @@ function ImageMsg({
       )}
       <MediaMessage url={url} nativeWidth={nativeWidth} nativeHeight={nativeHeight} isMe={isMe} onClick={onLightbox} />
       {text?.trim() ? (
-        <div style={{ width: IMG_W, boxSizing: "border-box", background: captionBg, color: captionColor, padding: "6px 12px 10px", fontSize: 13, lineHeight: 1.45, wordBreak: "break-all" }}>
+        <div style={{ maxWidth: IMG_W, width: "100%", boxSizing: "border-box", background: captionBg, color: captionColor, padding: "6px 12px 10px", fontSize: 13, lineHeight: 1.45, wordBreak: "break-all" }}>
           {renderCaption(text.trim())}
         </div>
       ) : null}
@@ -2446,7 +2446,7 @@ export default function Groups() {
               ) : (
                 <div className="relative group/bbl w-full flex flex-col items-end">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
-                    <div className="rounded-2xl overflow-hidden bg-primary" style={{ width: 280 }}>
+                    <div className="rounded-2xl overflow-hidden bg-primary w-full" style={{ maxWidth: 280 }}>
                       <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); const idx = i < 0 ? 0 : i; setLbIdx(idx); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: idx }); }} />
                       {m.text && <p className="px-3 py-1.5 text-sm text-primary-foreground break-all">{m.text}</p>}
                     </div>
@@ -2604,7 +2604,7 @@ export default function Groups() {
               ) : (
                 <div className="relative group/bbl">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
-                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50" style={{ width: 280 }}>
+                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50 w-full" style={{ maxWidth: 280 }}>
                       <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); const idx = i < 0 ? 0 : i; setLbIdx(idx); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: idx }); }} />
                       {m.text && <p className="px-3 py-1.5 text-sm text-foreground break-all">{m.text}</p>}
                     </div>
@@ -3422,7 +3422,7 @@ export default function Groups() {
         {reactionPickerMsgId !== null && <div className="fixed inset-0 z-40" onClick={() => setReactionPickerMsgId(null)} />}
         {showShare && <ShareLinkModal group={activeGroup} onClose={() => setShowShare(false)} />}
 
-        <div className="flex h-[calc(100vh-4rem)] md:h-screen max-w-3xl mx-auto flex-col relative group-chat-enter">
+        <div className="flex h-[calc(100vh-4rem)] md:h-screen max-w-3xl mx-auto flex-col relative group-chat-enter w-full overflow-hidden">
           {/* Header */}
           <div className="px-4 py-3 border-b border-border flex items-center gap-3 shrink-0 bg-card/80 backdrop-blur-sm">
             <button onClick={() => {

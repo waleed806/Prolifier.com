@@ -1567,13 +1567,15 @@ export default function Messages() {
     // ── Image bubble shared style (single/collage) ───────────────────────
     const IMG_W = 280;
     const imgBubbleStyle: React.CSSProperties = {
-      width: IMG_W,
+      maxWidth: IMG_W,
+      width: "100%",
       borderRadius: radius,
       overflow: "hidden",
       background: bgColor,
     };
     const imgCaptionStyle: React.CSSProperties = {
-      width: IMG_W,
+      maxWidth: IMG_W,
+      width: "100%",
       boxSizing: "border-box",
       padding: "6px 12px 8px",
       fontSize: 14,
@@ -1584,9 +1586,9 @@ export default function Messages() {
       borderBottomLeftRadius: radius,
       borderBottomRightRadius: radius,
     };
-    // Wrapper: flexShrink:0 so it doesn't compress; marginLeft:auto right-aligns in flex row
     const imgWrapperStyle: React.CSSProperties = {
-      flexShrink: 0,
+      maxWidth: IMG_W,
+      width: "100%",
       marginLeft: isMe ? "auto" : undefined,
     };
 
@@ -1772,7 +1774,7 @@ export default function Messages() {
       <input ref={videoRef} type="file" accept="video/mp4,video/quicktime,.mp4,.mov" className="hidden" onChange={e => handleFileInput(e, "video")} />
       <input ref={fileRef} type="file" className="hidden" onChange={e => handleFileInput(e, "file")} />
 
-      <div className="max-w-4xl mx-auto flex h-[calc(100vh-4rem)] md:h-screen">
+      <div className="max-w-4xl mx-auto flex h-[calc(100vh-4rem)] md:h-screen w-full overflow-hidden">
 
         {/* ── Sidebar ── */}
         <div className={`${showMobileChat ? "hidden" : "flex"} md:flex w-full md:w-80 border-r border-border flex-col`}>
@@ -1851,7 +1853,7 @@ export default function Messages() {
         </div>
 
         {/* ── Chat panel ── */}
-        <div className={`${showMobileChat ? "flex" : "hidden"} md:flex flex-1 flex-col`}>
+        <div className={`${showMobileChat ? "flex" : "hidden"} md:flex flex-1 flex-col min-w-0 overflow-hidden`}>
           {!selectedConvo ? (
             <div className="flex-1 flex items-center justify-center text-muted-foreground">
               <div className="text-center">

@@ -183,7 +183,10 @@ export default function Discover() {
       if (!cursor) {
         const data = await discoverProfiles(params);
         const mapped = mapProfiles(data);
-        setProfiles(mapped);
+        // Light positional jitter (±1.5 spots) so score-tied profiles feel fresh on each load
+        const shuffled = mapped.map((p, i) => ({ p, k: i + (Math.random() - 0.5) * 3 }))
+          .sort((a, b) => a.k - b.k).map(x => x.p);
+        setProfiles(shuffled);
         setHasMore(data.length === PAGE_SIZE);
         if (data.length > 0) cursorRef.current = data[data.length - 1].created_at;
         setLoading(false);
@@ -211,7 +214,7 @@ export default function Discover() {
           if (!hasFilters) {
             try {
               localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({
-                ts: Date.now(), profiles: mapped,
+                ts: Date.now(), profiles: shuffled,
                 connected: [...acceptedIds], pending: [...pendingIds],
                 incoming: [...incomingIds], blocked: [...blockedSet],
               }));
