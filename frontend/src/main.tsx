@@ -37,24 +37,8 @@ const queryClient = new QueryClient({
   },
 });
 
-// IP gate — check BEFORE rendering anything so the app never flashes
-async function start() {
-  try {
-    const res = await fetch(`${import.meta.env.VITE_API_URL}/api/auth/ip-check`);
-    const data = await res.json();
-    if (!data.allowed) {
-      window.location.replace("https://prolifier.com");
-      return;
-    }
-  } catch {
-    // Backend unreachable — allow through so we're never self-locked out
-  }
-
-  createRoot(document.getElementById("root")!).render(
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
-  );
-}
-
-start();
+createRoot(document.getElementById("root")!).render(
+  <QueryClientProvider client={queryClient}>
+    <App />
+  </QueryClientProvider>
+);
