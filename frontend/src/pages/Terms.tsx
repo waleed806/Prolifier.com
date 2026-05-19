@@ -1,12 +1,31 @@
+import { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+
 export default function Terms() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <div className="max-w-3xl mx-auto px-6 py-12">
-        <h1 className="text-3xl font-bold mb-1">Terms and Conditions</h1>
-        <p className="text-sm text-muted-foreground mb-10">Effective Date: May 18, 2026</p>
+      <div className="max-w-3xl mx-auto px-6 py-8">
+        <button
+          onClick={() => navigate(-1)}
+          className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-8"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back
+        </button>
 
-        <p className="mb-6 text-sm leading-relaxed">Welcome to Prolifier. These Terms and Conditions ("Terms") govern your use of the Prolifier platform and website at prolifier.com. By signing up or using the Platform in any way, you agree to these Terms. If you don't agree, please don't use the Platform.</p>
-        <p className="mb-10 text-sm leading-relaxed">These Terms apply to all users worldwide. Prolifier is an independent project. When we say "Prolifier," "we," "us," or "our," we mean the team behind this platform.</p>
+        <div className="mb-10">
+          <h1 className="text-3xl font-bold mb-2">Terms & Conditions</h1>
+          <p className="text-sm text-muted-foreground">Effective Date: May 18, 2026</p>
+        </div>
+
+        <p className="mb-4 text-sm leading-relaxed text-muted-foreground">Welcome to Prolifier. These Terms and Conditions ("Terms") govern your use of the Prolifier platform and website at prolifier.com. By signing up or using the Platform in any way, you agree to these Terms. If you don't agree, please don't use the Platform.</p>
+        <p className="mb-10 text-sm leading-relaxed text-muted-foreground">These Terms apply to all users worldwide. When we say "Prolifier," "we," "us," or "our," we mean the team behind this platform.</p>
 
         <Section title="1. Who Can Use Prolifier">
           <p>You can use Prolifier if you:</p>
@@ -27,115 +46,73 @@ export default function Terms() {
             <li>Let us know right away at prolifiersupport@gmail.com if you think your account has been compromised;</li>
             <li>Take responsibility for everything that happens under your account.</li>
           </ul>
-          <p>You may not create fake accounts, impersonate someone else, or register on behalf of another person without their permission. We reserve the right to suspend or remove accounts that violate these rules.</p>
+          <p>You may not create fake accounts, impersonate someone else, or register on behalf of another person without their permission.</p>
         </Section>
 
         <Section title="3. What Prolifier Is">
           <p>Prolifier is a social platform built for founders, indie hackers, developers, designers, marketers, and builders — people who are creating startups, products, or side projects.</p>
           <SubHeading>Feed and Posts</SubHeading>
-          <p>Share updates about what you're building — milestones, lessons, launches, ideas. Engage with posts from the community.</p>
+          <p>Share updates about what you're building — milestones, lessons, launches, ideas.</p>
           <SubHeading>Co-Founder Matching</SubHeading>
-          <p>Find potential co-founders based on questionnaire responses, interests, experience, location preferences, and what you're building. Our matching is a tool to help you discover people — it's not a guarantee of compatibility, reliability, or success. You're responsible for your own due diligence before entering any kind of working relationship with someone you meet here.</p>
+          <p>Find potential co-founders based on skills, interests, and what you're building. Matching is a discovery tool — not a guarantee of compatibility. Use your own judgment before entering any working relationship.</p>
           <SubHeading>Direct Messaging</SubHeading>
-          <p>Send private messages to other users you're connected with. Messages are between you and the other person. We're not a party to your conversations.</p>
+          <p>Send private messages to other users. We're not a party to your conversations.</p>
           <SubHeading>Communities</SubHeading>
-          <p>Join or create communities around topics, industries, startups, or building themes. Community creators and moderators are responsible for how their communities are run, within the bounds of these Terms.</p>
-          <SubHeading>People Discovery</SubHeading>
-          <p>Search for and discover other builders by interests, founder goals, co-founder preferences, or what they're working on.</p>
-          <SubHeading>Connections</SubHeading>
-          <p>Follow and connect with other users to grow your network within the maker ecosystem.</p>
-          <SubHeading>Notifications</SubHeading>
-          <p>Get real-time alerts for activity on your account — connections, messages, reactions. You can manage these in your settings.</p>
-          <SubHeading>Public Profile</SubHeading>
-          <p>Your profile is visible to other users on the Platform. What you share on your profile is your choice — and your responsibility.</p>
+          <p>Join or create communities around topics and building themes. Community creators are responsible for how their communities are run.</p>
+          <SubHeading>People Discovery & Connections</SubHeading>
+          <p>Search for builders, follow and connect with other users to grow your network.</p>
         </Section>
 
         <Section title="4. Your Content">
-          <p>Anything you post, upload, or share on Prolifier — posts, profile info, messages, images — is your content. You keep ownership of it.</p>
-          <p>By posting content on the Platform, you give us permission to display, store, and distribute it as part of running and improving the service. This permission ends when you delete your content or close your account.</p>
-          <p>You're responsible for what you post. You confirm that:</p>
-          <ul>
-            <li>You have the right to share any content you upload;</li>
-            <li>Your content doesn't infringe anyone else's rights;</li>
-            <li>Your content is honest and not misleading.</li>
-          </ul>
+          <p>You keep ownership of everything you post. By posting, you give us permission to display and distribute it as part of running the service. This ends when you delete your content or close your account.</p>
+          <p>You confirm that your content doesn't infringe anyone's rights and is honest and not misleading.</p>
         </Section>
 
         <Section title="5. What You Can't Do">
-          <p>To keep Prolifier a safe and trustworthy space, you agree not to:</p>
           <ul>
-            <li>Post anything hateful, threatening, harassing, or abusive;</li>
+            <li>Post hateful, threatening, harassing, or abusive content;</li>
             <li>Impersonate another person or misrepresent who you are;</li>
             <li>Share false or misleading information about yourself or your work;</li>
-            <li>Solicit money, investments, or sensitive personal information from other users under false pretenses;</li>
-            <li>Spam other users or send unsolicited bulk messages;</li>
-            <li>Upload malware, viruses, or any harmful code;</li>
-            <li>Scrape or harvest data from the Platform using automated tools;</li>
+            <li>Solicit money or sensitive information under false pretenses;</li>
+            <li>Spam users or send unsolicited bulk messages;</li>
+            <li>Upload malware or harmful code;</li>
+            <li>Scrape data using automated tools;</li>
             <li>Try to gain unauthorized access to any part of the Platform;</li>
             <li>Use the Platform for anything illegal;</li>
-            <li>Post unregulated investment advice or promote pyramid schemes;</li>
-            <li>Use Prolifier to impersonate a business, startup, or founder;</li>
-            <li>Share confidential information that you do not have permission to disclose;</li>
-            <li>Attempt to manipulate matching systems, recommendations, or engagement metrics;</li>
-            <li>Use automated bots or scripts to create fake engagement, spam, or mass outreach.</li>
+            <li>Promote pyramid schemes or unregulated investment advice;</li>
+            <li>Use bots or scripts for fake engagement or mass outreach.</li>
           </ul>
-          <p>We reserve the right to remove content and suspend or ban accounts that violate these rules, at our discretion.</p>
         </Section>
 
         <Section title="6. Intellectual Property">
-          <p>The Prolifier name, logo, design, and original content created by our team belong to us. You're welcome to use the Platform, but you may not copy, reproduce, or commercially use our brand or Platform without permission.</p>
-          <p>Your content is yours. We don't claim ownership of what you create.</p>
+          <p>The Prolifier name, logo, and design belong to us. Your content is yours — we don't claim ownership of what you create.</p>
         </Section>
 
-        <Section title="7. Third-Party Links and Services">
-          <p>The Platform may link to or integrate with third-party services. We're not responsible for what those services do with your data or how they behave. Always check their own terms and privacy policies.</p>
+        <Section title="7. No Guarantees">
+          <p>Prolifier is provided as-is. We don't guarantee the Platform will always be available, that co-founder matches will succeed, or that any user's profile is verified. We're not a recruiter or background-check service — use your own judgment.</p>
         </Section>
 
-        <Section title="8. Privacy">
-          <p>We care about your privacy. Our Privacy Policy at prolifier.com/privacy explains what data we collect, how we use it, and what rights you have. It's part of these Terms.</p>
+        <Section title="8. Limitation of Liability">
+          <p>To the fullest extent allowed by law, Prolifier will not be liable for indirect, incidental, or consequential damages. Our total liability will not exceed what you've paid us in the twelve months before any claim.</p>
         </Section>
 
-        <Section title="9. No Guarantees">
-          <p>We are not responsible for disputes, failed partnerships, financial losses, intellectual property conflicts, or business disagreements between users who connect through the Platform.</p>
-          <p>Prolifier is provided as-is. We do our best to keep things running smoothly, but we can't promise:</p>
-          <ul>
-            <li>The Platform will always be available or error-free;</li>
-            <li>Co-founder matches will lead to successful relationships;</li>
-            <li>Any user's profile or claims are accurate or verified;</li>
-            <li>The Platform will meet every expectation you have.</li>
-          </ul>
-          <p>We're not a recruiter, co-founder agency, or background-check service. We don't vet users. Use your own judgment.</p>
+        <Section title="9. Termination">
+          <p>We can suspend or remove your account at any time for violations of these Terms. You can close your account anytime through settings or by emailing prolifiersupport@gmail.com.</p>
         </Section>
 
-        <Section title="10. Limitation of Liability">
-          <p>To the fullest extent allowed by law, Prolifier and our team will not be liable for any indirect, incidental, or consequential damages — including lost profits, lost data, or losses arising from relationships formed on the Platform — even if we were warned such damages were possible.</p>
-          <p>In any case, our total liability to you will not exceed the amount you've paid us, if anything, in the twelve months before the claim.</p>
-          <p>Some countries don't allow these limitations. If that applies to you, our liability will be limited to the minimum required by your local law.</p>
+        <Section title="10. Governing Law">
+          <p>These Terms are governed by the laws of India. Disputes will be settled through arbitration under Indian law. EU/UK consumer protection rights are not limited by these Terms.</p>
         </Section>
 
-        <Section title="11. Indemnification">
-          <p>If someone brings a claim against us because of something you did on the Platform — including your content or your violation of these Terms — you agree to cover our reasonable legal costs and damages arising from that claim.</p>
+        <Section title="11. Changes to These Terms">
+          <p>We'll notify you of significant changes via email or in-app notice. Continuing to use Prolifier after changes go live means you accept them.</p>
         </Section>
 
-        <Section title="12. Termination">
-          <p>We can suspend or remove your account at any time if we believe you've violated these Terms or posed a risk to the Platform or its users. We'll try to give you notice when possible, but we're not obligated to.</p>
-          <p>You can close your account whenever you like through your settings or by emailing prolifiersupport@gmail.com. When your account is closed, these Terms no longer apply to you — except for the parts that naturally carry over, like intellectual property, indemnification, and liability limits.</p>
-        </Section>
-
-        <Section title="13. Governing Law">
-          <p>These Terms are governed by the laws of India. If a dispute arises that we can't resolve informally, it will be settled through arbitration under Indian law, with proceedings held in English.</p>
-          <p>If you're in the EU, UK, or another jurisdiction with consumer protection laws, nothing here limits your rights under those laws.</p>
-        </Section>
-
-        <Section title="14. Changes to These Terms">
-          <p>We may update these Terms as the Platform evolves. When we make significant changes, we'll let you know via email or an in-app notice. The updated Terms will always show the new effective date at the top.</p>
-          <p>If you keep using Prolifier after changes go live, that means you accept them. If you don't agree, you can close your account.</p>
-        </Section>
-
-        <Section title="15. Contact Us">
-          <p>Questions about these Terms? Reach us at:</p>
-          <p><strong>Team Prolifier</strong><br />Email: prolifiersupport@gmail.com<br />Website: prolifier.com</p>
-          <p>For complaints or grievances, please email us with the subject line "Grievance" and we'll respond within 24 hours and resolve within 15 days.</p>
+        <Section title="12. Contact Us">
+          <p><strong>Team Prolifier</strong></p>
+          <p>Email: prolifiersupport@gmail.com</p>
+          <p>Website: prolifier.com</p>
+          <p className="mt-2">For grievances, email us with subject "Grievance" — we'll respond within 24 hours and resolve within 15 days.</p>
         </Section>
       </div>
     </div>
@@ -144,9 +121,9 @@ export default function Terms() {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mb-8">
-      <h2 className="text-lg font-semibold mb-3">{title}</h2>
-      <div className="text-sm leading-relaxed text-muted-foreground space-y-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1">
+    <div className="mb-8 pb-8 border-b border-border last:border-0">
+      <h2 className="text-base font-semibold text-foreground mb-3">{title}</h2>
+      <div className="text-sm leading-relaxed text-muted-foreground space-y-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5">
         {children}
       </div>
     </div>
@@ -154,5 +131,5 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function SubHeading({ children }: { children: React.ReactNode }) {
-  return <p className="font-semibold text-foreground mt-4">{children}</p>;
+  return <p className="font-semibold text-foreground">{children}</p>;
 }

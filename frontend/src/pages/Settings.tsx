@@ -30,7 +30,6 @@ function fmtBytes(bytes: number): string {
   if (bytes < 1_073_741_824) return `${(bytes / 1_048_576).toFixed(1)} MB`;
   return `${(bytes / 1_073_741_824).toFixed(2)} GB`;
 }
-import { TERMS_AND_PRIVACY } from "@/pages/Profile";
 
 
 
@@ -330,8 +329,6 @@ export default function Settings() {
     }
   };
 
-  // Terms sub-view
-  const [showTerms, setShowTerms] = useState(false);
 
   // ── Default Intro Message sub-view ───────────────────────────────────────
   if (showIntroPrefs) {
@@ -550,25 +547,6 @@ export default function Settings() {
     );
   }
 
-  // ── Terms sub-view ────────────────────────────────────────────────────────
-  if (showTerms) {
-    return (
-      <Layout>
-        <div className="max-w-2xl mx-auto px-4 py-6">
-          <button onClick={() => setShowTerms(false)}
-            className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-5">
-            <ArrowLeft className="h-4 w-4" /> Back to Settings
-          </button>
-          <h1 className="text-xl font-bold text-foreground mb-4">Terms & Privacy Policy</h1>
-          <div className="rounded-xl border border-border bg-card p-5">
-            <pre className="text-sm text-foreground leading-relaxed whitespace-pre-wrap font-sans">
-              {TERMS_AND_PRIVACY}
-            </pre>
-          </div>
-        </div>
-      </Layout>
-    );
-  }
 
   // ── Delete Account sub-view ───────────────────────────────────────────────
   if (showDeleteModal) {
@@ -884,15 +862,28 @@ export default function Settings() {
                 Copy
               </button>
             </div>
-            <button onClick={() => setShowTerms(true)}
+            <button onClick={() => navigate("/terms")}
               className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted transition-colors group">
               <div className="flex items-center gap-3">
                 <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
                   <FileText className="h-4 w-4 text-muted-foreground" />
                 </div>
                 <div className="text-left">
-                  <p className="text-sm font-medium text-foreground">Terms & Privacy Policy</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Read our terms and privacy policy</p>
+                  <p className="text-sm font-medium text-foreground">Terms & Conditions</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Read our terms of service</p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+            </button>
+            <button onClick={() => navigate("/privacy")}
+              className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted transition-colors group">
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+                  <FileText className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <div className="text-left">
+                  <p className="text-sm font-medium text-foreground">Privacy Policy</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">How we handle your data</p>
                 </div>
               </div>
               <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors" />
