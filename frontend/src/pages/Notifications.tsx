@@ -184,7 +184,7 @@ export default function Notifications() {
       const id = n.action.split(":")[1];
       navigate(`/profile/${id}`);
     } else if (n.action.startsWith("group:")) {
-      navigate("/groups");
+      navigate("/communities");
     } else if (n.action.startsWith("post:")) {
       const postId = n.action.split(":")[1];
       navigate(`/feed?post=${postId}`);
@@ -196,7 +196,7 @@ export default function Notifications() {
     } else if (n.action === "messages") {
       navigate("/messages");
     } else if (n.action === "groups") {
-      navigate("/groups");
+      navigate("/communities");
     } else if (n.action === "settings:login-activity") {
       navigate("/settings");
       // Small delay so Settings page mounts before we ask it to open the panel

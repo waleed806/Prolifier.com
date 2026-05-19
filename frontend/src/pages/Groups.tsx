@@ -284,7 +284,7 @@ function ImageMsg({
 }
 
 const ShareLinkModal = memo(({ group, onClose }: { group: Group; onClose: () => void }) => {
-  const link = `${window.location.origin}/groups/${group.id}`;
+  const link = `${window.location.origin}/communities/${group.id}`;
   const copy = () => { navigator.clipboard.writeText(link).then(() => toast({ title: "Link copied! 🔗" })); };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>

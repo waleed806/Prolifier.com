@@ -13,7 +13,7 @@ const NAV_PATHS = [
   { to: "/discover",      icon: Search,        label: "Discover"      },
   { to: "/match",         icon: Handshake,     label: "Match"         },
   { to: "/messages",      icon: MessageCircle, label: "Messages"      },
-  { to: "/groups",        icon: Users,         label: "Communities"   },
+  { to: "/communities",        icon: Users,         label: "Communities"   },
   { to: "/notifications", icon: Bell,          label: "Notifications" },
   { to: "/settings",      icon: Settings,      label: "Settings"      },
 ];
@@ -280,7 +280,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (pathname.startsWith("/notifications")) clearBadge("/notifications");
     else if (pathname.startsWith("/messages"))    clearBadge("/messages");
     else if (pathname.startsWith("/discover"))    clearBadge("/discover");
-    else if (pathname.startsWith("/groups")) {
+    else if (pathname.startsWith("/communities")) {
       setGroupsCount(0);
       try { localStorage.setItem(`prf_groups_unread_${user.id}`, "0"); } catch { /* ignore */ }
     }
@@ -322,7 +322,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (!user.id) return;
 
     const fetchGroupsUnread = async () => {
-      if (window.location.pathname.startsWith("/groups")) return;
+      if (window.location.pathname.startsWith("/communities")) return;
       try {
         // Step 1: get all groups the user is a member of
         const { data: membership } = await (supabase as any)
@@ -356,7 +356,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                 if (msg.is_system) return;            // system event
                 // Groups.tsx fires prolifier:groups-unread when mounted.
                 // Increment here covers pages where Groups.tsx is not mounted.
-                if (!window.location.pathname.startsWith("/groups")) {
+                if (!window.location.pathname.startsWith("/communities")) {
                   setGroupsCount(c => c + 1);
                 }
               }
@@ -421,7 +421,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     // The groups-unread badge is non-critical on first render.
     const groupsTimer = setTimeout(fetchGroupsUnread, 1500);
 
-    // Keep in sync when Groups.tsx updates the count (always — including while on /groups
+    // Keep in sync when Groups.tsx updates the count (always — including while on /communities
     // so that reading chats clears the badge before the user navigates away)
     const handler = (e: Event) => {
       const total = (e as CustomEvent<number>).detail;
@@ -442,7 +442,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (to === "/notifications") return notifCount;
     if (to === "/messages") return msgCount;
     if (to === "/discover") return discoverCount;
-    if (to === "/groups") return groupsCount;
+    if (to === "/communities") return groupsCount;
     return 0;
   };
 

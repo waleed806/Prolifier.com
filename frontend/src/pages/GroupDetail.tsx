@@ -4,7 +4,7 @@ import { ArrowLeft, Users, Lock, Globe, MessageCircle, Calendar, Crown } from "l
 import Layout from "@/components/Layout";
 import { useUser } from "@/context/UserContext";
 import { toast } from "@/hooks/use-toast";
-import { getGroupById, joinGroup, leaveGroup, requestToJoin, cancelJoinRequest } from "@/api/groups";
+import { getGroupById, joinGroup, leaveGroup, requestToJoin, cancelJoinRequest } from "@/api/communities";
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
@@ -50,7 +50,7 @@ export default function GroupDetail() {
       } else {
         await joinGroup(group.id);
         // Navigate directly to inbox after joining
-        navigate(`/groups/${group.id}`, { replace: true });
+        navigate(`/communities/${group.id}`, { replace: true });
       }
     } catch (err: any) {
       toast({ title: err?.message || "Action failed", variant: "destructive" });
@@ -59,7 +59,7 @@ export default function GroupDetail() {
     }
   };
 
-  const openChat = () => navigate(`/groups/${group.id}`);
+  const openChat = () => navigate(`/communities/${group.id}`);
 
   if (loading) {
     return (
@@ -76,7 +76,7 @@ export default function GroupDetail() {
       <Layout>
         <div className="max-w-lg mx-auto px-4 py-12 text-center text-muted-foreground">
           <p className="font-medium">Community not found.</p>
-          <button onClick={() => navigate("/groups")} className="mt-3 text-sm text-primary hover:underline">
+          <button onClick={() => navigate("/communities")} className="mt-3 text-sm text-primary hover:underline">
             Back to Communities
           </button>
         </div>
