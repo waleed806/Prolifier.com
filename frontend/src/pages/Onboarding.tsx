@@ -303,10 +303,15 @@ export default function Onboarding() {
                 </button>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   I agree to the{" "}
-                  <button type="button" onClick={() => setShowTerms(true)}
+                  <a href="/terms" target="_blank" rel="noopener noreferrer"
                     className="text-primary hover:underline font-medium">
-                    Terms & Privacy Policy
-                  </button>
+                    Terms & Conditions
+                  </a>
+                  {" "}and{" "}
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer"
+                    className="text-primary hover:underline font-medium">
+                    Privacy Policy
+                  </a>
                 </p>
               </div>
             )}
