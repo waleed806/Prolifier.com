@@ -86,34 +86,37 @@ async function postSystemMsg(groupId: string, actingUserId: string, text: string
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // ── Get single group (public detail view) ────────────────────────────────────
 export async function getGroupById(req: AuthRequest, res: Response): Promise<void> {
   const { id } = req.params;
   const userId = req.user.id;
 
-  const [{ data: group, error }, memberRow, requestRow] = await Promise.all([
-    supabaseAdmin.from("groups").select("*").eq("id", id).single(),
-    supabaseAdmin.from("group_members").select("role").eq("group_id", id).eq("user_id", userId).maybeSingle(),
-    supabaseAdmin.from("group_join_requests").select("status").eq("group_id", id).eq("user_id", userId).maybeSingle(),
-  ]);
+  const isUuid = UUID_RE.test(id);
+  const { data: group, error } = await (
+    isUuid
+      ? supabaseAdmin.from("groups").select("*").eq("id", id)
+      : supabaseAdmin.from("groups").select("*").eq("slug", id)
+  ).single();
 
   if (error || !group) {
     res.status(404).json({ success: false, error: "Community not found" });
     return;
   }
 
-  const { data: owner } = await supabaseAdmin
-    .from("profiles")
-    .select("id, name, avatar, color, avatar_url, username")
-    .eq("id", group.owner_id)
-    .single();
+  const [{ data: memberData }, { data: requestData }, { data: owner }] = await Promise.all([
+    supabaseAdmin.from("group_members").select("role").eq("group_id", group.id).eq("user_id", userId).maybeSingle(),
+    supabaseAdmin.from("group_join_requests").select("status").eq("group_id", group.id).eq("user_id", userId).maybeSingle(),
+    supabaseAdmin.from("profiles").select("id, name, avatar, color, avatar_url, username").eq("id", group.owner_id).single(),
+  ]);
 
   const isOwner = group.owner_id === userId;
-  const isJoined = !!memberRow.data || isOwner;
+  const isJoined = !!memberData || isOwner;
   let joinStatus: "owner" | "joined" | "requested" | "none" = "none";
   if (isOwner) joinStatus = "owner";
-  else if (memberRow.data) joinStatus = "joined";
-  else if (requestRow.data?.status === "pending") joinStatus = "requested";
+  else if (memberData) joinStatus = "joined";
+  else if (requestData?.status === "pending") joinStatus = "requested";
 
   res.json({
     success: true,

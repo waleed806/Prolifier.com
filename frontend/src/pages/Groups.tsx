@@ -285,7 +285,7 @@ function ImageMsg({
 }
 
 const ShareLinkModal = memo(({ group, onClose }: { group: Group; onClose: () => void }) => {
-  const link = `${window.location.origin}/communities/${group.id}`;
+  const link = `${window.location.origin}/communities/${group.slug || group.id}`;
   const copy = () => { navigator.clipboard.writeText(link).then(() => toast({ title: "Link copied! 🔗" })); };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
@@ -940,10 +940,14 @@ export default function Groups() {
   // Deep-link: /groups/:id — auto-open or prompt to join
   useEffect(() => {
     if (!deepLinkId || !user.id) return;
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     (async () => {
-      const { data } = await (supabase as any).from("groups").select("*").eq("id", deepLinkId).single();
+      const isUuid = UUID_RE.test(deepLinkId);
+      const { data } = isUuid
+        ? await (supabase as any).from("groups").select("*").eq("id", deepLinkId).single()
+        : await (supabase as any).from("groups").select("*").eq("slug", deepLinkId).single();
       if (!data) { toast({ title: "Community not found", variant: "destructive" }); return; }
-      setGroups(prev => prev.find(g => g.id === deepLinkId) ? prev : [data, ...prev]);
+      setGroups(prev => prev.find(g => g.id === data.id) ? prev : [data, ...prev]);
       openGroup(data);
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
