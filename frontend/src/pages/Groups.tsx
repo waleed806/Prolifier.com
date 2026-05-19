@@ -2356,7 +2356,7 @@ export default function Groups() {
       if (m.unsent || m.removed_by_admin) {
         const isMyTombstone = m.user_id === user.id;
         els.push(
-          <div key={m.id} className={"flex items-end gap-2 " + (isContinuation ? "mt-1" : "mt-5") + (isMyTombstone ? " justify-end" : "")}>
+          <div key={m.id} className={"flex items-end gap-2 max-w-full " + (isContinuation ? "mt-1" : "mt-5") + (isMyTombstone ? " justify-end" : "")}>
             {!isMyTombstone && (isLastInGroup
               ? (
                 <button onClick={() => navigate(`/profile/${m.user_id}`)}
@@ -2554,7 +2554,7 @@ export default function Groups() {
         els.push(
           <div key={m.id} id={`msg-${m.id}`}
             onClick={selectable ? () => setReportSelectedMsgIds(prev => { const s = new Set(prev); isSelected ? s.delete(m.id) : s.add(m.id); return s; }) : undefined}
-            className={"flex items-end gap-2 group relative select-none " + (isContinuation ? "mt-1" : "mt-5") + (isMentioned && !reportSelectionMode ? " -mx-1 px-1 rounded-xl bg-emerald-500/5" : "") + (selectable ? " cursor-pointer -mx-2 px-2 rounded-xl transition-colors " + (isSelected ? "bg-primary/10" : "hover:bg-muted/60") : "") + (isCurrentSearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/10" : isAnySearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/5" : "")}>
+            className={"flex items-end gap-2 max-w-full group relative select-none " + (isContinuation ? "mt-1" : "mt-5") + (isMentioned && !reportSelectionMode ? " -mx-1 px-1 rounded-xl bg-emerald-500/5" : "") + (selectable ? " cursor-pointer -mx-2 px-2 rounded-xl transition-colors " + (isSelected ? "bg-primary/10" : "hover:bg-muted/60") : "") + (isCurrentSearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/10" : isAnySearchMatch ? " -mx-1 px-1 rounded-xl bg-amber-400/5" : "")}>
             {/* Selection checkbox — before avatar for others' messages */}
             {selectable && (
               <div className={`h-5 w-5 rounded-full border-2 shrink-0 flex items-center justify-center mt-1.5 transition-colors ${isSelected ? "bg-primary border-primary" : "border-muted-foreground/40"}`}>

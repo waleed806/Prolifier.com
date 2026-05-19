@@ -1511,7 +1511,7 @@ export default function Messages() {
       </div>
     ) : null;
 
-    const rowCls = "group flex items-end gap-1";
+    const rowCls = "group flex items-end gap-1 max-w-full";
     const rowStyle: React.CSSProperties = { justifyContent: isMe ? "flex-end" : "flex-start" };
 
     const ReactionPills = () => reactions[m.id] && Object.keys(reactions[m.id]).length > 0 ? (
