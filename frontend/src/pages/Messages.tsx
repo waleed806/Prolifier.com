@@ -2150,7 +2150,7 @@ export default function Messages() {
               {/* Input bar */}
               {!reportSelectionMode && !recording && !isBlocked && (
                 <div className="p-3 border-t border-border shrink-0">
-                  <div className="flex items-center gap-2 bg-muted rounded-2xl px-3 py-1.5">
+                  <div className="flex items-center gap-2 bg-muted rounded-2xl px-3 py-1.5 overflow-hidden">
                     <div className="flex items-center gap-0.5 shrink-0">
                       <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => imageRef.current?.click()}
                         className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors disabled:opacity-40" title="Image">

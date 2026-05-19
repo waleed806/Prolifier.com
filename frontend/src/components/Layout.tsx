@@ -449,7 +449,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <>
     <UploadStatusBar />
-    <div className="min-h-screen flex bg-background">
+    <div className="min-h-screen flex bg-background overflow-x-hidden">
 
       {/* ── Desktop Sidebar ── */}
       <aside className="hidden md:flex flex-col w-64 border-r border-border bg-card fixed h-screen z-30">
@@ -557,7 +557,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       {/* ── Main content ── */}
-      <main className="flex-1 md:ml-64 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+      <main className="flex-1 md:ml-64 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 overflow-x-hidden min-w-0">
         {/* Mobile header */}
         <header
           className="md:hidden sticky top-0 z-20 bg-background/90 backdrop-blur-md border-b border-border px-4 flex items-center justify-between"

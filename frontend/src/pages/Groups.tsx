@@ -3717,7 +3717,7 @@ export default function Groups() {
 
           {/* Input bar — voice removed */}
           {isJoined && !reportSelectionMode && (
-            <div className="border-t border-border shrink-0">
+            <div className="border-t border-border shrink-0 overflow-hidden">
               <input ref={imageRef} type="file" accept="image/*" multiple className="hidden" onChange={e => handleFileInput(e, "image")} />
               <input ref={videoRef} type="file" accept="video/*" className="hidden" onChange={e => handleFileInput(e, "video")} />
               <input ref={fileRef} type="file" className="hidden" onChange={e => handleFileInput(e, "file")} />
@@ -3735,7 +3735,7 @@ export default function Groups() {
                 </div>
               )}
               <div className="p-3">
-                <div className="flex items-end gap-2 bg-muted rounded-xl px-3 py-1.5">
+                <div className="flex items-end gap-2 bg-muted rounded-xl px-3 py-1.5 overflow-hidden">
                   <div className="flex items-center gap-0.5 shrink-0 pb-0.5">
                     <button type="button" onClick={() => imageRef.current?.click()}
                       className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors" title="Send image">
@@ -3808,7 +3808,7 @@ export default function Groups() {
                       // Shift+Enter (desktop) inserts newline naturally (default textarea behaviour)
                     }}
                     placeholder="Message here…"
-                    className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none py-1 resize-none overflow-hidden leading-relaxed" />
+                    className="flex-1 min-w-0 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none py-1 resize-none overflow-hidden leading-relaxed" />
                   <button onClick={() => sendMessage(chatInput)} disabled={!chatInput.trim() || chatInput.trim().length > 1500}
                     className="h-7 w-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center hover:opacity-90 transition-opacity disabled:opacity-30 shrink-0 mb-0.5">
                     <Send className="h-3.5 w-3.5" />
