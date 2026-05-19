@@ -1388,10 +1388,10 @@ export default function Messages() {
           s === "pending" ? <Clock style={{ width:12, height:12, opacity:.55 }} /> :
           s === "sending" ? <Check style={{ width:14, height:14, opacity:.5 }} /> :
           s === "failed"  ? <WifiOff style={{ width:12, height:12, color:"rgba(255,80,80,.9)" }} /> :
-          // "sent" or legacy messages (no _status)
+          // "sent" or legacy — single tick until recipient opens conversation, then double tick
           m.read
-            ? <CheckCheck style={{ width:14, height:14, color: isMe ? "#a8d8f0" : "#53bdeb" }} />
-            : <CheckCheck style={{ width:14, height:14, opacity:.6 }} />
+            ? <CheckCheck style={{ width:14, height:14, opacity:.85 }} />
+            : <Check style={{ width:14, height:14, opacity:.6 }} />
         )}
       </div>
     );
