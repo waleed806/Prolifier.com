@@ -80,7 +80,8 @@
     font-weight: 700;
   }
   a, button { -webkit-tap-highlight-color: transparent; }
-  html { -webkit-text-size-adjust: 100%; }
+  html { -webkit-text-size-adjust: 100%; overflow-x: hidden; }
+  body { overflow-x: hidden; max-width: 100vw; }
 }
 
 @layer utilities {
