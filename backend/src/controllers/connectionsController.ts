@@ -126,6 +126,52 @@ export async function sendRequest(req: AuthRequest, res: Response): Promise<void
   res.status(201).json({ success: true, data });
 }
 
+// Returns current user's connections sorted by DM message frequency (for share dialog)
+export async function getShareSuggestions(req: AuthRequest, res: Response): Promise<void> {
+  const userId = req.user.id;
+
+  const { data: connData } = await supabaseAdmin
+    .from("connections")
+    .select("requester_id, receiver_id")
+    .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
+    .eq("status", "accepted");
+
+  if (!connData || connData.length === 0) {
+    res.json({ success: true, data: [] });
+    return;
+  }
+
+  const peerIds = connData.map((r: any) =>
+    r.requester_id === userId ? r.receiver_id : r.requester_id
+  );
+
+  const [{ data: msgData }, { data: profiles }] = await Promise.all([
+    supabaseAdmin
+      .from("messages")
+      .select("sender_id, receiver_id")
+      .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
+      .order("created_at", { ascending: false })
+      .limit(500),
+    supabaseAdmin
+      .from("profiles")
+      .select("id, name, avatar, avatar_url, color")
+      .in("id", peerIds),
+  ]);
+
+  const msgCounts: Record<string, number> = {};
+  for (const msg of (msgData || [])) {
+    const peer = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
+    if (peerIds.includes(peer)) msgCounts[peer] = (msgCounts[peer] || 0) + 1;
+  }
+
+  const sorted = [...peerIds]
+    .sort((a, b) => (msgCounts[b] || 0) - (msgCounts[a] || 0))
+    .map(id => (profiles || []).find((p: any) => p.id === id))
+    .filter(Boolean);
+
+  res.json({ success: true, data: sorted });
+}
+
 export async function acceptRequest(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user.id;
   const { requesterId } = req.params;

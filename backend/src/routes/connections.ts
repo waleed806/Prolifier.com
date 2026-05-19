@@ -4,13 +4,14 @@ import { validate } from "../middleware/validate";
 import {
   getConnections, getPendingRequests, sendRequest, acceptRequest,
   declineRequest, removeConnection, markRequestsRead, sendRequestSchema,
-  getUserConnections,
+  getUserConnections, getShareSuggestions,
 } from "../controllers/connectionsController";
 
 const router = Router();
 router.use(requireAuth as any);
 
 router.get("/", getConnections as any);
+router.get("/suggestions", getShareSuggestions as any);
 router.get("/requests", getPendingRequests as any);
 router.get("/user/:userId", getUserConnections as any);
 router.post("/", validate(sendRequestSchema), sendRequest as any);

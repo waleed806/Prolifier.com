@@ -615,16 +615,21 @@ function ShareDialog({ onClose, link, content }: {
   useEffect(() => {
     if (!user.id) return;
     (async () => {
-      const profiles = await apiGet<any[]>(`/api/connections/user/${user.id}`).catch(() => []);
-      const all = (profiles || []).map((p: any) => ({
-        id: p.id,
-        name: p.name || "Unknown",
-        avatar: p.avatar || "?",
-        avatarUrl: p.avatar_url || undefined,
-        color: p.color || "bg-primary",
-      }));
-      setConnections(all);
-      setLoadingConns(false);
+      try {
+        const profiles = await apiGet<any[]>("/api/connections/suggestions");
+        const all = (profiles || []).map((p: any) => ({
+          id: p.id,
+          name: p.name || "Unknown",
+          avatar: p.avatar || "?",
+          avatarUrl: p.avatar_url || undefined,
+          color: p.color || "bg-primary",
+        }));
+        setConnections(all);
+      } catch {
+        setConnections([]);
+      } finally {
+        setLoadingConns(false);
+      }
     })();
   }, [user.id]);
 
