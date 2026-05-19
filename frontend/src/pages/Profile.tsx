@@ -456,7 +456,7 @@ export default function Profile() {
   }, [savedPostsSet]);
 
   const handleShare = useCallback((postId: string) => {
-    const url = `${window.location.origin}/feed?highlight=${postId}`;
+    const url = `${window.location.origin}/post/${postId}`;
     navigator.clipboard?.writeText(url).then(() => toast({ title: "Link copied!" })).catch(() => {});
   }, []);
 

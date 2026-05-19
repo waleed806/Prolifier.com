@@ -187,7 +187,7 @@ export default function Notifications() {
       navigate("/communities");
     } else if (n.action.startsWith("post:")) {
       const postId = n.action.split(":")[1];
-      navigate(`/feed?post=${postId}`);
+      navigate(`/post/${postId}`);
     } else if (n.action.startsWith("collab:")) {
       const collabId = n.action.split(":")[1];
       navigate(`/feed?tab=collabs&collab=${collabId}`);

@@ -2058,7 +2058,7 @@ export default function Feed() {
   };
 
   const shareLink = shareTarget
-    ? `${window.location.origin}/feed?post=${shareTarget.id}`
+    ? `${window.location.origin}/post/${shareTarget.id}`
     : "";
   const filteredPosts = useMemo(() => {
     const base = posts.filter(p => {

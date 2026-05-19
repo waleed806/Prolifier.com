@@ -1535,7 +1535,7 @@ export default function Messages() {
       let share: any = null;
       try { share = JSON.parse(m.text); } catch { /* fallback */ }
       if (share) {
-        const link = share.type === "post" && share.id ? `/feed?post=${share.id}`
+        const link = share.type === "post" && share.id ? `/post/${share.id}`
           : share.type === "collab" && share.id ? `/feed?tab=collabs&collab=${share.id}` : "/feed";
         return (
           <div key={m.id} className={rowCls} style={rowStyle}>
