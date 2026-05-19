@@ -135,12 +135,13 @@ function previewText(text: string | null, mediaType: string | null): string {
 function renderTextWithLinks(text: string, isMe = false) {
   const URL_RE = /(https?:\/\/[^\s]+)/g;
   const parts = text.split(URL_RE);
+  const isInternal = (url: string) => /^https?:\/\/(app\.)?prolifier\.com/i.test(url);
   return parts.map((part, i) =>
     URL_RE.test(part) ? (
       <a
         key={i}
         href={part}
-        target="_blank"
+        target={isInternal(part) ? "_self" : "_blank"}
         rel="noopener noreferrer"
         className={`underline break-all ${isMe ? "text-white/90 decoration-white/60 hover:decoration-white" : "text-primary decoration-primary/60 hover:opacity-80"}`}
         onClick={e => e.stopPropagation()}

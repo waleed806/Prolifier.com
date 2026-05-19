@@ -161,8 +161,9 @@ function renderTextWithLinks(
 
   return parts.map((part, i) => {
     if (/^https?:\/\//i.test(part)) {
+      const isInternal = /^https?:\/\/(app\.)?prolifier\.com/i.test(part);
       return (
-        <a key={i} href={part} target="_blank" rel="noopener noreferrer"
+        <a key={i} href={part} target={isInternal ? "_self" : "_blank"} rel="noopener noreferrer"
           className={`underline break-all hover:opacity-80 ${isOwn ? "text-white/95 decoration-white/60" : "text-blue-600 dark:text-blue-400"}`}
           onClick={e => e.stopPropagation()}>
           {part}
