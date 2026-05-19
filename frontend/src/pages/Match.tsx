@@ -247,14 +247,17 @@ export default function Match() {
       .gte("created_at", todayStart);
     setIntrosToday(introCount ?? 0);
 
-    // Fetch all interactions — sent_intro AND skipped are both excluded from the active pool
-    const { data: interactions } = await (supabase as any)
-      .from("match_interactions")
-      .select("target_id, action")
-      .eq("user_id", user.id);
+    // Fetch interactions AND blocks in parallel
+    const [{ data: interactions }, { data: blockData }] = await Promise.all([
+      (supabase as any).from("match_interactions").select("target_id, action").eq("user_id", user.id),
+      (supabase as any).from("blocks").select("blocker_id, blocked_id").or(`blocker_id.eq.${user.id},blocked_id.eq.${user.id}`),
+    ]);
 
-    const excludedIds = new Set<string>(); // sent_intro + skipped → both excluded from pool
+    const excludedIds = new Set<string>(); // sent_intro + skipped + blocked (either direction) → excluded
     for (const row of (interactions || [])) excludedIds.add(row.target_id);
+    for (const b of (blockData || [])) {
+      excludedIds.add(b.blocker_id === user.id ? b.blocked_id : b.blocker_id);
+    }
 
     // Fetch all match_profiles (excluding self + all interacted targets)
     const { data: matchRows, error: matchErr } = await (supabase as any)
