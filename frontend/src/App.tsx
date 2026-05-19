@@ -59,6 +59,7 @@ const NotFound        = lazyWithReload(() => import("./pages/NotFound"));
 const Terms           = lazyWithReload(() => import("./pages/Terms"));
 const Privacy         = lazyWithReload(() => import("./pages/Privacy"));
 const PostRedirect    = lazyWithReload(() => import("./pages/PostRedirect"));
+const CommunitySlug  = lazyWithReload(() => import("./pages/CommunitySlug"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -216,6 +217,7 @@ function AppRoutes() {
         <Route path="/post/:id"      element={<PostRedirect />} />
         <Route path="/terms"         element={<Terms />} />
         <Route path="/privacy"       element={<Privacy />} />
+        <Route path="/:slug"         element={<ProtectedRoute><CommunitySlug /></ProtectedRoute>} />
         <Route path="*"              element={<NotFound />} />
       </Routes>
     </Suspense>
