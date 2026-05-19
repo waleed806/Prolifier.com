@@ -4,7 +4,7 @@ import { ArrowLeft, Users, Lock, Globe, MessageCircle, Calendar, Crown } from "l
 import Layout from "@/components/Layout";
 import { useUser } from "@/context/UserContext";
 import { toast } from "@/hooks/use-toast";
-import { getGroupById, joinGroup, leaveGroup, requestToJoin, cancelJoinRequest } from "@/api/communities";
+import { getGroupById, joinGroup, leaveGroup, requestToJoin, cancelJoinRequest } from "@/api/groups";
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
