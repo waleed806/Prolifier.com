@@ -8,6 +8,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     env:
       VERCEL_ORG_ID: team_OPsDnSSAZAsarDalcZAxI3NT
@@ -22,3 +23,4 @@ jobs:
 
       - name: Deploy to Vercel (build runs on Vercel servers)
         run: vercel --prod --yes --token=${{ secrets.VERCEL_TOKEN }}
+        timeout-minutes: 12
