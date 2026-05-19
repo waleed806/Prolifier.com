@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { WifiOff, RefreshCw } from "lucide-react";
 
@@ -7,8 +8,19 @@ interface Props {
 
 export default function OfflineBanner({ isSocketConnected = true }: Props) {
   const { isOnline } = useNetworkStatus();
+  const [show, setShow] = useState(false);
 
-  if (isOnline && isSocketConnected) return null;
+  const shouldShow = !isOnline || !isSocketConnected;
+
+  // Delay showing the banner by 1.5s so normal page-load socket connect
+  // doesn't flash "Reconnecting" before the socket has had time to connect.
+  useEffect(() => {
+    if (!shouldShow) { setShow(false); return; }
+    const t = setTimeout(() => setShow(true), 1500);
+    return () => clearTimeout(t);
+  }, [shouldShow]);
+
+  if (!show) return null;
 
   const reconnecting = isOnline && !isSocketConnected;
 
