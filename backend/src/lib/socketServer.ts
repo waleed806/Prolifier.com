@@ -542,20 +542,22 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
         .from("mutes").select("id")
         .eq("muter_id", receiverId).eq("muted_id", userId)
         .maybeSingle()
-        .then(({ data: muteCheck }) => {
-          if (!muteCheck) {
-            supabaseAdmin.from("notifications").insert({
-              user_id: receiverId,
-              type: "message",
-              text: `${name} sent you a message`,
-              subtext: text?.slice(0, 60) || null,
-              action: `message:${userId}`,
-              actor_id: userId,
-              read: false,
-            }).then(() => {});
-          }
-        })
-        .catch(() => {});
+        .then(
+          ({ data: muteCheck }) => {
+            if (!muteCheck) {
+              supabaseAdmin.from("notifications").insert({
+                user_id: receiverId,
+                type: "message",
+                text: `${name} sent you a message`,
+                subtext: text?.slice(0, 60) || null,
+                action: `message:${userId}`,
+                actor_id: userId,
+                read: false,
+              }).then(() => {});
+            }
+          },
+          () => {},
+        );
     });
 
     // ── dm:read ────────────────────────────────────────────────────────────
