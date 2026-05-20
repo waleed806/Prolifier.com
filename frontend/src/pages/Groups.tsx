@@ -1346,17 +1346,38 @@ export default function Groups() {
   }, [searchMatchIndex, searchMatchIds]);
 
 
-  // ── Exit report selection mode on browser/hardware back ───────────────────
+  // ── Hardware back button: exit report mode → then close group chat ──────────
+  // Registered once; checks live refs so no deps cause stale-closure issues.
+  const reportSelectionModeRef = useRef(false);
+  useEffect(() => { reportSelectionModeRef.current = reportSelectionMode; }, [reportSelectionMode]);
+
   useEffect(() => {
-    if (!reportSelectionMode) return;
-    const handlePopstate = () => {
-      setReportSelectionMode(false);
-      setReportSelectedMsgIds(new Set());
-      setReportType("");
+    const onPop = () => {
+      if (reportSelectionModeRef.current) {
+        // First back press: exit report mode, stay in chat (re-push group URL)
+        setReportSelectionMode(false);
+        setReportSelectedMsgIds(new Set());
+        setReportType("");
+        if (activeGroupIdRef.current) {
+          window.history.pushState({ prf_grp: activeGroupIdRef.current }, "", `/communities/${activeGroupIdRef.current}`);
+        }
+        return;
+      }
+      if (viewRef.current === "group") {
+        // Second back press (or first if not in report mode): close group, show list
+        viewRef.current = "list";
+        activeGroupIdRef.current = undefined;
+        setView("list");
+        setActiveGroup(null);
+        // If browser navigated away from /communities entirely, correct the URL
+        if (!window.location.pathname.startsWith("/communities")) {
+          window.history.replaceState({}, "", "/communities");
+        }
+      }
     };
-    window.addEventListener("popstate", handlePopstate);
-    return () => window.removeEventListener("popstate", handlePopstate);
-  }, [reportSelectionMode]);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // ── Open group — don't await; switch view instantly ──────────────────────
   const openGroup = (group: Group) => {
@@ -1406,6 +1427,11 @@ export default function Groups() {
           setPendingRequestCount(reqs.length);
         })
         .catch(() => { /* user isn't admin — ignore */ });
+    }
+    // Push a history entry so the hardware back button closes this chat instead
+    // of navigating to a previous page. Only push if not already at this group URL.
+    if (window.location.pathname !== `/communities/${group.id}`) {
+      window.history.pushState({ prf_grp: group.id }, "", `/communities/${group.id}`);
     }
   };
 
@@ -2472,7 +2498,7 @@ export default function Groups() {
                       {m.media_type === "video" && m.media_url && (
                         <div className="relative group/vid w-full">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
-                          <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
+                          <button onClick={e => { e.stopPropagation(); setLightbox({ type: "video", url: m.media_url! }); }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">
                             <Maximize2 className="h-3.5 w-3.5" />
@@ -2630,7 +2656,7 @@ export default function Groups() {
                       {m.media_type === "video" && m.media_url && (
                         <div className="relative group/vid w-full">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
-                          <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
+                          <button onClick={e => { e.stopPropagation(); setLightbox({ type: "video", url: m.media_url! }); }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
                             title="Fullscreen">
                             <Maximize2 className="h-3.5 w-3.5" />
@@ -3434,6 +3460,7 @@ export default function Groups() {
               }
               if (activeGroup) { markRead(activeGroup.id); try { localStorage.setItem(`prf_read_${user.id}_${activeGroup.id}`, new Date().toISOString()); } catch { /* ignore */ } setUnreadCounts(prev => ({ ...prev, [activeGroup.id]: 0 })); }
               viewRef.current = "list"; activeGroupIdRef.current = undefined; setView("list"); setMsgMenuId(null); setEditingMsgId(null);
+              window.history.replaceState({}, "", "/communities");
             }}
               className="text-muted-foreground hover:text-foreground transition-colors">
               <ArrowLeft className="h-5 w-5" />
@@ -3888,6 +3915,29 @@ export default function Groups() {
             </div>
           );
         })()}
+
+        {/* Video lightbox — fullscreen video modal with Save + Minimize buttons */}
+        {lightbox && lightbox.type === "video" && (
+          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black select-none" onClick={() => setLightbox(null)}>
+            <button onClick={() => setLightbox(null)}
+              className="absolute top-4 right-4 h-9 px-3 rounded-full bg-white/15 hover:bg-white/25 flex items-center gap-1.5 text-white text-xs transition-colors z-20">
+              <X className="h-4 w-4" /> Minimize
+            </button>
+            <video
+              src={lightbox.url}
+              controls
+              autoPlay
+              disablePictureInPicture
+              controlsList="nodownload nopictureinpicture noplaybackrate"
+              className="max-w-[95vw] max-h-[80vh] rounded-xl"
+              onClick={e => e.stopPropagation()}
+            />
+            <button onClick={async e => { e.stopPropagation(); const blob = await fetch(lightbox!.url).then(r => r.blob()); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "video.mp4"; a.click(); URL.revokeObjectURL(a.href); }}
+              className="absolute bottom-4 right-4 h-9 px-3 rounded-full bg-white/10 hover:bg-white/20 flex items-center gap-2 text-white text-xs transition-colors z-20">
+              <Download className="h-4 w-4" /> Save
+            </button>
+          </div>
+        )}
 
         {/* Report type picker sheet — shown before entering selection mode */}
         {showReportTypeSheet && (

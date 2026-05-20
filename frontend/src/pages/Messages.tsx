@@ -291,6 +291,11 @@ export default function Messages() {
   const selectedIdRef = useRef<string | null>(null);
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
 
+  // Ref tracks previous showMobileChat to detect the open transition
+  const prevShowMobileChatRef = useRef(false);
+  // Ref holds the latest "close chat" callback so the popstate listener (registered once) always has the latest state
+  const closeChatOnPopRef = useRef<(() => void) | null>(null);
+
   const selectedConvo = conversations.find(c => c.id === selectedId) ?? null;
 
   // IDs of messages we inserted ourselves (optimistic → real). The realtime
@@ -728,6 +733,34 @@ export default function Messages() {
     window.history.replaceState({}, "", `/messages?with=${selectedId}`);
   }, [selectedId, searchParams]);
 
+  // Push a browser history entry when the mobile chat panel first opens so the
+  // hardware back button closes the chat instead of navigating to another page.
+  useEffect(() => {
+    const opening = showMobileChat && !prevShowMobileChatRef.current;
+    prevShowMobileChatRef.current = showMobileChat;
+    if (opening && selectedId) {
+      window.history.pushState({ prf_msg_chat: selectedId }, "", `/messages?with=${selectedId}`);
+    }
+  }, [showMobileChat, selectedId]);
+
+  // Keep the pop callback in sync with current state so the single registered
+  // listener always has the latest values without re-registering.
+  useEffect(() => {
+    closeChatOnPopRef.current = showMobileChat
+      ? () => {
+          setReportSelectionMode(false);
+          setReportSelectedMsgIds(new Set());
+          setShowMobileChat(false);
+        }
+      : null;
+  }, [showMobileChat]);
+
+  // Register popstate once; delegate to closeChatOnPopRef so deps never change.
+  useEffect(() => {
+    const onPop = () => { closeChatOnPopRef.current?.(); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   const MSG_PAGE = 50;
 
@@ -2331,8 +2364,8 @@ export default function Messages() {
       {/* Lightbox */}
       {mediaPreview && (
         <div className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center" onClick={() => setMediaPreview(null)}>
-          <button className="absolute top-4 right-4 h-9 w-9 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 z-20" onClick={() => setMediaPreview(null)}>
-            <X className="h-5 w-5" />
+          <button className="absolute top-4 right-4 h-9 px-3 rounded-full bg-white/10 flex items-center gap-1.5 text-white text-xs hover:bg-white/20 z-20" onClick={() => setMediaPreview(null)}>
+            <X className="h-4 w-4" /> {mediaPreview.type === "video" ? "Minimize" : <span className="sr-only">Close</span>}
           </button>
           {mediaPreview.type === "image" && (() => {
             const urls = mediaPreview.urls && mediaPreview.urls.length > 1 ? mediaPreview.urls : null;
@@ -2384,15 +2417,15 @@ export default function Messages() {
             );
           })()}
           {mediaPreview.type === "video" && (
-            <>
+            <div className="w-full h-full flex items-center justify-center" onClick={e => e.stopPropagation()}>
               <video src={mediaPreview.url} controls autoPlay disablePictureInPicture
                 controlsList="nodownload nopictureinpicture noplaybackrate"
-                className="max-w-[95vw] max-h-[90vh] rounded-xl" onClick={e => e.stopPropagation()} />
+                className="max-w-[95vw] max-h-[80vh] rounded-xl" />
               <button onClick={async e => { e.stopPropagation(); const blob = await fetch(mediaPreview!.url).then(r => r.blob()); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "video.mp4"; a.click(); URL.revokeObjectURL(a.href); }}
-                className="absolute top-4 right-16 h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors z-10">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                className="absolute bottom-4 right-4 h-9 px-3 rounded-full bg-white/10 hover:bg-white/20 flex items-center gap-2 text-white text-xs transition-colors z-10">
+                <Download className="h-4 w-4" /> Save
               </button>
-            </>
+            </div>
           )}
         </div>
       )}
