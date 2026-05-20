@@ -2459,7 +2459,7 @@ export default function Groups() {
                       nativeWidth={m.media_width} nativeHeight={m.media_height}
                     />
                   ) : (
-                    <div className="bg-primary text-primary-foreground rounded-2xl overflow-hidden max-w-full">
+                    <div className="bg-primary text-primary-foreground rounded-2xl overflow-hidden" style={m.media_type === "video" && m.media_url ? { width: "100%" } : { maxWidth: "100%" }}>
                       {m.reply_to_id && (
                         <div onClick={() => { const el = document.getElementById(`msg-${m.reply_to_id}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
                           className="flex items-start gap-1.5 mx-3 mt-2 mb-1.5 pl-2 border-l-2 border-white/40 cursor-pointer hover:bg-white/10 rounded-r-lg transition-colors">
@@ -2470,7 +2470,7 @@ export default function Groups() {
                         </div>
                       )}
                       {m.media_type === "video" && m.media_url && (
-                        <div className="relative group/vid">
+                        <div className="relative group/vid w-full">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"
@@ -2617,7 +2617,7 @@ export default function Groups() {
                       nativeWidth={m.media_width} nativeHeight={m.media_height}
                     />
                   ) : (
-                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50">
+                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50" style={m.media_type === "video" && m.media_url ? { width: "100%" } : undefined}>
                       {m.reply_to_id && (
                         <div onClick={() => { const el = document.getElementById(`msg-${m.reply_to_id}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
                           className="flex items-start gap-1.5 mx-3 mt-2 mb-1.5 pl-2 border-l-2 border-primary/40 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 rounded-r-lg transition-colors">
@@ -2628,7 +2628,7 @@ export default function Groups() {
                         </div>
                       )}
                       {m.media_type === "video" && m.media_url && (
-                        <div className="relative group/vid">
+                        <div className="relative group/vid w-full">
                           <VideoMessage url={m.media_url} nativeWidth={m.media_width} nativeHeight={m.media_height} isMe={m.user_id === user.id} controlsList="nodownload noplaybackrate nopictureinpicture" />
                           <button onClick={e => { const vid = e.currentTarget.parentElement?.querySelector("video") as HTMLVideoElement | null; if (vid) { (vid.requestFullscreen?.() as any) ?? (vid as any).webkitRequestFullscreen?.(); } }}
                             className="absolute top-2 left-2 h-7 w-7 rounded-full bg-black/50 hover:bg-black/75 flex items-center justify-center text-white opacity-0 group-hover/vid:opacity-100 transition-opacity z-10"

@@ -79,13 +79,12 @@ export function VideoMessage({
     <div
       ref={containerRef}
       style={{
-        width: 280,
+        width: "min(280px, 100%)",
         aspectRatio: ratio,
         position: "relative",
         overflow: "hidden",
         borderRadius: 12,
         background: "#111",
-        flexShrink: 0,
       }}
     >
       {/* ── Loaded: video fills container exactly ── */}
