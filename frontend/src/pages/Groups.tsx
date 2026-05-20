@@ -573,8 +573,8 @@ export default function Groups() {
   const viewRef = useRef(view);
   const activeGroupIdRef = useRef<string | undefined>(undefined);
   // Ref mirrors lightbox state so the single popstate listener can read it without stale closure
-  const lightboxRef = useRef<typeof lightbox>(null);
-  useEffect(() => { lightboxRef.current = lightbox; }, [lightbox]);
+  const lightboxStateRef = useRef<typeof lightbox>(null);
+  useEffect(() => { lightboxStateRef.current = lightbox; }, [lightbox]);
   // Track previous lightbox to detect open transition (null → non-null)
   const lightboxWasOpenRef = useRef(false);
 
@@ -1368,7 +1368,7 @@ export default function Groups() {
   useEffect(() => {
     const onPop = () => {
       // Layer 1 (innermost): close media lightbox, stay in chat
-      if (lightboxRef.current !== null) {
+      if (lightboxStateRef.current !== null) {
         setLightbox(null);
         return;
       }

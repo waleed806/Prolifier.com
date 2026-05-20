@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, Component, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -60,6 +60,29 @@ const Terms           = lazyWithReload(() => import("./pages/Terms"));
 const Privacy         = lazyWithReload(() => import("./pages/Privacy"));
 const PostRedirect    = lazyWithReload(() => import("./pages/PostRedirect"));
 const CommunitySlug  = lazyWithReload(() => import("./pages/CommunitySlug"));
+
+// Catches URIError thrown by React Router when the browser URL contains
+// invalid percent-encoded bytes (e.g. /%c0 sent by vulnerability scanners).
+class RouterErrorBoundary extends Component<
+  { children: ReactNode },
+  { caught: boolean }
+> {
+  state = { caught: false };
+  static getDerivedStateFromError() { return { caught: true }; }
+  render() {
+    if (this.state.caught) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-background">
+          <div className="text-center space-y-2">
+            <p className="text-2xl font-bold text-foreground">404</p>
+            <p className="text-sm text-muted-foreground">Page not found</p>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -236,9 +259,11 @@ const App = () => (
                 Mounted outside BrowserRouter so it covers everything including
                 the router itself and cannot be escaped via navigation. */}
             <MaintenanceOverlay />
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-              <AppRoutes />
-            </BrowserRouter>
+            <RouterErrorBoundary>
+              <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <AppRoutes />
+              </BrowserRouter>
+            </RouterErrorBoundary>
           </TooltipProvider>
         </QueryClientProvider>
       </UploadQueueProvider>
