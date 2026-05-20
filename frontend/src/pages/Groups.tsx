@@ -4134,14 +4134,14 @@ export default function Groups() {
   return (
     <Layout>
       <div className="max-w-4xl mx-auto px-4 py-6">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <h1 className="font-display text-2xl font-bold">Communities</h1>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button onClick={fetchGroups} title="Refresh"
-              className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors">
+              className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted transition-colors shrink-0">
               <RefreshCw className={`h-4 w-4 ${loadingGroups ? "animate-spin" : ""}`} />
             </button>
-            <Button size="sm" className="gap-1.5" onClick={() => {
+            <Button size="sm" className="gap-1.5 whitespace-nowrap" onClick={() => {
               const ownedCount = groups.filter(g => g.owner_id === user.id).length;
               if (ownedCount >= 10) {
                 toast({ title: "Community limit reached", description: "You can only own 10 communities. Delete one to create a new one.", variant: "destructive" });
