@@ -2172,10 +2172,10 @@ export default function Feed() {
               <Textarea
                 value={postDialog.content}
                 onChange={e => setPostDialog(d => ({ ...d, content: e.target.value }))}
-                maxLength={500}
+                maxLength={1000}
                 placeholder="Share what you're working on, ask for advice, or celebrate a win..." rows={4}/>
               <p className="text-xs text-muted-foreground text-right mt-1">
-                {postDialog.content.length}/500
+                {postDialog.content.length}/1000
               </p>
             </div>
             <div>

@@ -784,8 +784,8 @@ export default function Profile() {
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">About</p>
               {editing ? (
                 <>
-                  <Textarea value={draftBio} onChange={e => setDraftBio(e.target.value)} maxLength={100} rows={3} placeholder="Tell people about yourself..." />
-                  <p className="text-xs text-muted-foreground text-right mt-1">{draftBio.length}/100</p>
+                  <Textarea value={draftBio} onChange={e => setDraftBio(e.target.value)} maxLength={160} rows={3} placeholder="Tell people about yourself..." />
+                  <p className="text-xs text-muted-foreground text-right mt-1">{draftBio.length}/160</p>
                 </>
               ) : (
                 <p className="text-sm text-foreground leading-relaxed">{user.bio || <span className="text-muted-foreground italic">No bio yet</span>}</p>

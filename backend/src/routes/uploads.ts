@@ -21,7 +21,7 @@ const imageUpload = multer({
 
 const videoUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 200 * 1024 * 1024 }, // 200 MB hard limit
+  limits: { fileSize: 100 * 1024 * 1024 }, // 100 MB hard limit (feed max)
   fileFilter: (_, file, cb) => {
     const allowed = ["video/mp4", "video/quicktime", "video/x-m4v"];
     cb(null, allowed.includes(file.mimetype));

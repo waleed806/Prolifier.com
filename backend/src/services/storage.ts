@@ -5,7 +5,7 @@ import { supabaseAdmin } from "../lib/supabase";
 
 const IMAGE_CONFIG = {
   feed:   { maxWidthPx: 1080, targetKB: 400,  hardLimitMB: 20 },
-  avatar: { maxWidthPx: 400,  targetKB: 150,  hardLimitMB: 5  },
+  avatar: { maxWidthPx: 400,  targetKB: 150,  hardLimitMB: 15 },
   // chat: client controls dimensions via quality selector; backend only enforces
   // a generous upper bound (1920px) and a higher KB budget so 720p/HD aren't re-shrunk.
   chat:   { maxWidthPx: 1920, targetKB: 1500, hardLimitMB: 20 },
@@ -82,8 +82,8 @@ export async function uploadAvatar(
     throw new Error(`Unsupported image type: ${mimetype}`);
   }
 
-  if (buffer.length > 5 * 1024 * 1024) {
-    throw new Error("Avatar exceeds 5MB limit");
+  if (buffer.length > 15 * 1024 * 1024) {
+    throw new Error("Avatar exceeds 15MB limit");
   }
 
   const webpBuffer = await sharp(buffer)
@@ -107,8 +107,8 @@ export async function uploadAvatar(
 // ── Video ────────────────────────────────────────────────────────────────────
 
 const VIDEO_CONFIG = {
-  feed: { maxSizeMB: 200, minDurationS: 3,  maxDurationS: 120 },
-  chat: { maxSizeMB: 100, minDurationS: 0,  maxDurationS: 60  },
+  feed: { maxSizeMB: 100, minDurationS: 3,  maxDurationS: 600 },
+  chat: { maxSizeMB: 25,  minDurationS: 0,  maxDurationS: 300 },
 } as const;
 
 export type VideoContext = keyof typeof VIDEO_CONFIG;
