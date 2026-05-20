@@ -2428,7 +2428,7 @@ export default function Messages() {
                 )}
                 {/* Save button */}
                 <button onClick={async e => { e.stopPropagation(); const blob = await fetch(src).then(r => r.blob()); const ext = blob.type.split("/")[1] || "jpg"; const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `image.${ext}`; a.click(); URL.revokeObjectURL(a.href); }}
-                  className="absolute bottom-4 right-4 h-9 px-3 rounded-full bg-white/10 hover:bg-white/20 flex items-center gap-2 text-white text-xs transition-colors">
+                  className="absolute top-4 right-16 md:top-auto md:bottom-4 md:right-4 h-9 px-3 rounded-full bg-white/10 hover:bg-white/20 flex items-center gap-2 text-white text-xs transition-colors">
                   <Download className="h-4 w-4" /> Save
                 </button>
               </div>
