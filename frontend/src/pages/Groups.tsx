@@ -2492,9 +2492,9 @@ export default function Groups() {
               ) : (
                 <div className="relative group/bbl w-full flex flex-col items-end">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
-                    <div className="rounded-2xl overflow-hidden bg-primary w-full" style={{ maxWidth: 280 }}>
+                    <div className="rounded-2xl overflow-hidden bg-primary flex flex-col" style={{ width: 280, maxWidth: "100%" }}>
                       <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); const idx = i < 0 ? 0 : i; setLbIdx(idx); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: idx }); }} />
-                      {m.text && <p className="px-3 py-1.5 text-sm text-primary-foreground break-all">{m.text}</p>}
+                      {m.text && <p className="w-full px-3 py-1.5 text-sm text-primary-foreground break-all">{m.text}</p>}
                     </div>
                   ) : m.media_type === "image" && (m.media_url || (m.media_urls && m.media_urls.length === 1)) ? (
                     <ImageMsg
@@ -2650,9 +2650,9 @@ export default function Groups() {
               ) : (
                 <div className="relative group/bbl">
                   {m.media_type === "image" && m.media_urls && m.media_urls.length >= 2 ? (
-                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50 w-full" style={{ maxWidth: 280 }}>
+                    <div className="rounded-2xl overflow-hidden bg-muted border border-border/50 flex flex-col" style={{ width: 280, maxWidth: "100%" }}>
                       <MediaCollage urls={m.media_urls} maxWidth={280} onOpen={(url) => { const i = m.media_urls!.indexOf(url); const idx = i < 0 ? 0 : i; setLbIdx(idx); setLightbox({ type: "image", url, urls: m.media_urls!, lbIdx: idx }); }} />
-                      {m.text && <p className="px-3 py-1.5 text-sm text-foreground break-all">{m.text}</p>}
+                      {m.text && <p className="w-full px-3 py-1.5 text-sm text-foreground break-all">{m.text}</p>}
                     </div>
                   ) : m.media_type === "image" && (m.media_url || (m.media_urls && m.media_urls.length === 1)) ? (
                     <ImageMsg

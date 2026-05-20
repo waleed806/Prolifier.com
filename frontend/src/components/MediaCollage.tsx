@@ -22,7 +22,7 @@ export function MediaCollage({ urls, onOpen, maxWidth = 280 }: MediaCollageProps
   // ── 1 ────────────────────────────────────────────────────────────────────
   if (count === 1) {
     return (
-      <div style={{ width: maxWidth, borderRadius: 12, overflow: "hidden" }}>
+      <div style={{ width: "100%", borderRadius: 12, overflow: "hidden" }}>
         <MediaMessage url={urls[0]} onClick={() => onOpen(urls[0])} />
       </div>
     );
@@ -31,7 +31,7 @@ export function MediaCollage({ urls, onOpen, maxWidth = 280 }: MediaCollageProps
   // ── 2 ────────────────────────────────────────────────────────────────────
   if (count === 2) {
     return (
-      <div style={{ display: "flex", gap, width: maxWidth, borderRadius: 12, overflow: "hidden" }}>
+      <div style={{ display: "flex", gap, width: "100%", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ ...cellStyle, flex: 1, aspectRatio: "1/1" }}>
           <MediaMessage url={urls[0]} onClick={() => onOpen(urls[0])} fill />
         </div>
@@ -45,7 +45,7 @@ export function MediaCollage({ urls, onOpen, maxWidth = 280 }: MediaCollageProps
   // ── 3 ────────────────────────────────────────────────────────────────────
   if (count === 3) {
     return (
-      <div style={{ display: "flex", gap, width: maxWidth, borderRadius: 12, overflow: "hidden" }}>
+      <div style={{ display: "flex", gap, width: "100%", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ ...cellStyle, flex: "0 0 calc(60% - 1px)", aspectRatio: "1/1" }}>
           <MediaMessage url={urls[0]} onClick={() => onOpen(urls[0])} fill />
         </div>
@@ -64,7 +64,7 @@ export function MediaCollage({ urls, onOpen, maxWidth = 280 }: MediaCollageProps
   // ── 4 ────────────────────────────────────────────────────────────────────
   if (count === 4) {
     return (
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap, width: maxWidth, borderRadius: 12, overflow: "hidden" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap, width: "100%", borderRadius: 12, overflow: "hidden" }}>
         {urls.map((url, i) => (
           <div key={i} style={{ ...cellStyle, aspectRatio: "1/1" }}>
             <MediaMessage url={url} onClick={() => onOpen(url)} fill />
@@ -78,7 +78,7 @@ export function MediaCollage({ urls, onOpen, maxWidth = 280 }: MediaCollageProps
   const shown = urls.slice(0, 4);
   const more = count - 4;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap, width: maxWidth, borderRadius: 12, overflow: "hidden" }}>
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap, width: "100%", borderRadius: 12, overflow: "hidden" }}>
       {shown.map((url, i) => {
         const isLast = i === 3;
         return (
