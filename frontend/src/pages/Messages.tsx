@@ -293,8 +293,13 @@ export default function Messages() {
 
   // Ref tracks previous showMobileChat to detect the open transition
   const prevShowMobileChatRef = useRef(false);
-  // Ref holds the latest "close chat" callback so the popstate listener (registered once) always has the latest state
-  const closeChatOnPopRef = useRef<(() => void) | null>(null);
+  // Track previous mediaPreview to detect open transition
+  const mediaPreviewWasOpenRef = useRef(false);
+  // Ref mirrors mediaPreview for the single popstate listener
+  const mediaPreviewRef = useRef<typeof mediaPreview>(null);
+  useEffect(() => { mediaPreviewRef.current = mediaPreview; }, [mediaPreview]);
+  // Ref holds the latest back-handler: checked by the single registered popstate listener
+  const handleBackRef = useRef<(() => void) | null>(null);
 
   const selectedConvo = conversations.find(c => c.id === selectedId) ?? null;
 
@@ -733,8 +738,16 @@ export default function Messages() {
     window.history.replaceState({}, "", `/messages?with=${selectedId}`);
   }, [selectedId, searchParams]);
 
-  // Push a browser history entry when the mobile chat panel first opens so the
-  // hardware back button closes the chat instead of navigating to another page.
+  // Layer 1 (innermost): push history when media preview opens
+  useEffect(() => {
+    const opening = mediaPreview !== null && !mediaPreviewWasOpenRef.current;
+    mediaPreviewWasOpenRef.current = mediaPreview !== null;
+    if (opening) {
+      window.history.pushState({ prf_msg_media: true }, "", window.location.href);
+    }
+  }, [mediaPreview]);
+
+  // Layer 2: push history when the mobile chat panel first opens
   useEffect(() => {
     const opening = showMobileChat && !prevShowMobileChatRef.current;
     prevShowMobileChatRef.current = showMobileChat;
@@ -743,21 +756,26 @@ export default function Messages() {
     }
   }, [showMobileChat, selectedId]);
 
-  // Keep the pop callback in sync with current state so the single registered
-  // listener always has the latest values without re-registering.
+  // Keep back-handler ref in sync (innermost layer takes priority)
   useEffect(() => {
-    closeChatOnPopRef.current = showMobileChat
-      ? () => {
-          setReportSelectionMode(false);
-          setReportSelectedMsgIds(new Set());
-          setShowMobileChat(false);
-        }
-      : null;
-  }, [showMobileChat]);
+    if (mediaPreview !== null) {
+      // Innermost: close media preview, stay in chat
+      handleBackRef.current = () => setMediaPreview(null);
+    } else if (showMobileChat) {
+      // Next: close chat panel (also clears report mode)
+      handleBackRef.current = () => {
+        setReportSelectionMode(false);
+        setReportSelectedMsgIds(new Set());
+        setShowMobileChat(false);
+      };
+    } else {
+      handleBackRef.current = null;
+    }
+  }, [mediaPreview, showMobileChat]);
 
-  // Register popstate once; delegate to closeChatOnPopRef so deps never change.
+  // Register popstate once; delegate to handleBackRef so deps never change.
   useEffect(() => {
-    const onPop = () => { closeChatOnPopRef.current?.(); };
+    const onPop = () => { handleBackRef.current?.(); };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -1899,7 +1917,7 @@ export default function Messages() {
             <>
               {/* Header */}
               <div className="p-4 border-b border-border flex items-center gap-3 shrink-0 bg-card/80 backdrop-blur-sm">
-                <button className="md:hidden text-muted-foreground hover:text-foreground" onClick={() => setShowMobileChat(false)}>
+                <button className="md:hidden text-muted-foreground hover:text-foreground" onClick={() => { setShowMobileChat(false); setMediaPreview(null); }}>
                   <ArrowLeft className="h-5 w-5" />
                 </button>
                 {/* Clickable profile area — disabled when anonymized */}

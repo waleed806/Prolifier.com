@@ -264,15 +264,24 @@ function ImageLightbox({ images, startIndex, onClose }: { images: string[]; star
   const [current, setCurrent] = useState(startIndex ?? 0);
   const prev = () => setCurrent(i => (i - 1 + images.length) % images.length);
   const next = () => setCurrent(i => (i + 1) % images.length);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
       if (e.key === "ArrowLeft" && images.length > 1) prev();
       if (e.key === "ArrowRight" && images.length > 1) next();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onClose, images.length]);
+  }, [images.length]);
+  // Push history on mount so hardware back closes the lightbox instead of navigating away
+  useEffect(() => {
+    window.history.pushState({ prf_lightbox: true }, "", window.location.href);
+    const onPop = () => onCloseRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-sm p-4 animate-in fade-in duration-150"

@@ -572,6 +572,11 @@ export default function Groups() {
   // without stale closures. Updated synchronously in openGroup + setView calls.
   const viewRef = useRef(view);
   const activeGroupIdRef = useRef<string | undefined>(undefined);
+  // Ref mirrors lightbox state so the single popstate listener can read it without stale closure
+  const lightboxRef = useRef<typeof lightbox>(null);
+  useEffect(() => { lightboxRef.current = lightbox; }, [lightbox]);
+  // Track previous lightbox to detect open transition (null → non-null)
+  const lightboxWasOpenRef = useRef(false);
 
   const isOwner = activeGroup ? activeGroup.owner_id === user.id : false;
   const isAdmin = isOwner || members.find(m => m.id === user.id)?.role === "admin";
@@ -1346,15 +1351,29 @@ export default function Groups() {
   }, [searchMatchIndex, searchMatchIds]);
 
 
-  // ── Hardware back button: exit report mode → then close group chat ──────────
-  // Registered once; checks live refs so no deps cause stale-closure issues.
+  // ── Push history entry when lightbox opens (enables back-to-close) ──────────
+  useEffect(() => {
+    const opening = lightbox !== null && !lightboxWasOpenRef.current;
+    lightboxWasOpenRef.current = lightbox !== null;
+    if (opening) {
+      window.history.pushState({ prf_lightbox: true }, "", window.location.href);
+    }
+  }, [lightbox]);
+
+  // ── Hardware back button: lightbox → report mode → group chat ───────────────
+  // Single listener registered once; all state access via refs to avoid stale closures.
   const reportSelectionModeRef = useRef(false);
   useEffect(() => { reportSelectionModeRef.current = reportSelectionMode; }, [reportSelectionMode]);
 
   useEffect(() => {
     const onPop = () => {
+      // Layer 1 (innermost): close media lightbox, stay in chat
+      if (lightboxRef.current !== null) {
+        setLightbox(null);
+        return;
+      }
+      // Layer 2: exit report selection mode, stay in chat (re-push group URL)
       if (reportSelectionModeRef.current) {
-        // First back press: exit report mode, stay in chat (re-push group URL)
         setReportSelectionMode(false);
         setReportSelectedMsgIds(new Set());
         setReportType("");
@@ -1363,13 +1382,13 @@ export default function Groups() {
         }
         return;
       }
+      // Layer 3: close group chat, show community list
       if (viewRef.current === "group") {
-        // Second back press (or first if not in report mode): close group, show list
         viewRef.current = "list";
         activeGroupIdRef.current = undefined;
         setView("list");
         setActiveGroup(null);
-        // If browser navigated away from /communities entirely, correct the URL
+        setLightbox(null);
         if (!window.location.pathname.startsWith("/communities")) {
           window.history.replaceState({}, "", "/communities");
         }
@@ -1396,6 +1415,7 @@ export default function Groups() {
     setView("group");
     setMembers([]);
     setSettingsPanel(null);
+    setLightbox(null); // clear any stale media viewer from a previous session
     setMentionMsgIds([]);
     mentionJumpIdx.current = 0;
     // Reset chat search so reopening the same group doesn't show stale results
@@ -3459,7 +3479,7 @@ export default function Groups() {
                 return;
               }
               if (activeGroup) { markRead(activeGroup.id); try { localStorage.setItem(`prf_read_${user.id}_${activeGroup.id}`, new Date().toISOString()); } catch { /* ignore */ } setUnreadCounts(prev => ({ ...prev, [activeGroup.id]: 0 })); }
-              viewRef.current = "list"; activeGroupIdRef.current = undefined; setView("list"); setMsgMenuId(null); setEditingMsgId(null);
+              viewRef.current = "list"; activeGroupIdRef.current = undefined; setView("list"); setMsgMenuId(null); setEditingMsgId(null); setLightbox(null);
               window.history.replaceState({}, "", "/communities");
             }}
               className="text-muted-foreground hover:text-foreground transition-colors">
