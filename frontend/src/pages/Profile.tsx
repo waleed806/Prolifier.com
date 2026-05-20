@@ -471,12 +471,16 @@ export default function Profile() {
   };
 
   const handleDeletePost = async (postId: string) => {
-    await deletePost(postId);
     setUserPosts(prev => prev.filter(p => p.id !== postId));
     setSavedPosts(prev => prev.filter(p => p.id !== postId));
     setAnalytics(prev => ({ ...prev, postCount: Math.max(0, prev.postCount - 1) }));
     setDeletePostId(null);
     toast({ title: "Post deleted." });
+    deletePost(postId).catch(() => {
+      toast({ title: "Delete failed — reloading posts", variant: "destructive" });
+      loadedTabsRef.current.delete("posts");
+      loadPosts();
+    });
   };
 
   // ── Profile edit helpers ──────────────────────────────────────────────────

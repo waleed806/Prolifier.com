@@ -253,7 +253,9 @@ export async function recordImpressions(req: AuthRequest, res: Response): Promis
 export async function getDiscover(req: AuthRequest, res: Response): Promise<void> {
   const userId = req.user.id;
   const page = Math.max(0, parseInt(req.query.page as string ?? "0", 10));
-  const POOL = PAGE_SIZE * 3;
+  // Fetch PAGE_SIZE+1 rows starting at the correct DB offset so pagination is unbounded.
+  // Previously .limit(POOL) always fetched rows 0..44, making pages 3+ return empty.
+  const FETCH = PAGE_SIZE + 1;
   const OFFSET = page * PAGE_SIZE;
 
   const [blockedRes, blockerRes] = await Promise.all([
@@ -275,7 +277,7 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
         profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
       `)
       .order("created_at", { ascending: false })
-      .limit(POOL),
+      .range(OFFSET, OFFSET + FETCH - 1),
     supabaseAdmin
       .from("collabs")
       .select(`
@@ -283,7 +285,7 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
         profiles:user_id (id, name, avatar, color, avatar_url, location, skills, role, deleted_at)
       `)
       .order("created_at", { ascending: false })
-      .limit(POOL),
+      .range(OFFSET, OFFSET + FETCH - 1),
     supabaseAdmin.from("post_likes").select("post_id").eq("user_id", userId),
     supabaseAdmin.from("saved_posts").select("post_id").eq("user_id", userId),
     supabaseAdmin.from("saved_collabs").select("collab_id").eq("user_id", userId),
@@ -296,10 +298,11 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
   const allPosts = (postsRes.data ?? []).filter((p: any) => !blockedIds.has(p.user_id));
   const allCollabs = (collabsRes.data ?? []).filter((c: any) => !blockedIds.has(c.user_id));
 
-  const pagedPosts = allPosts.slice(OFFSET, OFFSET + PAGE_SIZE);
-  const pagedCollabs = allCollabs
-    .sort((a: any, b: any) => (b.created_at > a.created_at ? 1 : b.created_at < a.created_at ? -1 : 0))
-    .slice(OFFSET, OFFSET + PAGE_SIZE);
+  // hasMore: we fetched PAGE_SIZE+1 rows; if we got more than PAGE_SIZE the next page exists
+  const hasMorePosts = allPosts.length > PAGE_SIZE;
+  const hasMoreCollabs = allCollabs.length > PAGE_SIZE;
+  const pagedPosts = allPosts.slice(0, PAGE_SIZE);
+  const pagedCollabs = allCollabs.slice(0, PAGE_SIZE);
 
   const postIds = new Set(pagedPosts.map((p: any) => p.id));
   const collabIds = new Set(pagedCollabs.map((c: any) => c.id));
@@ -324,7 +327,7 @@ export async function getDiscover(req: AuthRequest, res: Response): Promise<void
   }));
 
   res.setHeader("Cache-Control", "private, max-age=60, stale-while-revalidate=120");
-  res.json({ success: true, data: { posts: enrichedPosts, collabs: enrichedCollabs, page, hasMore: allPosts.length > OFFSET + PAGE_SIZE } });
+  res.json({ success: true, data: { posts: enrichedPosts, collabs: enrichedCollabs, page, hasMore: hasMorePosts || hasMoreCollabs } });
 }
 
 // ── Posts CRUD ───────────────────────────────────────────────────────────────

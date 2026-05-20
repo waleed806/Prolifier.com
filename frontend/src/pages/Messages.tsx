@@ -864,7 +864,7 @@ export default function Messages() {
               ? { ...c, unread: senderMuted ? c.unread : c.unread + 1, lastMsg: previewText(row.text, row.media_type), lastTime: fmtTime(row.created_at) }
               : c
           ));
-          if (!conversations.find(c => c.id === row.sender_id)) fetchConversations();
+          if (!conversationsRef.current.find(c => c.id === row.sender_id)) fetchConversations();
         }
       })
       // Updates on messages I sent (read receipts + edits/unsends/admin removal)

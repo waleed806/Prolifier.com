@@ -729,7 +729,7 @@ export default function AdminUsers() {
                                 </DropdownMenuItem>
                               )}
                               {user.account_status !== "banned" && (
-                                <DropdownMenuItem disabled={isSelf || isAdminTarget} onClick={() => { setSuspendTarget(user); setSuspendDuration("24h"); setCustomDate(""); setSuspendReason(""); }}>
+                                <DropdownMenuItem disabled={isSelf || isAdminTarget} onClick={() => { setSuspendTarget(user); setSuspendDuration("24h"); setCustomDate(""); }}>
                                   <ShieldOff className="mr-2 h-4 w-4" />
                                   {user.account_status === "suspended" ? "Change Suspension" : "Suspend User"}
                                 </DropdownMenuItem>

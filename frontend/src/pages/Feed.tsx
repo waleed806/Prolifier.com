@@ -1888,10 +1888,6 @@ export default function Feed() {
     const pre = checkContent(newText);
     if (!pre.allowed) { toast({ title: pre.message!, variant: "destructive" }); return; }
     try {
-      await apiGet<any>(`/api/feed/posts/_/comments/${commentId}/edit`); // placeholder — use direct for now
-    } catch {}
-    // Optimistic update — backend edit endpoint to be wired when added
-    try {
       await (supabase as any).from("comments")
         .update({ text: newText }).eq("id", commentId).eq("user_id", user.id);
     } catch {
@@ -1904,14 +1900,13 @@ export default function Feed() {
   }, [user.id]);
 
   const handleDeletePost = useCallback(async (id: string) => {
-    // Remove from UI immediately — don't wait for the API
     setPosts(p => p.filter(x => x.id !== id));
     toast({ title: "Post deleted" });
     deletePost(id).catch(() => {
-      // Revert: re-fetch on failure so the post reappears
-      toast({ title: "Delete failed — post restored", variant: "destructive" });
+      toast({ title: "Delete failed — refreshing feed", variant: "destructive" });
+      fetchFeed();
     });
-  }, []);
+  }, [fetchFeed]);
 
   const handleEditPost = useCallback(async (id: string, content: string, tag: string, images: string[], video?: string) => {
     const pre = checkContent(content);

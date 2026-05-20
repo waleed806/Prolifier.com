@@ -103,7 +103,9 @@ async function authenticate(socket: AppSocket, next: (err?: Error) => void) {
     .eq("id", data.user.id)
     .single();
 
-  if ((profile as any)?.account_status === "banned") return next(new Error("Account banned"));
+  const status = (profile as any)?.account_status;
+  if (status === "banned")    return next(new Error("Account banned"));
+  if (status === "suspended") return next(new Error("Account suspended"));
 
   socket.data.userId   = data.user.id;
   socket.data.name     = profile?.name ?? "Unknown";

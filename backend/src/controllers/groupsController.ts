@@ -353,6 +353,8 @@ export async function deleteGroup(req: AuthRequest, res: Response): Promise<void
   await Promise.all([
     supabaseAdmin.from("group_messages").delete().eq("group_id", id),
     supabaseAdmin.from("group_members").delete().eq("group_id", id),
+    supabaseAdmin.from("group_bans").delete().eq("group_id", id),
+    supabaseAdmin.from("group_join_requests").delete().eq("group_id", id),
   ]);
   await supabaseAdmin.from("groups").delete().eq("id", id);
   res.json({ success: true, data: null });
@@ -645,14 +647,17 @@ export async function respondJoinRequest(req: AuthRequest, res: Response): Promi
     }
   }
 
-  await supabaseAdmin.from("group_join_requests").update({ status }).eq("id", requestId);
-
   if (status === "accepted") {
     const { error } = await supabaseAdmin.from("group_members")
       .insert({ group_id: groupId, user_id: joinReq.user_id, role: "member" });
     if (error && error.code !== "23505") {
       res.status(500).json({ success: false, error: error.message }); return;
     }
+  }
+
+  await supabaseAdmin.from("group_join_requests").update({ status }).eq("id", requestId);
+
+  if (status === "accepted") {
 
     const [{ data: requesterProfile }, { data: adminProfile }, { data: group }] = await Promise.all([
       supabaseAdmin.from("profiles").select("name").eq("id", joinReq.user_id).single(),

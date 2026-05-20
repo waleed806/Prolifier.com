@@ -486,10 +486,10 @@ export async function getUsers(req: AuthRequest, res: Response): Promise<void> {
 
   const [postsRes, reportsRes] = await Promise.all([
     userIds.length
-      ? supabaseAdmin.from("posts").select("user_id").in("user_id", userIds)
+      ? supabaseAdmin.from("posts").select("user_id").in("user_id", userIds).limit(5000)
       : Promise.resolve({ data: [] }),
     userIds.length
-      ? supabaseAdmin.from("reports").select("target_id").in("target_id", userIds)
+      ? supabaseAdmin.from("reports").select("target_id").in("target_id", userIds).limit(5000)
       : Promise.resolve({ data: [] }),
   ]);
 

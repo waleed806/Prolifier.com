@@ -263,7 +263,8 @@ export default function Match() {
     const { data: matchRows, error: matchErr } = await (supabase as any)
       .from("match_profiles")
       .select("id, building, skills_have, skills_need, commitment, experience_level, idea_status, location_pref, startup_stage, equity_pref")
-      .neq("id", user.id);
+      .neq("id", user.id)
+      .limit(1000);
 
     if (matchErr) console.error("[Match] loadPool match_profiles error:", matchErr);
 

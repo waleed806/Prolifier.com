@@ -118,22 +118,23 @@ export default function Notifications() {
     if (!user.id) return;
     let socket: ReturnType<typeof getSharedSocket> | null = null;
 
+    const handler = (notif: any) => {
+      if (notif.type === "match") return;
+      if (!isAllowed(notif.type)) return;
+      if (seenIdsRef.current.has(notif.id)) return;
+      seenIdsRef.current.add(notif.id);
+      const n: Notif = { ...notif, read: true };
+      setNotifs(prev => [n, ...prev]);
+      markRead(n.id).catch(() => {});
+    };
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session?.access_token) return;
       socket = getSharedSocket(session.access_token);
-
-      socket.on("notification:new", (notif: any) => {
-        if (notif.type === "match") return;
-        if (!isAllowed(notif.type)) return;
-        if (seenIdsRef.current.has(notif.id)) return;
-        seenIdsRef.current.add(notif.id);
-        const n: Notif = { ...notif, read: true };
-        setNotifs(prev => [n, ...prev]);
-        markRead(n.id).catch(() => {});
-      });
+      socket.on("notification:new", handler);
     });
 
-    return () => { socket?.off("notification:new"); };
+    return () => { socket?.off("notification:new", handler); };
   }, [user.id]);
 
   // ── Supabase Realtime subscription (fallback / deduped) ───────────────

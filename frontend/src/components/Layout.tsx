@@ -207,34 +207,35 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (!user.id) return;
     let socket: ReturnType<typeof getSharedSocket> | null = null;
 
+    const handler = (notif: any) => {
+      const t = notif.type as string;
+      // Dedup: skip if already counted via Supabase postgres_changes
+      if (notif.id && seenNotifIdsRef.current.has(notif.id)) return;
+      if (notif.id) seenNotifIdsRef.current.add(notif.id);
+
+      if (t === "message") {
+        const actorId = notif.actor_id as string | undefined;
+        if (actorId && mutedByMeRef.current.has(actorId)) return;
+        if (!window.location.pathname.startsWith("/messages")) {
+          sessionClearedRef.current.delete("/messages");
+          setMsgCount(c => c + 1);
+        }
+      } else if (t !== "match") {
+        if (!window.location.pathname.startsWith("/notifications")) {
+          sessionClearedRef.current.delete("/notifications");
+          setNotifCount(c => c + 1);
+        }
+      }
+    };
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session?.access_token) return;
       socket = getSharedSocket(session.access_token);
-
-      socket.on("notification:new", (notif: any) => {
-        const t = notif.type as string;
-        // Dedup: skip if already counted via Supabase postgres_changes
-        if (notif.id && seenNotifIdsRef.current.has(notif.id)) return;
-        if (notif.id) seenNotifIdsRef.current.add(notif.id);
-
-        if (t === "message") {
-          const actorId = notif.actor_id as string | undefined;
-          if (actorId && mutedByMeRef.current.has(actorId)) return;
-          if (!window.location.pathname.startsWith("/messages")) {
-            sessionClearedRef.current.delete("/messages");
-            setMsgCount(c => c + 1);
-          }
-        } else if (t !== "match") {
-          if (!window.location.pathname.startsWith("/notifications")) {
-            sessionClearedRef.current.delete("/notifications");
-            setNotifCount(c => c + 1);
-          }
-        }
-      });
+      socket.on("notification:new", handler);
     });
 
     return () => {
-      socket?.off("notification:new");
+      socket?.off("notification:new", handler);
     };
   }, [user.id]);
 

@@ -12,7 +12,6 @@ import { toast } from "@/hooks/use-toast";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useUser } from "@/context/UserContext";
 import { supabase } from "@/lib/supabase";
-import { createNotification } from "@/api/notifications";
 import { blockUser, unblockUser } from "@/api/users";
 import { sendRequest, removeConnection, getUserConnections } from "@/api/connections";
 import { createReport } from "@/api/reports";
@@ -354,14 +353,6 @@ export default function UserProfile() {
       await sendRequest(profile.id);
       setPending(true);
       toast({ title: "Connection request sent! 🤝" });
-      createNotification({
-        userId: profile.id,
-        type: "match",
-        text: `${user.name} sent you a connection request`,
-        subtext: user.bio?.slice(0, 60) || undefined,
-        action: `profile:${user.id}`,
-        actorId: user.id,
-      });
       // Sync the Discover cache so the button shows Pending there too
       try {
         const cacheKey = `prolifier:discover:${user.id}`;

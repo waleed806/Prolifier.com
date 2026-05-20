@@ -132,17 +132,31 @@ export async function removeGoogleIdentity(req: Request, res: Response): Promise
     return;
   }
 
-  // Decode JWT payload without network validation to extract the user ID (sub claim).
+  // Verify the token with Supabase (network call) to confirm the caller is who they
+  // claim to be. During a Google OAuth redirect the standard getUser() can return
+  // "Invalid or expired token" for a freshly-issued token, so we fall back to
+  // decoding the JWT payload locally only when Supabase itself rejects it — in that
+  // case we still call getUserById to confirm the user exists before acting.
+  const token = authHeader.slice(7);
   let userId: string;
-  try {
-    const parts = authHeader.slice(7).split(".");
-    if (parts.length !== 3) throw new Error("not a JWT");
-    const payload = JSON.parse(Buffer.from(parts[1], "base64").toString("utf8"));
-    if (!payload.sub || typeof payload.sub !== "string") throw new Error("no sub");
-    userId = payload.sub;
-  } catch {
-    res.status(400).json({ success: false, error: "Invalid token format." });
-    return;
+
+  const { data: { user: verifiedUser } } = await supabaseAdmin.auth.getUser(token);
+
+  if (verifiedUser?.id) {
+    userId = verifiedUser.id;
+  } else {
+    // Fallback: decode payload locally (transitional OAuth session).
+    // getUserById below provides the authoritative existence check.
+    try {
+      const parts = token.split(".");
+      if (parts.length !== 3) throw new Error("not a JWT");
+      const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+      if (!payload.sub || typeof payload.sub !== "string") throw new Error("no sub");
+      userId = payload.sub;
+    } catch {
+      res.status(400).json({ success: false, error: "Invalid token format." });
+      return;
+    }
   }
 
   const supabaseUrl = process.env.SUPABASE_URL!;

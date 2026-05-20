@@ -14,7 +14,8 @@ export async function getConnections(req: AuthRequest, res: Response): Promise<v
     .from("connections")
     .select("requester_id, receiver_id, status, created_at")
     .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
-    .in("status", ["accepted", "pending"]);
+    .in("status", ["accepted", "pending"])
+    .limit(2000);
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data });
@@ -35,7 +36,8 @@ export async function getUserConnections(req: AuthRequest, res: Response): Promi
     .from("connections")
     .select("requester_id, receiver_id")
     .or(`requester_id.eq.${userId},receiver_id.eq.${userId}`)
-    .eq("status", "accepted");
+    .eq("status", "accepted")
+    .limit(2000);
 
   if (connError) { res.status(500).json({ success: false, error: connError.message }); return; }
 
@@ -69,7 +71,8 @@ export async function getPendingRequests(req: AuthRequest, res: Response): Promi
     .select("requester_id, created_at, profiles:requester_id (id, name, avatar, color, avatar_url)")
     .eq("receiver_id", userId)
     .eq("status", "pending")
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(200);
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   res.json({ success: true, data });
