@@ -5,7 +5,7 @@ import { AuthRequest } from "../lib/types";
 import { checkContent, recordModerationFlag } from "../services/moderation";
 
 export const sendMessageSchema = z.object({
-  text: z.string().max(5000).optional().default(""),
+  text: z.string().max(1500).optional().default(""),
   chatId: z.string(),
   mediaType: z.enum(["text", "image", "video", "audio", "file", "shared_post"]).optional(),
   mediaUrl: z.string().url().optional(),

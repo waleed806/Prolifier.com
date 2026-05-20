@@ -26,7 +26,7 @@ export const updateGroupSchema = z.object({
 });
 
 export const sendGroupMessageSchema = z.object({
-  text: z.string().max(5000).optional().default(""),
+  text: z.string().max(1500).optional().default(""),
   media_url: z.string().url().optional().nullable(),
   media_type: z.string().optional(),
   media_urls: z.array(z.string().url()).optional().nullable(),

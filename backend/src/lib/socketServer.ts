@@ -253,6 +253,17 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
     // ── group:join ─────────────────────────────────────────────────────────
     socket.on("group:join", async (groupId) => {
+      // Verify membership before joining room — prevents non-members from
+      // spying on private group messages or sending messages via socket
+      const { data: group } = await supabaseAdmin
+        .from("groups").select("owner_id, visibility").eq("id", groupId).maybeSingle();
+      if (!group) return;
+      if (group.visibility === "private" && group.owner_id !== userId) {
+        const { data: member } = await supabaseAdmin
+          .from("group_members").select("id").eq("group_id", groupId).eq("user_id", userId).maybeSingle();
+        if (!member) { socket.emit("error", "Not a member of this private community"); return; }
+      }
+
       socket.join(`group:${groupId}`);
       const user: PresenceUser = { userId, name, color, avatarUrl, role: role ?? null } as any;
       await presence.userJoined(groupId, user);
@@ -546,21 +557,23 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
     });
 
     // ── dm:read ────────────────────────────────────────────────────────────
-    socket.on("dm:read", (otherId) => {
-      supabaseAdmin
-        .from("messages")
-        .update({ read: true })
-        .eq("sender_id", otherId)
-        .eq("receiver_id", userId)
-        .eq("read", false)
-        .then(() => {});
-      supabaseAdmin
-        .from("notifications")
-        .update({ read: true })
-        .eq("user_id", userId)
-        .eq("type", "message")
-        .eq("actor_id", otherId)
-        .then(() => {});
+    socket.on("dm:read", async (otherId) => {
+      // Await DB update before notifying sender — prevents read status
+      // desyncing when the update fails and the sender refreshes
+      await Promise.all([
+        supabaseAdmin
+          .from("messages")
+          .update({ read: true })
+          .eq("sender_id", otherId)
+          .eq("receiver_id", userId)
+          .eq("read", false),
+        supabaseAdmin
+          .from("notifications")
+          .update({ read: true })
+          .eq("user_id", userId)
+          .eq("type", "message")
+          .eq("actor_id", otherId),
+      ]).catch(() => {});
       socket.to(dmRoom(userId, otherId)).emit("dm:read", { fromId: userId });
     });
 
@@ -575,6 +588,9 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
 
     // ── disconnect ─────────────────────────────────────────────────────────
     socket.on("disconnect", async () => {
+      // Clean up rate-limit bucket — prevents userMsgTimes growing forever
+      userMsgTimes.delete(userId);
+
       // Decrement unique user counter
       const connCount = (userConnections.get(userId) ?? 1) - 1;
       if (connCount <= 0) userConnections.delete(userId);

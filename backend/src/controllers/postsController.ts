@@ -676,6 +676,7 @@ export async function expressInterest(req: AuthRequest, res: Response): Promise<
     try {
       await supabaseAdmin.from("notifications").insert({
         user_id: collab.user_id,
+        actor_id: userId,
         type: "collab_interest",
         text: "is interested in your collab",
         action: `/feed?collab=${id}`,
