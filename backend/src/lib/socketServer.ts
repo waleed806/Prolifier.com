@@ -541,7 +541,8 @@ export function initSocketServer(httpServer: HttpServer, allowedOrigins: Set<str
               read: false,
             }).then(() => {});
           }
-        });
+        })
+        .catch(() => {});
     });
 
     // ── dm:read ────────────────────────────────────────────────────────────

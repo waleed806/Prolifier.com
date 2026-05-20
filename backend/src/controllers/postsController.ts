@@ -542,10 +542,8 @@ export async function addComment(req: AuthRequest, res: Response): Promise<void>
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  // Keep comment_count in sync
-  await supabaseAdmin.from("posts")
-    .update({ comment_count: (post.comment_count ?? 0) + 1 })
-    .eq("id", postId);
+  // Atomic increment — avoids race condition from read-then-write
+  await supabaseAdmin.rpc("increment_comment_count", { p_post_id: postId });
 
   if (mod.severity === "flag" && data) {
     recordModerationFlag({
@@ -590,14 +588,9 @@ export async function deleteComment(req: AuthRequest, res: Response): Promise<vo
 
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  // Keep comment_count in sync — decrement, floor at 0
+  // Atomic decrement — avoids race condition from read-then-write
   if (comment.post_id) {
-    const { data: post } = await supabaseAdmin.from("posts").select("comment_count").eq("id", comment.post_id).single();
-    if (post) {
-      await supabaseAdmin.from("posts")
-        .update({ comment_count: Math.max(0, (post.comment_count ?? 1) - 1) })
-        .eq("id", comment.post_id);
-    }
+    await supabaseAdmin.rpc("decrement_comment_count", { p_post_id: comment.post_id });
   }
 
   res.json({ success: true, data: null });

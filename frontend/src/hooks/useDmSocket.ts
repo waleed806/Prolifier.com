@@ -63,17 +63,23 @@ export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
     const socket = getSharedSocket(token);
     socketRef.current = socket;
 
-    const onConnect    = () => setConnected(true);
-    const onDisconnect = () => setConnected(false);
+    const onConnect     = () => setConnected(true);
+    const onDisconnect  = () => setConnected(false);
+    const onDmNew       = (msg: any)                      => cbRef.current.onMessage(msg);
+    const onDmAck       = ({ clientId, message }: any)    => cbRef.current.onAck(clientId, message);
+    const onDmUpdated   = (payload: any)                  => cbRef.current.onUpdated(payload);
+    const onDmRead      = ()                              => cbRef.current.onRead();
+    const onTypingStart = ()                              => cbRef.current.onTypingStart();
+    const onTypingStop  = ()                              => cbRef.current.onTypingStop();
 
     socket.on("connect",         onConnect);
     socket.on("disconnect",      onDisconnect);
-    socket.on("dm:new",          (msg)     => cbRef.current.onMessage(msg));
-    socket.on("dm:ack",          ({ clientId, message }) => cbRef.current.onAck(clientId, message));
-    socket.on("dm:updated",      (payload) => cbRef.current.onUpdated(payload));
-    socket.on("dm:read",         ()        => cbRef.current.onRead());
-    socket.on("dm:typing:start", ()        => cbRef.current.onTypingStart());
-    socket.on("dm:typing:stop",  ()        => cbRef.current.onTypingStop());
+    socket.on("dm:new",          onDmNew);
+    socket.on("dm:ack",          onDmAck);
+    socket.on("dm:updated",      onDmUpdated);
+    socket.on("dm:read",         onDmRead);
+    socket.on("dm:typing:start", onTypingStart);
+    socket.on("dm:typing:stop",  onTypingStop);
 
     if (socket.connected) setConnected(true);
     else socket.connect();
@@ -81,12 +87,12 @@ export function useDmSocket(options: UseDmSocketOptions): UseDmSocketReturn {
     return () => {
       socket.off("connect",         onConnect);
       socket.off("disconnect",      onDisconnect);
-      socket.off("dm:new");
-      socket.off("dm:ack");
-      socket.off("dm:updated");
-      socket.off("dm:read");
-      socket.off("dm:typing:start");
-      socket.off("dm:typing:stop");
+      socket.off("dm:new",          onDmNew);
+      socket.off("dm:ack",          onDmAck);
+      socket.off("dm:updated",      onDmUpdated);
+      socket.off("dm:read",         onDmRead);
+      socket.off("dm:typing:start", onTypingStart);
+      socket.off("dm:typing:stop",  onTypingStop);
     };
   }, [token]);
 
