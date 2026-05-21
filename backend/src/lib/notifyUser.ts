@@ -33,13 +33,11 @@ export async function notifyUser(payload: NotifyPayload): Promise<void> {
   // 2. Real-time socket (fires when tab is open)
   if (inserted) emitToUser(userId, "notification:new", inserted as any);
 
-  const offline = !isUserOnline(userId);
+  // 3. Push notification — always send; browser suppresses display when app is focused
+  sendPushToUser(userId, { title: "Prolifier", body: text, url: action ?? "/notifications" })
+    .catch(() => {});
 
-  // 3. Push notification — only when user is offline
-  if (offline) {
-    sendPushToUser(userId, { title: "Prolifier", body: text, url: action ?? "/notifications" })
-      .catch(() => {});
-  }
+  const offline = !isUserOnline(userId);
 
   // 4. Email — only when offline; for login, only new device sign-ins
   if (offline && EMAIL_TYPES.has(type) && (type !== "login" || text.startsWith("New device"))) {
