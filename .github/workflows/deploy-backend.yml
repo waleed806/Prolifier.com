@@ -36,6 +36,10 @@ jobs:
             echo "FRONTEND_URL=https://prolifier.com" >> .env
             echo "NODE_ENV=production" >> .env
             echo "PORT=3001" >> .env
+            echo "BREVO_API_KEY=${{ secrets.BREVO_API_KEY }}" >> .env
+            echo "BREVO_SENDER_EMAIL=${{ secrets.BREVO_SENDER_EMAIL }}" >> .env
+            echo "VAPID_PUBLIC_KEY=${{ secrets.VAPID_PUBLIC_KEY }}" >> .env
+            echo "VAPID_PRIVATE_KEY=${{ secrets.VAPID_PRIVATE_KEY }}" >> .env
             pm2 restart prolifier-backend --update-env
             pm2 save
             sudo systemctl reload nginx
