@@ -40,24 +40,22 @@ function baseTemplate(body: string): string {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
 </head>
-<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-  <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#f4f4f5;padding:40px 16px">
+<body style="margin:0;padding:0;background-color:#09090b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+  <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="background-color:#09090b;padding:40px 16px">
     <tr><td align="center">
       <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="max-width:480px">
 
-        <!-- Logo -->
         <tr>
           <td style="padding-bottom:20px;text-align:left">
-            <span style="font-size:18px;font-weight:700;color:#18181b;letter-spacing:-0.5px">Prolifier</span>
+            <span style="font-size:18px;font-weight:700;color:#ffffff;letter-spacing:-0.5px">Prolifier</span>
           </td>
         </tr>
 
-        <!-- Card -->
         <tr>
-          <td style="background-color:#ffffff;border-radius:12px;border:1px solid #e4e4e7;overflow:hidden">
+          <td style="background-color:#18181b;border-radius:12px;border:1px solid #27272a;overflow:hidden">
             <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
               <tr>
-                <td style="background-color:#7c3aed;height:4px;font-size:0;line-height:0">&nbsp;</td>
+                <td style="background-color:#7c3aed;height:3px;font-size:0;line-height:0">&nbsp;</td>
               </tr>
               <tr>
                 <td style="padding:32px">
@@ -65,8 +63,8 @@ function baseTemplate(body: string): string {
                 </td>
               </tr>
               <tr>
-                <td style="padding:16px 32px;border-top:1px solid #f4f4f5">
-                  <p style="margin:0;font-size:12px;color:#a1a1aa;text-align:center">
+                <td style="padding:16px 32px;border-top:1px solid #27272a">
+                  <p style="margin:0;font-size:12px;color:#52525b;text-align:center">
                     <a href="https://prolifier.com/settings" style="color:#7c3aed;text-decoration:none">Manage notifications</a>
                     &nbsp;·&nbsp;
                     <a href="https://prolifier.com" style="color:#7c3aed;text-decoration:none">prolifier.com</a>
@@ -86,13 +84,13 @@ function baseTemplate(body: string): string {
 
 export function buildNotificationEmail(text: string, actionUrl?: string): string {
   const cta = actionUrl
-    ? `<p style="margin:24px 0 0"><a href="https://prolifier.com${actionUrl}" style="display:inline-block;padding:10px 20px;background-color:#7c3aed;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;border-radius:6px">View on Prolifier</a></p>`
+    ? `<p style="margin:24px 0 0"><a href="https://prolifier.com${actionUrl}" style="display:inline-block;padding:10px 20px;background-color:#7c3aed;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;border-radius:6px">Open Prolifier</a></p>`
     : "";
 
   return baseTemplate(`
-    <p style="margin:0 0 4px;font-size:13px;color:#7c3aed;font-weight:600">Prolifier Notification</p>
-    <p style="margin:0 0 12px;font-size:20px;font-weight:700;color:#18181b;line-height:1.3">${text}</p>
-    <p style="margin:0;font-size:14px;color:#71717a;line-height:1.6">Log in to Prolifier to see more details and respond.</p>
+    <p style="margin:0 0 4px;font-size:12px;color:#7c3aed;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Notification</p>
+    <p style="margin:0 0 12px;font-size:18px;font-weight:700;color:#ffffff;line-height:1.4">${text}</p>
+    <p style="margin:0;font-size:14px;color:#71717a;line-height:1.6">Open Prolifier to respond.</p>
     ${cta}
   `);
 }

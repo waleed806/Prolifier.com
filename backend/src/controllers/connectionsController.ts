@@ -115,7 +115,9 @@ export async function sendRequest(req: AuthRequest, res: Response): Promise<void
   if (error?.code === "23505") { res.status(409).json({ success: false, error: "Request already sent" }); return; }
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  notifyUser({ userId: receiverId, actorId: userId, type: "match", text: "wants to connect with you", action: "/discover" });
+  const { data: requester } = await supabaseAdmin.from("profiles").select("name").eq("id", userId).single();
+  const requesterName = requester?.name ?? "Someone";
+  notifyUser({ userId: receiverId, actorId: userId, type: "match", text: `${requesterName} wants to connect with you`, action: "/discover" });
 
   res.status(201).json({ success: true, data });
 }
@@ -182,7 +184,9 @@ export async function acceptRequest(req: AuthRequest, res: Response): Promise<vo
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   if (!data) { res.status(404).json({ success: false, error: "Pending request not found" }); return; }
 
-  notifyUser({ userId: requesterId, actorId: userId, type: "match", text: "accepted your connection request", action: "/discover" });
+  const { data: accepter } = await supabaseAdmin.from("profiles").select("name").eq("id", userId).single();
+  const accepterName = accepter?.name ?? "Someone";
+  notifyUser({ userId: requesterId, actorId: userId, type: "match", text: `${accepterName} accepted your connection request`, action: "/discover" });
 
   res.json({ success: true, data });
 }
