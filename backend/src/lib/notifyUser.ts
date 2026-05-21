@@ -50,7 +50,7 @@ export async function notifyUser(payload: NotifyPayload): Promise<void> {
       sendEmail({
         to: email,
         subject: isLogin ? "New device sign-in to your Prolifier account" : `Prolifier — ${text}`,
-        html: isLogin ? buildSecurityEmail(text, subtext) : buildNotificationEmail(text, action),
+        text: isLogin ? buildSecurityEmail(text, subtext) : buildNotificationEmail(text, action),
       });
     }).catch(() => {});
   }
