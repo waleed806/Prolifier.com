@@ -65,9 +65,7 @@ function baseTemplate(body: string): string {
               <tr>
                 <td style="padding:16px 32px;border-top:1px solid #222d27">
                   <p style="margin:0;font-size:12px;color:#4a5c52;text-align:center">
-                    <a href="https://prolifier.com/settings" style="color:#3b9b7b;text-decoration:none">Manage notifications</a>
-                    &nbsp;·&nbsp;
-                    <a href="https://prolifier.com" style="color:#3b9b7b;text-decoration:none">prolifier.com</a>
+                    This is an automated notification from <a href="https://prolifier.com" style="color:#3b9b7b;text-decoration:none">prolifier.com</a>
                   </p>
                 </td>
               </tr>
