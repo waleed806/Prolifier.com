@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "./supabase";
-import { emitToUser } from "./socketServer";
+import { emitToUser, isUserOnline } from "./socketServer";
 import { sendPushToUser } from "./pushService";
 import { sendEmail, buildNotificationEmail, buildSecurityEmail } from "./emailService";
 
@@ -33,12 +33,16 @@ export async function notifyUser(payload: NotifyPayload): Promise<void> {
   // 2. Real-time socket (fires when tab is open)
   if (inserted) emitToUser(userId, "notification:new", inserted as any);
 
-  // 3. Push notification (fires when app is closed/backgrounded) — fire-and-forget
-  sendPushToUser(userId, { title: "Prolifier", body: text, url: action ?? "/notifications" })
-    .catch(() => {});
+  const offline = !isUserOnline(userId);
 
-  // 4. Email — only for high-value types; for login, only new device sign-ins
-  if (EMAIL_TYPES.has(type) && (type !== "login" || text.startsWith("New device"))) {
+  // 3. Push notification — only when user is offline
+  if (offline) {
+    sendPushToUser(userId, { title: "Prolifier", body: text, url: action ?? "/notifications" })
+      .catch(() => {});
+  }
+
+  // 4. Email — only when offline; for login, only new device sign-ins
+  if (offline && EMAIL_TYPES.has(type) && (type !== "login" || text.startsWith("New device"))) {
     supabaseAdmin.auth.admin.getUserById(userId).then(({ data }) => {
       const email = data?.user?.email;
       if (!email) return;

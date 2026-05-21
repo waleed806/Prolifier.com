@@ -139,6 +139,10 @@ export function getOnlineUserCount(): number {
   return userConnections.size;
 }
 
+export function isUserOnline(userId: string): boolean {
+  return (userConnections.get(userId) ?? 0) > 0;
+}
+
 export function trackMessage(): void {
   _messageTimes.push(Date.now());
   if (_messageTimes.length > 10_000) _messageTimes = _messageTimes.slice(-5_000);
