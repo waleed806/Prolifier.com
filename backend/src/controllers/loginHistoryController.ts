@@ -2,6 +2,7 @@ import { Response } from "express";
 import { UAParser } from "ua-parser-js";
 import { supabaseAdmin } from "../lib/supabase";
 import { emitToUser, emitToUserExcept } from "../lib/socketServer";
+import { notifyUser } from "../lib/notifyUser";
 import type { AuthRequest } from "../lib/types";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -117,23 +118,9 @@ export async function trackLogin(req: AuthRequest, res: Response): Promise<void>
   const createdAt = histRow?.created_at ?? now;
 
   // ── Notification panel entry ───────────────────────────────────────────────
-  const notifText    = isNewDevice ? `New device: ${primaryLabel}` : `Sign-in on ${primaryLabel}`;
+  const notifText    = isNewDevice ? `New device sign-in: ${primaryLabel}` : `Sign-in on ${primaryLabel}`;
   const notifSubtext = ip && ip !== "unknown" ? `${browser} · ${ip}` : browser;
-  supabaseAdmin
-    .from("notifications")
-    .insert({
-      user_id: userId,
-      type:    "login",
-      text:    notifText,
-      subtext: notifSubtext,
-      action:  "settings:login-activity",
-      read:    false,
-    })
-    .select("*")
-    .single()
-    .then(({ data: notif }) => {
-      if (notif) emitToUser(userId, "notification:new", notif as any);
-    }, () => {});
+  notifyUser({ userId, type: "login", text: notifText, subtext: notifSubtext, action: "settings:login-activity" });
 
   // ── Realtime events ────────────────────────────────────────────────────────
   emitToUser(userId, "login:new", {

@@ -4,7 +4,7 @@ import { sendPushToUser } from "./pushService";
 import { sendEmail, buildNotificationEmail } from "./emailService";
 
 // Notification types that warrant an email (not too spammy for MVP)
-const EMAIL_TYPES = new Set(["match", "comment", "collab_interest"]);
+const EMAIL_TYPES = new Set(["match", "comment", "collab_interest", "login"]);
 
 interface NotifyPayload {
   userId: string;
@@ -37,8 +37,8 @@ export async function notifyUser(payload: NotifyPayload): Promise<void> {
   sendPushToUser(userId, { title: "Prolifier", body: text, url: action ?? "/notifications" })
     .catch(() => {});
 
-  // 4. Email — only for high-value types, look up recipient email
-  if (EMAIL_TYPES.has(type)) {
+  // 4. Email — only for high-value types; for login, only new device sign-ins
+  if (EMAIL_TYPES.has(type) && (type !== "login" || text.startsWith("New device"))) {
     supabaseAdmin.auth.admin.getUserById(userId).then(({ data }) => {
       const email = data?.user?.email;
       if (!email) return;
