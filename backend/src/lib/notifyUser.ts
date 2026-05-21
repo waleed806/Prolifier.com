@@ -4,7 +4,7 @@ import { sendPushToUser } from "./pushService";
 import { sendEmail, buildNotificationEmail } from "./emailService";
 
 // Notification types that warrant an email (not too spammy for MVP)
-const EMAIL_TYPES = new Set(["match", "comment", "collab_interest", "login"]);
+const EMAIL_TYPES = new Set(["match", "comment", "collab_interest", "collab", "login"]);
 
 interface NotifyPayload {
   userId: string;
