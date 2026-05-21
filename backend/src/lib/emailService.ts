@@ -80,6 +80,20 @@ function baseTemplate(body: string): string {
 </html>`;
 }
 
+export function buildSecurityEmail(text: string, detail?: string): string {
+  return baseTemplate(`
+    <p style="margin:0 0 4px;font-size:12px;color:#e87d30;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">Security Alert</p>
+    <p style="margin:0 0 12px;font-size:18px;font-weight:700;color:#ede9e0;line-height:1.4">${text}</p>
+    ${detail ? `<p style="margin:0 0 16px;font-size:13px;color:#928d82;line-height:1.6">${detail}</p>` : ""}
+    <table cellpadding="0" cellspacing="0" role="presentation" style="background-color:#2a1a0a;border:1px solid #4a2e0a;border-radius:8px;padding:12px 16px;margin-bottom:20px;width:100%">
+      <tr><td>
+        <p style="margin:0;font-size:13px;color:#e87d30;line-height:1.6">If this was not you, secure your account immediately by changing your password.</p>
+      </td></tr>
+    </table>
+    <p style="margin:0"><a href="https://prolifier.com/settings" style="display:inline-block;padding:10px 20px;background-color:#3b9b7b;color:#111815;font-size:14px;font-weight:600;text-decoration:none;border-radius:6px">Review Login Activity</a></p>
+  `);
+}
+
 export function buildNotificationEmail(text: string, actionUrl?: string): string {
   const cta = actionUrl
     ? `<p style="margin:24px 0 0"><a href="https://prolifier.com${actionUrl}" style="display:inline-block;padding:10px 20px;background-color:#3b9b7b;color:#111815;font-size:14px;font-weight:600;text-decoration:none;border-radius:6px">Open Prolifier</a></p>`

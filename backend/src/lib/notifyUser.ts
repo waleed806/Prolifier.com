@@ -1,7 +1,7 @@
 import { supabaseAdmin } from "./supabase";
 import { emitToUser } from "./socketServer";
 import { sendPushToUser } from "./pushService";
-import { sendEmail, buildNotificationEmail } from "./emailService";
+import { sendEmail, buildNotificationEmail, buildSecurityEmail } from "./emailService";
 
 // Notification types that warrant an email (not too spammy for MVP)
 const EMAIL_TYPES = new Set(["match", "comment", "collab_interest", "collab", "login"]);
@@ -42,10 +42,11 @@ export async function notifyUser(payload: NotifyPayload): Promise<void> {
     supabaseAdmin.auth.admin.getUserById(userId).then(({ data }) => {
       const email = data?.user?.email;
       if (!email) return;
+      const isLogin = type === "login";
       sendEmail({
         to: email,
-        subject: `Prolifier — ${text}`,
-        html: buildNotificationEmail(text, action),
+        subject: isLogin ? "New device sign-in to your Prolifier account" : `Prolifier — ${text}`,
+        html: isLogin ? buildSecurityEmail(text, subtext) : buildNotificationEmail(text, action),
       });
     }).catch(() => {});
   }
