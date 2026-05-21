@@ -1,0 +1,23 @@
+{
+  "name": "Prolifier",
+  "short_name": "Prolifier",
+  "description": "Find Your People. Build Together.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111815",
+  "theme_color": "#3b9b7b",
+  "icons": [
+    {
+      "src": "/Prolifier-Logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/Prolifier-Logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
