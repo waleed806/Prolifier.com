@@ -4,6 +4,7 @@ import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
 import { checkFields } from "../services/moderation";
 import { broadcastFromDb } from "../lib/socketServer";
+import { notifyUser } from "../lib/notifyUser";
 
 export const createGroupSchema = z.object({
   name: z.string().min(1).max(100),
@@ -561,15 +562,9 @@ export async function requestToJoin(req: AuthRequest, res: Response): Promise<vo
       .select("user_id").eq("group_id", groupId).in("role", ["owner", "admin"]);
     const adminIds = (adminMembers || []).map((m: any) => m.user_id).filter((id: string) => id !== userId);
     if (adminIds.length > 0) {
-      try {
-        await supabaseAdmin.from("notifications").insert(
-          adminIds.map((adminId: string) => ({
-            user_id: adminId, type: "group",
-            text: `${requesterName} wants to join "${group.name}"`,
-            action: `group:${groupId}`, read: false,
-          }))
-        );
-      } catch { /* non-fatal */ }
+      adminIds.forEach((adminId: string) =>
+        notifyUser({ userId: adminId, actorId: userId, type: "group", text: `${requesterName} wants to join "${group.name}"`, action: `group:${groupId}` })
+      );
     }
 
     res.status(201).json({ success: true, data: { status: "pending" } });
@@ -583,17 +578,9 @@ export async function requestToJoin(req: AuthRequest, res: Response): Promise<vo
     .in("role", ["owner", "admin"]);
   const adminIds = (adminMembers || []).map((m: any) => m.user_id).filter((id: string) => id !== userId);
   if (adminIds.length > 0) {
-    try {
-      await supabaseAdmin.from("notifications").insert(
-        adminIds.map((adminId: string) => ({
-          user_id: adminId,
-          type: "group",
-          text: `${requesterName} wants to join "${group.name}"`,
-          action: `group:${groupId}`,
-          read: false,
-        }))
-      );
-    } catch { /* non-fatal */ }
+    adminIds.forEach((adminId: string) =>
+      notifyUser({ userId: adminId, actorId: userId, type: "group", text: `${requesterName} wants to join "${group.name}"`, action: `group:${groupId}` })
+    );
   }
 
   res.status(201).json({ success: true, data: { status: "pending" } });
@@ -669,15 +656,7 @@ export async function respondJoinRequest(req: AuthRequest, res: Response): Promi
 
     await postSystemMsg(groupId, userId, `${requesterName} was accepted by ${adminName}`);
 
-    try {
-      await supabaseAdmin.from("notifications").insert({
-        user_id: joinReq.user_id,
-        type: "group",
-        text: `Your request to join "${group?.name}" was accepted`,
-        action: `group:${groupId}`,
-        read: false,
-      });
-    } catch { /* non-fatal */ }
+    notifyUser({ userId: joinReq.user_id, actorId: userId, type: "group", text: `Your request to join "${group?.name}" was accepted`, action: `group:${groupId}` });
   }
 
   res.json({ success: true, data: null });
@@ -724,16 +703,7 @@ export async function addMember(req: AuthRequest, res: Response): Promise<void> 
 
   await postSystemMsg(groupId, adminId, `${profile?.name || "Someone"} was added to the community`);
 
-  // Notify the added user
-  try {
-    await supabaseAdmin.from("notifications").insert({
-      user_id: userId,
-      type: "group",
-      text: `You were added to "${group?.name}"`,
-      action: `group:${groupId}`,
-      read: false,
-    });
-  } catch { /* non-fatal */ }
+  notifyUser({ userId, actorId: adminId, type: "group", text: `You were added to "${group?.name}"`, action: `group:${groupId}` });
 
   res.json({ success: true, data: null });
 }

@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import {
   Sun, Moon, Shield, Lock, UserX, ChevronRight, ArrowLeft,
   Eye, EyeOff, X, Mail, Monitor, LogOut, HelpCircle, FileText, Smartphone,
-  RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive, Trash2, Users,
+  RefreshCw, ImageIcon, Wifi, Signal, MessageSquare, HardDrive, Trash2, Users, Bell,
 } from "lucide-react";
 import { getAutoDownloadPrefs, setAutoDownloadPrefs, PREFS_EVENT, type AutoDownloadPrefs } from "@/lib/mediaPrefs";
 import { DEFAULT_INTRO_MESSAGES, getSelectedIntroIdx, setSelectedIntroIdx } from "@/lib/introPrefs";
@@ -22,6 +22,7 @@ import type { DeviceEntry } from "@/api/loginHistory";
 import { getOrCreateDeviceId } from "@/lib/deviceId";
 import { deleteMyAccount, unblockUser } from "@/api/users";
 import { isAbortError } from "@/api/client";
+import { usePushNotifications } from "@/hooks/usePushNotifications";
 
 function fmtBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
@@ -60,6 +61,7 @@ function fmtLoginTime(iso: string): string {
 export default function Settings() {
   const { theme, toggleTheme } = useTheme();
   const { user, updateUser, signOut } = useUser();
+  const { permission, subscribed, loading: pushLoading, isSupported: pushSupported, enable: enablePush, disable: disablePush } = usePushNotifications();
   const navigate = useNavigate();
 
   // Auto-download prefs
@@ -629,6 +631,52 @@ export default function Settings() {
                 className="flex items-center gap-2 h-9 px-3 rounded-lg border border-border bg-secondary text-sm font-medium text-foreground hover:bg-muted transition-colors">
                 {theme === "dark" ? <><Sun className="h-4 w-4" /> Light</> : <><Moon className="h-4 w-4" /> Dark</>}
               </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Notifications */}
+        <div className="rounded-xl border border-border bg-card overflow-hidden">
+          <div className="px-5 py-4 border-b border-border flex items-center gap-2">
+            <Bell className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
+          </div>
+          <div className="divide-y divide-border">
+            <div className="flex items-center justify-between px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center shrink-0">
+                  <Bell className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-foreground">Push Notifications</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {!pushSupported
+                      ? "Not supported in this browser"
+                      : permission === "denied"
+                      ? "Blocked — allow in browser settings"
+                      : subscribed
+                      ? "You'll get notified even when the app is closed"
+                      : "Get notified about follows, replies, and messages"}
+                  </p>
+                </div>
+              </div>
+              {pushSupported && permission !== "denied" && (
+                <button
+                  disabled={pushLoading}
+                  onClick={async () => {
+                    if (subscribed) {
+                      await disablePush();
+                      toast({ title: "Push notifications disabled" });
+                    } else {
+                      const ok = await enablePush();
+                      if (ok) toast({ title: "Push notifications enabled" });
+                      else if (Notification.permission === "denied") toast({ title: "Notifications blocked", description: "Allow notifications in your browser settings.", variant: "destructive" });
+                    }
+                  }}
+                  className={`relative h-7 w-12 rounded-full transition-colors shrink-0 ${subscribed ? "bg-primary" : "bg-muted-foreground/30"} ${pushLoading ? "opacity-50 cursor-not-allowed" : ""}`}>
+                  <span className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${subscribed ? "translate-x-5" : "translate-x-0"}`} />
+                </button>
+              )}
             </div>
           </div>
         </div>

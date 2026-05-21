@@ -3,6 +3,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
 import { checkFields, recordModerationFlag } from "../services/moderation";
+import { notifyUser } from "../lib/notifyUser";
 
 const PAGE_SIZE = 15;
 
@@ -462,14 +463,7 @@ export async function likePost(req: AuthRequest, res: Response): Promise<void> {
 
   if (post.user_id !== userId) {
     const { data: liker } = await supabaseAdmin.from("profiles").select("name").eq("id", userId).single();
-    supabaseAdmin.from("notifications").insert({
-      user_id: post.user_id,
-      type: "like",
-      actor_id: userId,
-      text: `${liker?.name ?? "Someone"} liked your post`,
-      action: `post:${id}`,
-      read: false,
-    }).then(() => {}, () => {});
+    notifyUser({ userId: post.user_id, type: "like", actorId: userId, text: `${liker?.name ?? "Someone"} liked your post`, action: `post:${id}` });
   }
 
   res.json({ success: true, data: { likes: updated?.likes ?? null } });
@@ -557,15 +551,7 @@ export async function addComment(req: AuthRequest, res: Response): Promise<void>
 
   if (post.user_id !== userId) {
     const { data: commenter } = await supabaseAdmin.from("profiles").select("name").eq("id", userId).single();
-    supabaseAdmin.from("notifications").insert({
-      user_id: post.user_id,
-      type: "comment",
-      actor_id: userId,
-      text: `${commenter?.name ?? "Someone"} commented on your post`,
-      subtext: body.text.slice(0, 80),
-      action: `/feed?post=${postId}`,
-      read: false,
-    }).then(() => {}, () => {});
+    notifyUser({ userId: post.user_id, type: "comment", actorId: userId, text: `${commenter?.name ?? "Someone"} commented on your post`, subtext: body.text.slice(0, 80), action: `/feed?post=${postId}` });
   }
 
   res.status(201).json({ success: true, data });
@@ -676,18 +662,7 @@ export async function expressInterest(req: AuthRequest, res: Response): Promise<
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
   if (collab.user_id !== userId) {
-    try {
-      await supabaseAdmin.from("notifications").insert({
-        user_id: collab.user_id,
-        actor_id: userId,
-        type: "collab_interest",
-        text: "is interested in your collab",
-        action: `/feed?collab=${id}`,
-        read: false,
-      });
-    } catch (notifErr) {
-      console.warn("[posts] Failed to create collab interest notification:", notifErr);
-    }
+    notifyUser({ userId: collab.user_id, actorId: userId, type: "collab_interest", text: "is interested in your collab", action: `/feed?collab=${id}` });
   }
 
   res.json({ success: true, data: null });

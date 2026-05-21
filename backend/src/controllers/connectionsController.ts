@@ -2,6 +2,7 @@ import { Response } from "express";
 import { z } from "zod";
 import { supabaseAdmin } from "../lib/supabase";
 import { AuthRequest } from "../lib/types";
+import { notifyUser } from "../lib/notifyUser";
 
 export const sendRequestSchema = z.object({
   receiverId: z.string().uuid(),
@@ -114,17 +115,7 @@ export async function sendRequest(req: AuthRequest, res: Response): Promise<void
   if (error?.code === "23505") { res.status(409).json({ success: false, error: "Request already sent" }); return; }
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
 
-  try {
-    await supabaseAdmin.from("notifications").insert({
-      user_id: receiverId,
-      type: "match",
-      text: "wants to connect with you",
-      action: "/discover",
-      read: false,
-    });
-  } catch (notifErr) {
-    console.warn("[connections] Failed to create connection request notification:", notifErr);
-  }
+  notifyUser({ userId: receiverId, actorId: userId, type: "match", text: "wants to connect with you", action: "/discover" });
 
   res.status(201).json({ success: true, data });
 }
@@ -191,17 +182,7 @@ export async function acceptRequest(req: AuthRequest, res: Response): Promise<vo
   if (error) { res.status(500).json({ success: false, error: error.message }); return; }
   if (!data) { res.status(404).json({ success: false, error: "Pending request not found" }); return; }
 
-  try {
-    await supabaseAdmin.from("notifications").insert({
-      user_id: requesterId,
-      type: "match",
-      text: "accepted your connection request",
-      action: "/discover",
-      read: false,
-    });
-  } catch (notifErr) {
-    console.warn("[connections] Failed to create accept notification:", notifErr);
-  }
+  notifyUser({ userId: requesterId, actorId: userId, type: "match", text: "accepted your connection request", action: "/discover" });
 
   res.json({ success: true, data });
 }
