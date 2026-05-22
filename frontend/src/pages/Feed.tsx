@@ -2082,45 +2082,8 @@ export default function Feed() {
   }, [posts, activePostTag, postSearch, blockedUserIds, feedSort]);
 
 
-  // 🪳 PRANK — revert commit "prank: cockroaches on feed" to remove
-  const cockroaches = Array.from({ length: 18 }, (_, i) => {
-    const size = 80 + Math.random() * 60;
-    const startX = Math.random() * 85;
-    const startY = Math.random() * 85;
-    const duration = 3 + Math.random() * 4;
-    const delay = Math.random() * 4;
-    const angle = Math.random() * 360;
-    return (
-      <img
-        key={i}
-        src="/cockroach.png"
-        style={{
-          position: "fixed",
-          left: `${startX}vw`,
-          top: `${startY}vh`,
-          width: size,
-          height: size,
-          zIndex: 99999,
-          pointerEvents: "none",
-          transformOrigin: "center center",
-          animation: `roach-move-${i % 6} ${duration}s ${delay}s infinite linear`,
-          opacity: 0.95,
-        }}
-      />
-    );
-  });
-
   return (
     <Layout>
-      <style>{`
-        @keyframes roach-move-0 { 0%{transform:rotate(0deg) translate(0,0)} 10%{transform:rotate(0deg) translate(60px,0)} 15%{transform:rotate(90deg) translate(60px,0)} 30%{transform:rotate(90deg) translate(60px,80px)} 35%{transform:rotate(180deg) translate(60px,80px)} 50%{transform:rotate(180deg) translate(-40px,80px)} 55%{transform:rotate(270deg) translate(-40px,80px)} 70%{transform:rotate(270deg) translate(-40px,-40px)} 75%{transform:rotate(360deg) translate(-40px,-40px)} 100%{transform:rotate(360deg) translate(0,0)} }
-        @keyframes roach-move-1 { 0%{transform:rotate(45deg) translate(0,0)} 12%{transform:rotate(45deg) translate(80px,80px)} 18%{transform:rotate(135deg) translate(80px,80px)} 35%{transform:rotate(135deg) translate(-60px,140px)} 40%{transform:rotate(225deg) translate(-60px,140px)} 55%{transform:rotate(225deg) translate(-120px,0px)} 60%{transform:rotate(315deg) translate(-120px,0px)} 80%{transform:rotate(315deg) translate(0,-60px)} 85%{transform:rotate(45deg) translate(0,-60px)} 100%{transform:rotate(45deg) translate(0,0)} }
-        @keyframes roach-move-2 { 0%{transform:rotate(180deg) translate(0,0)} 8%{transform:rotate(180deg) translate(-100px,0)} 14%{transform:rotate(270deg) translate(-100px,0)} 28%{transform:rotate(270deg) translate(-100px,100px)} 34%{transform:rotate(0deg) translate(-100px,100px)} 50%{transform:rotate(0deg) translate(80px,100px)} 56%{transform:rotate(90deg) translate(80px,100px)} 72%{transform:rotate(90deg) translate(80px,-60px)} 78%{transform:rotate(180deg) translate(80px,-60px)} 100%{transform:rotate(180deg) translate(0,0)} }
-        @keyframes roach-move-3 { 0%{transform:rotate(270deg) translate(0,0)} 15%{transform:rotate(270deg) translate(0,-90px)} 20%{transform:rotate(0deg) translate(0,-90px)} 38%{transform:rotate(0deg) translate(110px,-90px)} 43%{transform:rotate(90deg) translate(110px,-90px)} 60%{transform:rotate(90deg) translate(110px,70px)} 65%{transform:rotate(180deg) translate(110px,70px)} 82%{transform:rotate(180deg) translate(-50px,70px)} 87%{transform:rotate(270deg) translate(-50px,70px)} 100%{transform:rotate(270deg) translate(0,0)} }
-        @keyframes roach-move-4 { 0%{transform:rotate(30deg) translate(0,0)} 10%{transform:rotate(30deg) translate(70px,40px)} 16%{transform:rotate(120deg) translate(70px,40px)} 30%{transform:rotate(120deg) translate(-30px,130px)} 36%{transform:rotate(210deg) translate(-30px,130px)} 52%{transform:rotate(210deg) translate(-110px,30px)} 58%{transform:rotate(300deg) translate(-110px,30px)} 74%{transform:rotate(300deg) translate(-40px,-60px)} 80%{transform:rotate(30deg) translate(-40px,-60px)} 100%{transform:rotate(30deg) translate(0,0)} }
-        @keyframes roach-move-5 { 0%{transform:rotate(220deg) translate(0,0)} 12%{transform:rotate(220deg) translate(-80px,60px)} 18%{transform:rotate(310deg) translate(-80px,60px)} 34%{transform:rotate(310deg) translate(-80px,-70px)} 40%{transform:rotate(40deg) translate(-80px,-70px)} 56%{transform:rotate(40deg) translate(90px,-20px)} 62%{transform:rotate(130deg) translate(90px,-20px)} 78%{transform:rotate(130deg) translate(20px,80px)} 84%{transform:rotate(220deg) translate(20px,80px)} 100%{transform:rotate(220deg) translate(0,0)} }
-      `}</style>
-      {createPortal(cockroaches, document.body)}
       <div className="max-w-2xl mx-auto px-4 py-6">
         <h1 className="text-2xl font-bold mb-6 text-foreground">Prolifier Feed</h1>
         <div className="space-y-4">
