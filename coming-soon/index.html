@@ -78,12 +78,27 @@
       font-size: clamp(2.2rem, 5vw, 3.4rem);
       font-weight: 900; line-height: 1.14; letter-spacing: -0.03em;
       margin-bottom: 1.5rem;
+      opacity: 0; animation: fadeUp 0.8s ease 0.1s both;
     }
     .hero h1 .green { color: var(--green); }
+    .hero h1 .fade-word {
+      display: inline-block;
+      opacity: 0; transform: translateY(6px);
+      animation: wordIn 0.7s ease 0.5s both;
+    }
 
     .hero-sub {
       font-size: 1.02rem; color: var(--muted); line-height: 1.85;
       margin: 0 auto 2.5rem; font-weight: 400; max-width: 540px;
+      opacity: 0; animation: fadeUp 0.8s ease 0.35s both;
+    }
+
+    /* ── Emotional icon ── */
+    .emo-wrap { margin-bottom: 0.25rem; opacity: 0; animation: fadeUp 0.8s ease 0s both; }
+    .emo-icon {
+      font-size: 2.75rem; display: inline-block;
+      animation: gentleBeat 2.6s ease-in-out infinite;
+      filter: grayscale(0.15);
     }
 
     /* ── Message card ── */
@@ -93,7 +108,7 @@
       box-shadow: 0 8px 40px rgba(45,106,79,0.1), 0 2px 8px rgba(0,0,0,0.04);
       width: 100%;
       display: flex; flex-direction: column; align-items: center; gap: 0.9rem;
-      animation: fadeUp 0.6s ease both;
+      opacity: 0; animation: fadeUp 0.7s ease 0.6s both;
     }
     .msg-icon { font-size: 2.5rem; }
     .msg-card h3 { font-size: 1.15rem; font-weight: 800; color: var(--green); }
@@ -101,6 +116,16 @@
     .msg-signoff { font-size: 0.82rem; font-weight: 700; color: var(--text); margin-top: 0.4rem; }
 
     @keyframes fadeUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+    @keyframes wordIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+    @keyframes gentleBeat {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.08); opacity: 1; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hero h1, .hero-sub, .msg-card, .emo-wrap, .hero h1 .fade-word { animation: none; opacity: 1; }
+      .emo-icon { animation: none; }
+    }
 
     /* ── Footer ── */
     footer { background: #111827; color: rgba(255,255,255,0.35); padding: 2rem 1.5rem; text-align: center; font-size: 0.78rem; }
@@ -120,6 +145,27 @@
       background-image: linear-gradient(rgba(45,106,79,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(45,106,79,0.04) 1px, transparent 1px);
       background-size: 50px 50px;
       mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 20%, transparent 100%);
+    }
+
+    /* ── Drifting particles ── */
+    .drift-wrap { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+    .drift {
+      position: absolute; bottom: -40px;
+      font-size: 1.1rem; opacity: 0;
+      animation-name: driftUp;
+      animation-timing-function: ease-in;
+      animation-iteration-count: infinite;
+    }
+    @keyframes driftUp {
+      0%   { transform: translateY(0) translateX(0) rotate(0deg); opacity: 0; }
+      10%  { opacity: 0.5; }
+      50%  { transform: translateY(-45vh) translateX(15px) rotate(8deg); opacity: 0.35; }
+      90%  { opacity: 0.15; }
+      100% { transform: translateY(-95vh) translateX(-10px) rotate(-6deg); opacity: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .drift { display: none; }
     }
 
     /* ── Mobile ── */
@@ -161,13 +207,16 @@
   <div class="hero-grid"></div>
 
   <div class="hero-inner">
+    <div class="emo-wrap">
+      <span class="emo-icon">💔</span>
+    </div>
     <div class="hero-badge">
       <span class="badge-dot"></span>
       A Note From Our Team
     </div>
-    <h1>Thank You for <span class="green">Being Here.</span></h1>
+    <h1>We're Sorry. <span class="green fade-word">Prolifier Won't Be Launching.</span></h1>
     <p class="hero-sub">
-      An update on where things stand with Prolifier.
+      This isn't the update we ever wanted to write.
     </p>
 
     <div class="msg-card">
@@ -175,8 +224,9 @@
       <h3>We're sorry for keeping you waiting</h3>
       <p>
         Unfortunately, due to limited resources and funding, we've decided to shut down
-        Prolifier for now. Thank you to everyone who supported us, believed in our vision,
-        and waited for us — we truly appreciate it.
+        Prolifier before ever getting the chance to launch. Thank you to everyone who
+        supported us, believed in our vision, and waited for us — we truly appreciate it.
+        It means more than you know.
       </p>
       <div class="msg-signoff">With gratitude, the Prolifier team 💚</div>
     </div>
