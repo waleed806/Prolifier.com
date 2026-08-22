@@ -6,6 +6,9 @@
   <title>Prolifier — A Message From Our Team</title>
   <meta name="description" content="An update from the Prolifier team." />
 
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="./Prolifier-Logo.png" />
+  <link rel="apple-touch-icon" href="./Prolifier-Logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -16,8 +19,7 @@
       --green: #2d6a4f;
       --green-light: #40916c;
       --green-pale: #d8f3dc;
-      --red: #dc2626;
-      --red-pale: #fee2e2;
+      --teal: #0ea5e9;
       --bg: #faf8f4;
       --card: #ffffff;
       --text: #111827;
@@ -35,6 +37,7 @@
       max-width: 100vw;
     }
 
+    /* ── Navbar ── */
     nav {
       position: fixed; top: 0; left: 0; right: 0; z-index: 100;
       display: flex; align-items: center; justify-content: center;
@@ -44,8 +47,10 @@
       border-bottom: 1px solid rgba(229,231,235,0.6);
     }
     .nav-logo { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; }
+    .nav-logo img { height: 34px; width: auto; }
     .nav-logo-text { font-size: 1.15rem; font-weight: 800; color: var(--green); letter-spacing: -0.02em; }
 
+    /* ── Hero ── */
     .hero {
       min-height: 100vh;
       display: flex; align-items: center; justify-content: center;
@@ -88,6 +93,7 @@
       opacity: 0; animation: fadeUp 0.8s ease 0.35s both;
     }
 
+    /* ── Emotional icon ── */
     .emo-wrap { margin-bottom: 0.25rem; opacity: 0; animation: fadeUp 0.8s ease 0s both; }
     .emo-icon {
       font-size: 2.75rem; display: inline-block;
@@ -95,6 +101,7 @@
       filter: grayscale(0.15);
     }
 
+    /* ── Message card ── */
     .msg-card {
       background: var(--card); border: 1px solid var(--border);
       border-radius: 20px; padding: 2.25rem 2rem;
@@ -108,72 +115,6 @@
     .msg-card p { font-size: 0.9rem; color: var(--muted); line-height: 1.7; max-width: 440px; }
     .msg-signoff { font-size: 0.82rem; font-weight: 700; color: var(--text); margin-top: 0.4rem; }
 
-    /* ── Financial status trigger ── */
-    .fin-trigger-wrap {
-      margin-top: 1.75rem;
-      opacity: 0; animation: fadeUp 0.7s ease 0.9s both;
-    }
-    .fin-trigger {
-      font-family: inherit;
-      background: transparent;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.8rem; font-weight: 600;
-      padding: 0.6rem 1.2rem;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-    .fin-trigger:hover {
-      border-color: var(--red);
-      color: var(--red);
-      background: var(--red-pale);
-    }
-
-    /* ── Financial modal ── */
-    .fin-overlay {
-      position: fixed; inset: 0; z-index: 999;
-      background: rgba(17,24,39,0.55);
-      display: none; align-items: center; justify-content: center;
-      padding: 1.5rem;
-    }
-    .fin-overlay.active { display: flex; }
-    .fin-modal {
-      background: var(--card);
-      border-radius: 20px;
-      max-width: 420px; width: 100%;
-      padding: 2rem 1.75rem 1.75rem;
-      text-align: center;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-      animation: shake 0.5s ease;
-      border: 2px solid var(--red);
-    }
-    .fin-modal .siren { font-size: 3rem; animation: gentleBeat 0.6s ease-in-out infinite; }
-    .fin-modal h2 { color: var(--red); font-size: 1.3rem; font-weight: 800; margin: 0.75rem 0 0.5rem; }
-    .fin-balance {
-      font-size: 2.6rem; font-weight: 900; color: var(--red);
-      margin: 0.75rem 0; letter-spacing: -0.02em;
-    }
-    .fin-modal p.detail { font-size: 0.85rem; color: var(--muted); line-height: 1.7; margin-bottom: 1.25rem; }
-    .fin-close {
-      font-family: inherit;
-      background: var(--red);
-      color: #fff; border: none;
-      font-size: 0.85rem; font-weight: 700;
-      padding: 0.7rem 1.5rem;
-      border-radius: 999px;
-      cursor: pointer;
-    }
-    .fin-close:hover { background: #b91c1c; }
-
-    @keyframes shake {
-      0%, 100% { transform: translateX(0); }
-      20% { transform: translateX(-6px); }
-      40% { transform: translateX(6px); }
-      60% { transform: translateX(-4px); }
-      80% { transform: translateX(4px); }
-    }
-
     @keyframes fadeUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
     @keyframes wordIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
     @keyframes gentleBeat {
@@ -182,18 +123,23 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .hero h1, .hero-sub, .msg-card, .emo-wrap, .hero h1 .fade-word, .fin-trigger-wrap { animation: none; opacity: 1; }
-      .emo-icon, .fin-modal .siren { animation: none; }
+      .hero h1, .hero-sub, .msg-card, .emo-wrap, .hero h1 .fade-word { animation: none; opacity: 1; }
+      .emo-icon { animation: none; }
     }
 
+    /* ── Footer ── */
     footer { background: #111827; color: rgba(255,255,255,0.35); padding: 2rem 1.5rem; text-align: center; font-size: 0.78rem; }
     footer span { color: var(--green-pale); font-weight: 600; }
 
-    .orb { position: absolute; border-radius: 50%; pointer-events: none; filter: blur(80px); z-index: 0; }
+    /* ── Background orbs ── */
+    .orb {
+      position: absolute; border-radius: 50%; pointer-events: none; filter: blur(80px); z-index: 0;
+    }
     .orb1 { width: 500px; height: 500px; background: rgba(45,106,79,0.12); top: -150px; right: -100px; }
     .orb2 { width: 350px; height: 350px; background: rgba(14,165,233,0.1); bottom: 0; left: -100px; }
     .orb3 { width: 250px; height: 250px; background: rgba(99,102,241,0.08); top: 40%; right: 10%; }
 
+    /* ── Grid bg ── */
     .hero-grid {
       position: absolute; inset: 0; z-index: 0;
       background-image: linear-gradient(rgba(45,106,79,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(45,106,79,0.04) 1px, transparent 1px);
@@ -201,6 +147,28 @@
       mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, black 20%, transparent 100%);
     }
 
+    /* ── Drifting particles ── */
+    .drift-wrap { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+    .drift {
+      position: absolute; bottom: -40px;
+      font-size: 1.1rem; opacity: 0;
+      animation-name: driftUp;
+      animation-timing-function: ease-in;
+      animation-iteration-count: infinite;
+    }
+    @keyframes driftUp {
+      0%   { transform: translateY(0) translateX(0) rotate(0deg); opacity: 0; }
+      10%  { opacity: 0.5; }
+      50%  { transform: translateY(-45vh) translateX(15px) rotate(8deg); opacity: 0.35; }
+      90%  { opacity: 0.15; }
+      100% { transform: translateY(-95vh) translateX(-10px) rotate(-6deg); opacity: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .drift { display: none; }
+    }
+
+    /* ── Mobile ── */
     @media (max-width: 640px) {
       nav { padding: 0.75rem 1rem; }
       .hero { padding: 6rem 1rem 3rem; min-height: auto; }
@@ -223,17 +191,28 @@
 </head>
 <body>
 
+<!-- Navbar -->
 <nav>
   <a href="#" class="nav-logo">
-    <span class="nav-logo-text">Prolifier</span>
+    <img src="./Prolifier-Logo.png" alt="Prolifier" onerror="this.style.display='none';this.nextElementSibling.style.display='block'" />
+    <span class="nav-logo-text" style="display:none">Prolifier</span>
   </a>
 </nav>
 
+<!-- Hero -->
 <section class="hero" id="top">
   <div class="orb orb1"></div>
   <div class="orb orb2"></div>
   <div class="orb orb3"></div>
   <div class="hero-grid"></div>
+  <div class="drift-wrap">
+    <span class="drift" style="left:8%;  animation-duration: 9s;  animation-delay: 0s;">🍃</span>
+    <span class="drift" style="left:22%; animation-duration: 11s; animation-delay: 1.5s;">💚</span>
+    <span class="drift" style="left:38%; animation-duration: 8s;  animation-delay: 3s;">🍃</span>
+    <span class="drift" style="left:55%; animation-duration: 12s; animation-delay: 0.5s;">✨</span>
+    <span class="drift" style="left:70%; animation-duration: 10s; animation-delay: 2.5s;">🍃</span>
+    <span class="drift" style="left:85%; animation-duration: 9.5s; animation-delay: 4s;">💚</span>
+  </div>
 
   <div class="hero-inner">
     <div class="emo-wrap">
@@ -259,111 +238,24 @@
       </p>
       <div class="msg-signoff">With gratitude, the Prolifier team 💚</div>
     </div>
-
-    <div class="fin-trigger-wrap">
-      <button class="fin-trigger" id="finTrigger">View our financial status</button>
-    </div>
   </div>
 </section>
 
-<div class="fin-overlay" id="finOverlay">
-  <div class="fin-modal">
-    <div class="siren">🚨</div>
-    <h2>Company Financial Status</h2>
-    <div class="fin-balance">-$0.02</div>
-    <p class="detail">Remaining runway: 1 stale coffee. Investors have muted the group chat. On the bright side, the office plant is still alive.</p>
-  </div>
-</div>
-
-<!--
-  Your mp3 is loaded from: sound/anime-ahhhh.mp3
-  Make sure that path is relative to THIS html file, e.g.:
-    prolifier-prank.html
-    sound/anime-ahhhh.mp3
-  If the folder/filename doesn't match exactly (case-sensitive on
-  most servers), the browser can't find it and falls back to the
-  built-in synthesized siren, which is likely why you're still
-  hearing that instead of your file.
--->
-<audio id="finAudio" src="anime-ahhhh.mp3" loop preload="auto"></audio>
-
+<!-- Footer -->
 <footer>
+  <div style="display:flex;align-items:center;justify-content:center;gap:1.25rem;margin-bottom:1rem;">
+    <a href="https://x.com/theprolifier" target="_blank" rel="noopener" style="color:rgba(255,255,255,0.4);transition:color 0.2s;" onmouseover="this.style.color='#d8f3dc'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.73-8.835L1.254 2.25H8.08l4.261 5.632 5.903-5.632zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+    </a>
+    <a href="https://linkedin.com/company/prolifier" target="_blank" rel="noopener" style="color:rgba(255,255,255,0.4);transition:color 0.2s;" onmouseover="this.style.color='#d8f3dc'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg>
+    </a>
+    <a href="https://www.instagram.com/tryprolifier?igsh=MThydG50Mm04NmI2aw==" target="_blank" rel="noopener" style="color:rgba(255,255,255,0.4);transition:color 0.2s;" onmouseover="this.style.color='#d8f3dc'" onmouseout="this.style.color='rgba(255,255,255,0.4)'">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z"/></svg>
+    </a>
+  </div>
   <p>© 2026 <span>Prolifier</span>. All rights reserved. · Built for builders, by builders.</p>
 </footer>
-
-<script>
-  // Web Audio siren, ~3s pattern, looped continuously at full volume once triggered
-  let audioCtx = null;
-  let sirenTimer = null;
-  let isPlaying = false;
-
-  function playSirenOnce() {
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = 'sawtooth';
-    gain.gain.setValueAtTime(1, now); // full volume
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-
-    // Sweep pitch up/down twice over 3 seconds — classic alarm wail
-    osc.frequency.setValueAtTime(500, now);
-    osc.frequency.linearRampToValueAtTime(1000, now + 0.75);
-    osc.frequency.linearRampToValueAtTime(500, now + 1.5);
-    osc.frequency.linearRampToValueAtTime(1000, now + 2.25);
-    osc.frequency.linearRampToValueAtTime(500, now + 3.0);
-
-    osc.start(now);
-    osc.stop(now + 3.0);
-  }
-
-  const finAudio = document.getElementById('finAudio');
-  let usingMp3 = false;
-
-  function startSiren() {
-    if (isPlaying) return;
-    isPlaying = true;
-
-    // Try the user's own mp3 first
-    finAudio.volume = 1.0; // full volume
-    finAudio.currentTime = 0;
-    const playPromise = finAudio.play();
-
-    if (playPromise !== undefined) {
-      playPromise.then(() => {
-        usingMp3 = true; // mp3 found and playing, loop handles the rest
-      }).catch(() => {
-        usingMp3 = false;
-        startSynthSiren(); // no mp3 found (or blocked) — fall back
-      });
-    }
-  }
-
-  function startSynthSiren() {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    playSirenOnce();
-    sirenTimer = setInterval(playSirenOnce, 3000); // loop every 3s, continuously
-  }
-
-  function stopSiren() {
-    isPlaying = false;
-    usingMp3 = false;
-    finAudio.pause();
-    finAudio.currentTime = 0;
-    if (sirenTimer) clearInterval(sirenTimer);
-    sirenTimer = null;
-    if (audioCtx) {
-      audioCtx.close();
-      audioCtx = null;
-    }
-  }
-
-  const overlay = document.getElementById('finOverlay');
-  document.getElementById('finTrigger').addEventListener('click', () => {
-    overlay.classList.add('active');
-    startSiren();
-  });
-</script>
 
 </body>
 </html>
